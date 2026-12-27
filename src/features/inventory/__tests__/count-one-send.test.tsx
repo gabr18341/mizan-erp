@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { driveForm } from "@/lib/__tests__/form-driver";
 
 // T014-1 follow-up C-5: a line the server has taken is not sent again unless the person changed it since. A second send of the same number is a second count to
@@ -21,7 +21,7 @@ const typeIn = (f: Sheet, n: string, v: string) => box(f, n).onChange(v);
 const leave = (f: Sheet, n: string) => box(f, n).onCommit();
 const button = (f: Sheet) => f.elements().find((e) => e.props.children === "save")!.props as { onClick: () => void; disabled: boolean };
 const press = (f: Sheet) => button(f).onClick();
-const dialog = (f: Sheet) => f.elements().find((e) => e.props.title === "submitTitle")!.props as { onConfirm: () => void; open: boolean };
+const dialog = (f: Sheet) => f.elements().find((e) => e.props.title === "submitTitle")!.props as { onConfirm: () => void; open: boolean; pending: boolean; confirmDisabled: boolean };
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)); };
 
 /** the requests as they left: the lines, and the request id */
@@ -245,6 +245,8 @@ describe("a field left blank shows what the server holds", () => {
     typeIn(f, "a", ""); dialog(f).onConfirm(); await settle();
     expect(box(f, "a").value).toBe("9");
     expect(sent()).toEqual([]);
+    expect(act.submit).not.toHaveBeenCalled(); // confirmed as blank: asked again with its number
+    dialog(f).onConfirm(); await settle();
     expect(act.submit).toHaveBeenCalledTimes(1);
   });
   it("of a lost call of two lines: the call goes again as it was, and its number is shown again", async () => {
@@ -268,6 +270,8 @@ describe("a field left blank shows what the server holds", () => {
     dialog(f).onConfirm(); await settle(); await answers[3].ok();
     expect(new Set([0, 1, 2, 3].map(id)).size).toBe(1);
     expect(shown(f).a).toBe("7");
+    expect(act.submit).not.toHaveBeenCalled(); // confirmed as blank: asked again with its number
+    dialog(f).onConfirm(); await settle();
     expect(act.submit).toHaveBeenCalledTimes(1);
   });
   it("cleared only to type another number: the lost number does not go again", async () => {
@@ -311,7 +315,111 @@ describe("a field left blank shows what the server holds", () => {
   });
 });
 
+// The confirmation is for what the dialog showed. The saves it waits for may bring a cleared number back: then nothing is sent, and it is asked again (fix round 2, C1).
+describe("«send for review» sends only what was confirmed", () => {
+  const askAgain = (f: Sheet) => f.elements().map((e) => e.props.children).find((c) => typeof c === "string" && c.startsWith("confirmAgain "));
+  const cases: [string, () => Promise<{ f: Sheet; held: number }>, string, Record<string, string>][] = [
+    ["a number whose answer was lost, then cleared", async () => {
+      const f = sheet();
+      typeIn(f, "a", "12"); leave(f, "a"); await settle(); await answers[0].lost(); typeIn(f, "a", ""); leave(f, "a");
+      return { f, held: 1 };
+    }, "a", { a: "12", b: "", c: "" }],
+    ["a lost call of two lines, one of them cleared", async () => {
+      const f = sheet();
+      typeIn(f, "a", "7"); typeIn(f, "b", "8"); press(f); await settle(); await answers[0].lost(); typeIn(f, "a", ""); leave(f, "a");
+      return { f, held: 1 };
+    }, "a", { a: "7", b: "8", c: "" }],
+    ["a number cleared while its own save is on its way", async () => {
+      const f = sheet();
+      typeIn(f, "a", "12"); leave(f, "a"); await settle(); typeIn(f, "a", ""); leave(f, "a");
+      return { f, held: 0 };
+    }, "a", { a: "12", b: "", c: "" }],
+    ["a recorded number cleared while the save of another line is slow", async () => {
+      const f = sheet({ a: "9" });
+      typeIn(f, "b", "5"); leave(f, "b"); await settle(); typeIn(f, "a", ""); leave(f, "a");
+      return { f, held: 0 };
+    }, "a", { a: "9", b: "5", c: "" }],
+  ];
+  it.each(cases)("%s: confirmed before the answer, it is asked again with the line named; the second confirmation sends what is shown", async (_, prepare, named, end) => {
+    const { f, held } = await prepare();
+    expect(dialog(f).confirmDisabled).toBe(true); // off while a line is not known; were it pressed all the same:
+    dialog(f).onConfirm(); await settle(); await answers[held].ok();
+    expect(act.submit).not.toHaveBeenCalled();
+    expect(dialog(f)).toMatchObject({ open: true, confirmDisabled: false });
+    expect(askAgain(f)).toBe(`confirmAgain {"items":"${named}"}`);
+    expect(shown(f)).toEqual(end);
+    dialog(f).onConfirm(); await settle();
+    expect(act.submit).toHaveBeenCalledTimes(1);
+    expect(askAgain(f)).toBeUndefined();
+  });
+  it("opened from the sheet with a line not saved: the dialog saves it, waits, and one confirmation is enough", async () => {
+    const f = sheet();
+    typeIn(f, "a", "12");
+    (f.elements().find((e) => e.props.children === "submit" && "data-saves" in e.props)!.props.onClick as () => void)(); await settle();
+    expect(dialog(f)).toMatchObject({ open: true, confirmDisabled: true });
+    expect(f.elements().some((e) => e.props.children === "submitWaiting")).toBe(true);
+    await answers[0].ok();
+    expect(dialog(f)).toMatchObject({ open: true, confirmDisabled: false });
+    dialog(f).onConfirm(); await settle();
+    expect(sent()).toEqual(["a=12"]);
+    expect(act.submit).toHaveBeenCalledTimes(1);
+  });
+  it("opened with a line that cannot be saved now: it closes, and the reason is on the sheet", async () => {
+    const f = sheet();
+    typeIn(f, "a", "12");
+    (f.elements().find((e) => e.props.children === "submit" && "data-saves" in e.props)!.props.onClick as () => void)(); await settle(); await answers[0].lost();
+    expect(dialog(f).open).toBe(false);
+    expect(f.elements().some((e) => "refusal" in e.props && e.props.error)).toBe(true);
+  });
+  it("another number typed after the confirmation (a stalled dialog closed): asked again", async () => {
+    const f = sheet();
+    typeIn(f, "a", "12"); dialog(f).onConfirm(); await settle();
+    typeIn(f, "a", "13"); leave(f, "a"); await answers[0].ok(); await answers[1]?.ok();
+    expect(act.submit).not.toHaveBeenCalled();
+    expect(shown(f).a).toBe("13");
+  });
+});
+
+describe("the field someone is in", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  /** Puts the person in the field of a line, as the browser would: the sheet asks its box whether it holds the focus. */
+  const enter = (f: Sheet, n: string) => {
+    const cell = f.elements().find((e) => typeof e.props.ref === "function" && (e.props.children as { props?: { label?: string } })?.props?.label === `counted — ${n}`)!;
+    let inside = true;
+    vi.stubGlobal("document", { activeElement: { blur: () => { inside = false; leave(f, n); } } });
+    (cell.props.ref as (el: unknown) => void)({ contains: () => inside });
+    return { out: () => { inside = false; leave(f, n); } };
+  };
+  it("is never filled: the number comes back when he leaves it blank", async () => {
+    const f = sheet({ a: "9" });
+    typeIn(f, "b", "5"); leave(f, "b"); await settle();
+    const at = enter(f, "a");
+    typeIn(f, "a", ""); press(f);
+    const back = enter(f, "a"); // «save» took him out of it, and he went in again
+    await answers[0].ok();
+    expect(box(f, "a").value).toBe("");
+    void at; back.out(); await settle();
+    expect(box(f, "a").value).toBe("9");
+  });
+  it("is left by «save», also where a button takes no focus: its line goes by itself, before the sheet", async () => {
+    const f = sheet();
+    typeIn(f, "b", "5"); typeIn(f, "a", "12");
+    enter(f, "a"); press(f); await settle(); await answers[0].ok(); await answers[1].ok();
+    expect(sent()).toEqual(["a=12", "b=5"]);
+  });
+});
+
 describe("the queue", () => {
+  it("the third refusal that says nothing of the call asks for the page to be loaded again", async () => {
+    const f = sheet();
+    const error = () => f.elements().find((e) => "refusal" in e.props && e.props.error)!.props.error as string;
+    typeIn(f, "a", "7"); typeIn(f, "b", "8");
+    for (const n of [0, 1, 2]) {
+      press(f); await settle(); await answers[n].refused("UNKNOWN");
+      expect(error().includes("refusedAgain")).toBe(n === 2);
+    }
+    expect(new Set([0, 1, 2].map(id)).size).toBe(1);
+  });
   it("a number being typed when its save's turn comes is not sent half typed", async () => {
     const f = sheet();
     typeIn(f, "b", "5"); leave(f, "b"); await settle();
@@ -358,7 +466,7 @@ describe("the queue", () => {
 });
 
 // Whatever is typed, cleared, left, saved, lost (before or after the server took it) or refused: when the count goes to the review, the sheet shows what the server
-// holds, no call is taken twice, and no id carries two contents.
+// holds, that is what was confirmed, no call is taken twice, and no id carries two contents.
 describe("random counting", () => {
   it.each(Array.from({ length: 200 }, (_, i) => i + 1))("round %i", async (seed) => {
     let x = seed * 7919;
@@ -379,9 +487,14 @@ describe("random counting", () => {
       return { ok: true, data: {}, warnings: [] };
     });
     let reviews = 0;
+    let confirmed: unknown;
+    // off or not, it is pressed: the guard is in what sends the count, not in the button. A dialog whose answer is on its way takes no press
+    const confirm = () => { const d = dialog(f); if (d.pending) return; confirmed = shown(f); d.onConfirm(); };
     act.submit.mockImplementation(async () => {
       reviews++;
-      expect(shown(f)).toEqual({ a: server.a ?? "", b: server.b ?? "", c: server.c ?? "" });
+      const holds = { a: server.a ?? "", b: server.b ?? "", c: server.c ?? "" };
+      expect(shown(f)).toEqual(holds);
+      expect(confirmed).toEqual(holds); // what he read when he confirmed is what goes
       return { ok: false, code: "UNKNOWN" }; // the counting goes on
     });
     for (let step = 0; step < 40; step++) {
@@ -391,10 +504,10 @@ describe("random counting", () => {
       else if (what === 3) typeIn(f, n, "");
       else if (what < 7) leave(f, n);
       else if (what === 7) { if (!button(f).disabled) press(f); }
-      else dialog(f).onConfirm();
+      else confirm();
       if (dice(2)) await settle();
     }
-    for (let i = 0; i < 30 && !reviews; i++) { dialog(f).onConfirm(); await settle(); await settle(); }
+    for (let i = 0; i < 30 && !reviews; i++) { confirm(); await settle(); await settle(); }
     for (let i = 0; i < 5; i++) await settle();
     expect(reviews).toBeGreaterThan(0);
     for (const r of act.submit.mock.results) await r.value;

@@ -4,6 +4,7 @@ import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { useLocale, useTranslations } from "next-intl";
 import { useRefusalError } from "@/lib/hooks/useRefusalError";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -25,7 +26,7 @@ import { tillWarnings } from "@/lib/inventory/counts";
 import type { CountTillWarning } from "@/types/stock";
 import { FixLink } from "@/components/ui/FixLink";
 import { TillWarnings, useTillWarningText } from "./TillWarnings";
-import { QTY_DECIMALS, countChunks, countKey, countProgress, countRequestIds, countStepMessage, isBlankCount, keepUnsent, qtyDecimalsFor } from "./stock-model";
+import { QTY_DECIMALS, changedCounts, countChunks, countKey, countProgress, countRequestIds, countStepMessage, isBlankCount, keepUnsent, qtyDecimalsFor } from "./stock-model";
 import type { LookupItem } from "@/types/inventory";
 import { useErrorState } from "@/lib/hooks/useErrorState";
 import type { CountCall, CountEntry } from "./stock-model";
@@ -84,6 +85,9 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   // lines saved by leaving their field: the field says so, and the next press of «save» counts them in its note
   const unsaid = useRef(new Set<string>());
   const [moved, setMoved] = useState<string | null>(null);
+  // the lines whose record changed between the confirmation and the submit; what the dialog of the post showed when it was read (null: it could not be read)
+  const [changed, setChanged] = useState<string[]>([]);
+  const [reviewed, setReviewed] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"submit" | "post" | "cancel" | null>(null);
   const [reason, setReason] = useState("");
   const [ids] = useState(() => countRequestIds(() => crypto.randomUUID()));
@@ -95,6 +99,8 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   // the lines on their way now, and the saves, one after another: a line's save never overtakes an earlier one of the same line
   const [sending, setSending] = useState<Record<string, string>>({});
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const confirming = useRef(false);
+  const refusals = useRef(new Map<string, number>());
   const [checkTills, setCheckTills] = useState<CountTillWarning[] | null>(null);
   const tillsNow = checkTills ?? preview?.tills ?? tills ?? [];
   const inputs = useRef(new Map<string, HTMLDivElement | null>());
@@ -122,6 +128,10 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   // saved lines only: a typed entry counts once it is saved, a refused one never (I-2)
   const sheetKeys = new Set(lines.map((l) => l.key));
   const progress = countProgress(all.filter((l) => sheetKeys.has(l.key) || l.counted !== null).map((l) => ({ countedQty: l.counted })));
+  // the count as the fields show it: what the dialog of the review sums up, and so what is confirmed there
+  const onFields: Record<string, string | null> = {};
+  for (const l of all) if (!l.key.endsWith(":?")) onFields[l.key] = texts[l.key] === undefined ? l.counted : (countChunks(entriesOf(texts, [l]), decimalsOf).chunks[0]?.[0].countedQty ?? null);
+  const recordedNow = () => Object.fromEntries(latest.current.filter((l) => !l.key.endsWith(":?")).map((l) => [l.key, savedNow.current[l.key] ?? l.counted]));
   const refused = all.filter((l) => problems[l.key]);
   const q = filter.trim().toLowerCase();
   const matching = q ? all.filter((l) => l.item.toLowerCase().includes(q) || l.code.toLowerCase().includes(q) || (l.batch ?? "").toLowerCase().includes(q)) : all;
@@ -175,9 +185,12 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
     const blank = Object.entries(typedNow()).filter(([k, e]) => (key === undefined || k === key) && isBlankCount(e.text) && !ids.holds(k) && !focused(k));
     if (!blank.length) return;
     const keys = blank.map(([k]) => k);
-    setTyped(Object.fromEntries(Object.entries(typed.current).filter(([k]) => !keys.includes(k))));
-    setLineErrors((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !keys.includes(k))));
-    setKept((cur) => [...new Set([...cur, ...blank.filter(([, e]) => e.saved !== null).map(([k]) => k)])]);
+    // drawn at once: who enters the field after the look at the focus finds the number there, it does not come under his digits
+    flushSync(() => {
+      setTyped(Object.fromEntries(Object.entries(typed.current).filter(([k]) => !keys.includes(k))));
+      setLineErrors((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !keys.includes(k))));
+      setKept((cur) => [...new Set([...cur, ...blank.filter(([, e]) => e.saved !== null).map(([k]) => k)])]);
+    });
   }
 
   /** Sends one call; only what was sent is cleared once acknowledged (N-2). `at`: what was typed when the call was made up. */
@@ -189,11 +202,15 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
     const res = await call.catch(() => undefined);
     if (!res) { setError(docErrors(undefined, true).form); return "lost"; }
     if (!res.ok) {
-      if (isConflict(res) || ENDS_CALL.has(res.code)) ids.ended(requestId);
+      const ended = isConflict(res) || ENDS_CALL.has(res.code);
+      if (ended) ids.ended(requestId);
+      const times = (refusals.current.get(requestId) ?? 0) + 1;
+      refusals.current.set(requestId, times);
       const e = docErrors(res);
       // a line error names the line of this call: map it back to the sheet line
       setLineErrors((cur) => ({ ...cur, ...Object.fromEntries(Object.entries(e.lines).map(([n, m]) => [keys[Number(n) - 1], m])) }));
-      setError(e.form, res);
+      // the call keeps its id and its lines: only the page read again tells what was taken
+      setError(!ended && times >= 3 ? [e.form, t("refusedAgain")].filter(Boolean).join(" ") : e.form, res);
       return "refused";
     }
     // a line typed again since it was sent stays, still unsaved
@@ -244,10 +261,14 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
     }).finally(() => setSending((cur) => { const { [key]: mine, ...rest } = cur; return mine === text ? rest : cur; }));
   }
 
+  /** The field someone is in is left, so its line is saved or its number shown again. */
+  function leaveField() {
+    for (const box of inputs.current.values()) if (box?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  }
+
   /** What is typed and not saved yet: a line whose save was refused or lost, or one still being typed. */
   async function save(): Promise<boolean> {
-    // the press leaves the field, also where a button takes no focus (Safari)
-    for (const box of inputs.current.values()) if (box?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    leaveField();
     if (Object.keys(problems).length) return false;
     if (extra.some((l) => l.key.endsWith(":?"))) { setError(tc("problems.batch")); return false; }
     setPending(true);
@@ -275,35 +296,86 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
     setError(null);
     if (refused.length) { setError(t("submitBlocked", { items: refused.map((l) => l.item).join("، ") })); return; }
     if (extra.some((l) => l.key.endsWith(":?"))) { setError(tc("problems.batch")); return; }
+    setChanged([]);
     setDialog("submit");
+    // the dialog waits for what is not saved yet: its summary is confirmed only once the server has it
+    if (unsentNow()) void settled();
+  }
+
+  /** Saves what is left; false, with the dialog closed and the reason on the sheet, while a line is still not known to be recorded. */
+  async function settled(): Promise<boolean> {
+    const saved = await save();
+    // typed while the save was on its way (a slow save lets the dialog be closed): the count does not leave without it
+    const left = unsentNow();
+    if (saved && !left) return true;
+    setDialog((cur) => (cur === "submit" ? null : cur));
+    if (saved) setError(t("unsaved", { count: left }));
+    return false;
+  }
+
+  /**
+   * The only way a count goes to the review. `confirmed`: the counts the dialog summed up when it was confirmed. The saves may still bring something else (a lost
+   * number that was cleared comes back): then nothing is sent, the dialog says which lines changed, and a new confirmation is needed (C-5). It holds the queue while
+   * it sends, so no save of a line goes beside it.
+   */
+  async function sendSubmit(confirmed: Record<string, string | null>) {
+    if (confirming.current) return;
+    confirming.current = true;
+    setChanged([]);
+    try {
+      if (!(await settled())) return;
+      await inTurn(async () => {
+        const left = unsentNow();
+        if (left) { setDialog(null); setError(t("unsaved", { count: left })); return; }
+        const other = changedCounts(confirmed, recordedNow());
+        if (other.length) { setChanged(other); setDialog("submit"); return; }
+        await step("submit", () => submitCountAction({ companyId, countId: count.id }));
+      });
+    } finally {
+      confirming.current = false;
+    }
   }
 
   /** Before posting, the review is read again: the tills to check are said before the confirmation, and if a difference changed the page shows the new ones. */
   async function askPost() {
     setError(null); setMoved(null);
-    const res = await countReviewAction({ companyId, countId: count.id }).catch(() => undefined);
-    // the figures could not be read again now: say so; the post computes them under its locks anyway (m-g)
-    if (!res?.ok) setMoved(t("recheckFailed"));
-    else {
-      setCheckTills(res.data.warnings);
-      const changed = expected ? res.data.lines.filter((p) => (expected[p.lineId] ?? null) !== p.diffQty).length : 0;
-      if (changed) { setMoved(t("diffsChanged", { count: changed })); refresh(); }
-    }
+    setReviewed(await readReview());
     setDialog("post");
   }
 
-  async function step(kind: "submit" | "post" | "cancel") {
-    if (kind === "submit") {
-      const saved = await save();
-      // typed while the save was on its way (a slow save lets the dialog be closed): the count does not leave without it
-      const left = unsentNow();
-      if (!saved || left) { setDialog(null); if (saved) setError(t("unsaved", { count: left })); return; }
+  /**
+   * Reads the differences and the tills to check, and says in the dialog what is not as the page showed it. Returns what the dialog shows of them, to compare when
+   * it is confirmed. What moved after the counting is left out: every sale changes it, and it changes nothing of what is posted.
+   */
+  async function readReview(): Promise<string | null> {
+    const res = await countReviewAction({ companyId, countId: count.id }).catch(() => undefined);
+    // the figures could not be read again now: say so; the post computes them under its locks anyway (m-g)
+    if (!res?.ok) { setMoved(t("recheckFailed")); return null; }
+    setCheckTills(res.data.warnings);
+    const moves = expected ? res.data.lines.filter((p) => (expected[p.lineId] ?? null) !== p.diffQty).length : 0;
+    if (moves) { setMoved(t("diffsChanged", { count: moves })); refresh(); }
+    return JSON.stringify([res.data.lines.map((p) => [p.lineId, p.diffQty]), res.data.warnings]);
+  }
+
+  /** The only way a count is posted: what was confirmed is read once more, and if it is not the same any more the dialog shows it and asks again. */
+  async function sendPost(confirmed: string | null) {
+    if (confirming.current) return;
+    confirming.current = true;
+    setPending(true); setMoved(null);
+    try {
+      const now = await readReview();
+      if (now !== confirmed) { setReviewed(now); if (now !== null) setMoved((cur) => cur ?? t("reviewChanged")); return; }
+      await step("post", () => postCountAction({ companyId, countId: count.id }));
+    } finally {
+      confirming.current = false;
+      setPending(false);
     }
+  }
+
+  async function step(kind: "submit" | "post" | "cancel", ask: () => ReturnType<typeof submitCountAction>) {
     setPending(true); setError(null);
     try {
-      const call = kind === "submit" ? submitCountAction({ companyId, countId: count.id })
-        : kind === "post" ? postCountAction({ companyId, countId: count.id }) : cancelCountAction({ companyId, countId: count.id, reason });
-      const res = await call.catch(() => undefined);
+      const res = await ask().catch(() => undefined);
       if (!res || !res.ok) { setError(docErrors(res, !res).form, res); return; }
       setDialog(null);
       const m = countStepMessage(kind, res.data as { alreadyDone?: boolean; adjusted?: number });
@@ -320,6 +392,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
     }
   }
 
+  const stay = (e: { preventDefault: () => void }) => e.preventDefault();
   const problemOf = (l: SheetLine) => {
     // a malformed number is shown under its own field (QuantityInput); the line carries the server's answer
     return lineErrors[l.key];
@@ -374,13 +447,19 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
             <ErrorAlert error={dialog ? null : error} refusal={refusal} />
             {editable ? (
               <StickyBar>
-                <Row>
-                  <Button variant="primary" onClick={() => void save()} pending={pending} pendingLabel={t("saving")} disabled={unsaved === 0}>{t("save")}</Button>
-                  {unsaved ? <Text variant="meta" as="span">{t("unsaved", { count: unsaved })}</Text> : null}
-                  {/* they wait for a save in flight: its result decides what is sent (minor 2) */}
-                  <Button data-saves onClick={askSubmit} disabled={pending || settling}>{t("submit")}</Button>
-                  <Button variant="danger" onClick={() => setDialog("cancel")} disabled={pending || settling}>{t("cancel")}</Button>
-                </Row>
+                {/* a press leaves the field only when it is released (`stay`), so nothing moves under it; and the cancel and the text that comes and goes have a row
+                    of their own, so the cancel is never where another button was */}
+                <Stack>
+                  <Row>
+                    <Button variant="primary" onMouseDown={stay} onClick={() => void save()} pending={pending} pendingLabel={t("saving")} disabled={unsaved === 0}>{t("save")}</Button>
+                    {/* they wait for a save in flight: its result decides what is sent (minor 2) */}
+                    <Button data-saves onMouseDown={stay} onClick={() => { leaveField(); askSubmit(); }} disabled={pending || settling}>{t("submit")}</Button>
+                  </Row>
+                  <Row>
+                    <Button variant="danger" onMouseDown={stay} onClick={() => { leaveField(); setDialog("cancel"); }} disabled={pending || settling}>{t("cancel")}</Button>
+                    {unsaved ? <Text variant="meta" as="span">{t("unsaved", { count: unsaved })}</Text> : null}
+                  </Row>
+                </Stack>
               </StickyBar>
             ) : null}
           </Stack>
@@ -395,19 +474,20 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
       ) : null}
       {count.status === "submitted" ? <ErrorAlert error={dialog ? null : error} refusal={refusal} /> : null}
 
-      <ConfirmDialog open={dialog === "submit"} title={t("submitTitle")} onClose={() => setDialog(null)} onConfirm={() => void step("submit")} confirmLabel={t("submit")}
-        cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}>
+      <ConfirmDialog open={dialog === "submit"} title={t("submitTitle")} onClose={() => setDialog(null)} onConfirm={() => void sendSubmit(onFields)} confirmLabel={t("submit")}
+        cancelLabel={tc("back")} pending={pending} confirmDisabled={unsaved > 0} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}>
         {kept.length ? <Alert tone="warning">{t("keptItems", { items: all.filter((l) => kept.includes(l.key)).map((l) => l.item).join("، ") })}</Alert> : null}
+        {changed.length ? <Alert tone="warning">{t("confirmAgain", { items: all.filter((l) => changed.includes(l.key)).map((l) => l.item).join("، ") })}</Alert> : null}
         <Text>{t("submitConfirm")}</Text>
-        <Text>{t("progress", { counted: progress.counted, total: progress.total })}</Text>
+        <Text>{unsaved > 0 ? t("submitWaiting") : t("progress", { counted: progress.counted, total: progress.total })}</Text>
       </ConfirmDialog>
-      <ConfirmDialog open={dialog === "post"} title={t("postTitle")} onClose={() => setDialog(null)} onConfirm={() => void step("post")} confirmLabel={t("post")}
+      <ConfirmDialog open={dialog === "post"} title={t("postTitle")} onClose={() => setDialog(null)} onConfirm={() => void sendPost(reviewed)} confirmLabel={t("post")}
         cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}>
         <TillWarnings warnings={tillsNow} />
         {moved ? <Alert tone="warning">{moved}</Alert> : null}
         <Text>{t("postConfirm")}</Text>
       </ConfirmDialog>
-      <ConfirmDialog open={dialog === "cancel"} title={t("cancelTitle")} onClose={() => { setDialog(null); setReason(""); }} onConfirm={() => void step("cancel")}
+      <ConfirmDialog open={dialog === "cancel"} title={t("cancelTitle")} onClose={() => { setDialog(null); setReason(""); }} onConfirm={() => void step("cancel", () => cancelCountAction({ companyId, countId: count.id, reason }))}
         confirmLabel={t("cancel")} cancelLabel={tc("back")} tone="danger" pending={pending} notices={<ErrorAlert error={error} refusal={refusal} />}
         reason={{ label: t("cancelReason"), value: reason, onChange: setReason }}>
         <Text>{t("cancelConfirm")}</Text>

@@ -214,6 +214,12 @@ export function countRequestIds(newId: () => string) {
   };
 }
 
+/** The lines whose recorded count is not the one the person confirmed (null = not counted). */
+export function changedCounts(confirmed: Record<string, string | null>, now: Record<string, string | null>): string[] {
+  const same = (a: string | null, b: string | null) => (a === null || b === null ? a === b : compareDecimal(a, b) === 0);
+  return [...new Set([...Object.keys(confirmed), ...Object.keys(now)])].filter((k) => !same(confirmed[k] ?? null, now[k] ?? null));
+}
+
 export const countProgress = (lines: { countedQty: string | null }[]) => ({ counted: lines.filter((l) => l.countedQty !== null).length, total: lines.length });
 
 // ---------------------------------------------------------------- opening stock

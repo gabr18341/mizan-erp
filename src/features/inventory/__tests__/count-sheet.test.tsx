@@ -86,4 +86,21 @@ describe("before the post", () => {
     expect(f.elements().find((e) => e.props.title === "postTitle")!.props.open).toBe(true);
     expect(act.post).not.toHaveBeenCalled();
   });
+  it("only what was confirmed is posted: read once more, and if a difference or a till changed since, the dialog says so and asks again", async () => {
+    const at = (diffQty: string, warnings: unknown[] = []) => ({ ok: true, data: { lines: [{ lineId: "l", diffQty }], warnings }, warnings: [] });
+    act.post.mockResolvedValue({ ok: true, data: { adjusted: 1 }, warnings: [] });
+    const f = sheet("submitted", { expected: { l: "-2" } });
+    const dialog = () => f.elements().find((e) => e.props.title === "postTitle")!.props as { open: boolean; onConfirm: () => void };
+    const says = (text: string) => f.elements().some((e) => typeof e.props.children === "string" && e.props.children.startsWith(text));
+    act.review.mockResolvedValueOnce(at("-2")).mockResolvedValueOnce(at("-4")).mockResolvedValueOnce(at("-4", [{ code: "TILL_SALES_WAITING", count: 1, numbers: [] }]));
+    (f.elements().find((e) => e.props.children === "post")!.props.onClick as () => void)(); await settle();
+    dialog().onConfirm(); await settle();
+    expect(says("diffsChanged")).toBe(true);
+    dialog().onConfirm(); await settle();
+    expect(act.post).not.toHaveBeenCalled();
+    expect(dialog().open).toBe(true);
+    act.review.mockResolvedValue(at("-4", [{ code: "TILL_SALES_WAITING", count: 1, numbers: [] }]));
+    dialog().onConfirm(); await settle();
+    expect(act.post).toHaveBeenCalledTimes(1);
+  });
 });
