@@ -15,6 +15,8 @@ vi.mock("@/features/purchases/service", () => ({ purchasesService: { suppliers: 
 vi.mock("@/features/sales/service", () => ({ salesService: { usdRate: async () => null } }));
 import { NoPermission } from "@/components/NoPermission";
 
+type Can = Record<string, boolean>;
+
 // The receipts' pages ask who the member is before they read anything (T013, P1-1): the list, the form, a note and the papers printed together.
 const ROOT = "src/app/(app)/[companyId]/inventory/receipts";
 const ID = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -28,12 +30,12 @@ beforeEach(() => { at.asked = []; });
 
 describe("the receipts' pages", () => {
   it.each(["", "print", "[id]"])("«%s»: who receives, or who reads purchases with their cost; nothing is read for anyone else", async (page) => {
-    for (const can of [{ inventory: true }, { inventory: true, purchaseInvoice: true }, { inventory: true, costView: true, deliveryPost: true }, { goodsReceiptPost: true }]) {
+    for (const can of [{ inventory: true }, { inventory: true, purchaseInvoice: true }, { inventory: true, costView: true, deliveryPost: true }, { goodsReceiptPost: true }] as Can[]) {
       at.can = can;
       expect(await refused(page), JSON.stringify(can)).toBe(true);
     }
     expect(at.asked).toEqual([]);
-    for (const can of [{ inventory: true, goodsReceiptPost: true }, { inventory: true, costView: true, purchaseOrder: true }]) { at.can = can; expect(await refused(page), JSON.stringify(can)).toBe(false); }
+    for (const can of [{ inventory: true, goodsReceiptPost: true }, { inventory: true, costView: true, purchaseOrder: true }] as Can[]) { at.can = can; expect(await refused(page), JSON.stringify(can)).toBe(false); }
     expect(at.asked.length).toBe(2);
   });
   it("«new»: only who may receive", async () => {
