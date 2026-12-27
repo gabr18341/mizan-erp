@@ -3,7 +3,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Link } from "@/components/ui/Link";
 
 /**
- * The warning of a cancel when a count of the invoice's items was posted after the sale (T014-4, the owner's decision: warn, do not refuse): goods that never
+ * The warning of a cancel when a posted count counted its goods after the sale (T014-4, the owner's decision: warn, do not refuse): goods that never
  * left were counted, so the cancel adds them a second time.
  */
 export async function CountedAfterSale({ counts, hrefOf }: { counts: { id: string; number: string }[]; /** null: he may not open counts */ hrefOf: ((id: string) => string) | null }) {

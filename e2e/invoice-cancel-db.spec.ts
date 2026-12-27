@@ -151,17 +151,17 @@ test("delivered in part: what to do is said; its note reversed, it is cancelled"
   expect([await statusOf(w, sale.id), await inStock(w)]).toEqual(["cancelled", 100]);
 });
 
-test("a count posted after the sale is warned of, with its number; a till's sale has a line in place of the button, and the server refuses it", async ({ page }) => {
+test("goods counted after the sale are warned of, with the count's number, and not those sold after the counting; a till's sale has a line in place of the button, and the server refuses it", async ({ page }) => {
   test.setTimeout(180_000);
   const w = await world(page);
   const sale = await sell(w, 2, "cash");
   // the goods never left: 100 are on the shelf
   const count = await w.rpc("stock_count_start", { p_warehouse_id: w.wh.id, p_scope: { item_ids: [w.item], request_id: crypto.randomUUID() } });
   await w.rpc("stock_count_record", { p_count_id: count.id, p_lines: [{ item_id: w.item, counted_qty: 100 }] });
+  const later = await sell(w, 1, "cash"); // sold after the counting, before its post: the count did not see these goods
   await w.rpc("stock_count_submit", { p_count_id: count.id });
   await w.rpc("stock_count_post", { p_count_id: count.id });
-  expect(await inStock(w)).toBe(100);
-  const later = await sell(w, 1, "cash"); // sold after the count: nothing to warn of
+  expect(await inStock(w)).toBe(99);
   await open(w, page, sale.id);
   await clickHydrated(button(page));
   const dialog = dialogOf(page, sale.number);

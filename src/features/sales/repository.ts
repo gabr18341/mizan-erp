@@ -10,6 +10,7 @@ import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { Database, Json } from "@/types/database";
 import { signFailure } from "./attachment";
+import { countsThatSaw } from "./counted-after";
 import { isExpired } from "./quote-rules";
 import { defaultCustomerType } from "./customer-model";
 import { CUSTOMERS_EXPORT_CAP, SALES_DOCS_EXPORT_CAP } from "./export";
@@ -387,19 +388,23 @@ export const salesRepo = {
     return { returned: sumDecimal((data ?? []).map((r) => String(r.total))) };
   },
   /**
-   * The counts of its items, in the warehouses they were sold from, that were posted after it (T014-4; the warning of its cancel, CountedAfterSale). Read as
-   * the member himself: any member of the branch reads its counts (stock_counts_select).
+   * The posted counts that may have found its goods on the shelf (T014-4; the warning of its cancel, CountedAfterSale): posted after it, with an item it took out
+   * of the stock counted after the sale. Read as the member himself: any member of the branch reads its moves and its counts.
    */
-  async countsAfterSale(companyId: string, inv: Pick<InvoiceDetail, "postedAt" | "lines">): Promise<{ id: string; number: string }[]> {
+  async countsAfterSale(companyId: string, inv: Pick<InvoiceDetail, "id" | "postedAt">): Promise<{ id: string; number: string }[]> {
     if (!inv.postedAt) return [];
-    const at = new Map<string, Set<string>>();
-    for (const l of inv.lines) if (l.warehouse && l.itemId) at.set(l.warehouse.id, (at.get(l.warehouse.id) ?? new Set()).add(l.itemId));
     const db = await createServerClient();
-    const found = await Promise.all([...at].map(([warehouse, items]) => db.from("stock_counts").select("id,number,posted_at,stock_count_lines!inner(item_id)")
-      .eq("company_id", companyId).eq("warehouse_id", warehouse).eq("status", "posted").gt("posted_at", inv.postedAt!)
-      .in("stock_count_lines.item_id", [...items]).not("stock_count_lines.counted_qty", "is", null).order("posted_at", { ascending: false }).limit(3)));
-    return found.flatMap(({ data, error }) => { if (error) readFailed("counts after the sale", error); return data ?? []; })
-      .sort((a, b) => (b.posted_at ?? "").localeCompare(a.posted_at ?? "")).map((k) => ({ id: k.id, number: k.number }));
+    const moves = await db.from("stock_moves").select("item_id,warehouse_id,move_date,created_at")
+      .eq("company_id", companyId).eq("source_type", "sales_invoice").eq("source_id", inv.id).eq("move_type", "sale");
+    if (moves.error) readFailed("moves of the sale", moves.error);
+    const sold = moves.data ?? [];
+    if (sold.length === 0) return [];
+    const [zone, lines] = await Promise.all([companyZone(db, companyId), db.from("stock_count_lines").select("item_id,counted_at,stock_counts!inner(id,number,warehouse_id,started_at)")
+      .eq("company_id", companyId).in("item_id", [...new Set(sold.map((m) => m.item_id))]).not("counted_qty", "is", null)
+      .eq("stock_counts.status", "posted").gt("stock_counts.posted_at", inv.postedAt).in("stock_counts.warehouse_id", [...new Set(sold.map((m) => m.warehouse_id))])
+      .order("counted_at", { ascending: false })]);
+    if (lines.error) readFailed("counts after the sale", lines.error);
+    return countsThatSaw(sold, lines.data ?? [], zone).slice(0, 3);
   },
   /** A token bound to one sales invoice (TRD 03 §2.3). A wrong PIN is an ok answer {ok:false, code:'INVALID_APPROVER', locked_until?}. */
   approvalRequest: (companyId: string, approverMemberId: string, pin: string, permission: string, context: Json) =>
@@ -802,7 +807,7 @@ export const salesRepo = {
       deliveryMode: later ? "later" : "immediate", delivery: deliveryState(i.sales_invoice_deliveries), postedAt: i.posted_at,
       cancelled: i.status !== "cancelled" ? null : { reason: i.cancel_reason, by: canceller, reversalId: i.reversal_entry_id,
         at: i.cancelled_at && zone ? minuteIn(i.cancelled_at, zone) : null },
-      lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemId: l.item_id, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",
+      lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",
         qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total), factor: String(l.factor),
         batches: batches?.get(l.id) ?? [], warehouse: place(l.warehouses as Wh, (l.items as { kind?: string } | null)?.kind),
         ...((d) => (d ? { delivery: { delivered: inLineUnit(d.delivered, String(l.factor)), cancelled: inLineUnit(d.cancelled, String(l.factor)), remaining: inLineUnit(d.remaining, String(l.factor)) } } : {}))(delivered?.lines.get(l.id)) })),

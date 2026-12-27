@@ -209,7 +209,7 @@ export type InvoiceDetail = InvoiceListRow & {
   cancelled?: { reason: string | null; by: { email: string | null; role: string } | null; at: string | null; reversalId: string | null } | null;
   /** T012: `warehouse` = where the line was sold from; `delivery` = of an invoice delivered later, in the line's unit (`returned`: what came back of the delivered).
    *  The batches of such an invoice are those its notes took. */
-  lines: { id: string; lineNo: number; itemId?: string; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[];
+  lines: { id: string; lineNo: number; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[];
     warehouse?: { id: string; nameAr: string; nameEn: string | null } | null; delivery?: { delivered: string; cancelled: string; remaining: string } }[];
   payments: { lineNo: number; method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];
 };

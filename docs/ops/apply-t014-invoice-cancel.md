@@ -91,7 +91,7 @@ select proname, md5(prosrc), prosecdef, has_function_privilege('authenticated', 
 ## 5. Known limits and rollback
 
 - **It warns, it does not control.** `sales_invoice_cancel` can still be called by itself, and then nothing is asked about the box.
-- **A count posted after the sale is warned of, not refused** (the owner's decision).
+- **Goods that a posted count counted after the sale are warned of, not refused** (the owner's decision). Not shown for an invoice delivered later (it moved no goods itself), nor for an item counted before the sale.
 - **The quote an invoice came from stays «converted»**: it does not become an invoice a second time.
 - **No rollback by migration** (`docs/ops/rollback.md`). The app can go back in Vercel at any time: it is then as in §0.3.
 - The apply file is built for this commit only: a migration changed afterwards is refused by its md5. Build it again, and take the values of this page again.

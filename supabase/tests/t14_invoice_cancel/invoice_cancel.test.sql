@@ -5,7 +5,7 @@
 --   icx_04 the function's own refusals pass through as they are, and write nothing
 --   icx_05 a till's sale: refused on both ways, first of all, nothing written; the office sale beside it is cancelled; a return undoes it
 --   icx_06 a till's sale cancelled before this migration reads everywhere as it did, and is final
---   icx_07 the count posted after a sale is read by who may cancel it, under the policies as they are (no count right needed); not by another branch's manager
+--   icx_07 the count line's counted_at and the sale's own moves are read by who may cancel it, under the policies as they are (no count right needed); not by another branch's manager
 -- Helpers: cash_negative (tests.ccp_*), sales (tests.sinv_*), pos (tests.pos_*), t12_delivery (tests.dld_*), sales_returns (tests.sret_*).
 
 create or replace function tests.icx_arg(p_inv uuid, p_reason text default 'سُجّلت مرتين')
@@ -168,19 +168,17 @@ create or replace function tests.test_icx_07_who_reads_the_count()
 returns setof text language plpgsql as $$
 declare
   r jsonb := tests.sinv_new('icx07@x.test'); c uuid := (r ->> 'company')::uuid; a uuid := tests.tr_k(r, 'a'); i uuid; k uuid; m text;
-  q text := 'select count(*)::int from public.stock_counts k join public.stock_count_lines l on l.count_id = k.id where k.company_id = %L and k.status = ''posted'' and l.item_id = %L and l.counted_qty is not null
-               and k.posted_at > (select posted_at from public.sales_invoices where id = %L)'; n int;
+  q text := 'select count(*)::int from public.stock_count_lines l join public.stock_counts k on k.company_id = l.company_id and k.id = l.count_id
+               join public.stock_moves m on m.company_id = l.company_id and m.item_id = l.item_id and m.warehouse_id = k.warehouse_id
+              where k.company_id = %L and k.status = ''posted'' and l.item_id = %L and l.counted_at >= m.created_at and k.started_at is not null
+                and m.source_type = ''sales_invoice'' and m.move_type = ''sale'' and m.source_id = %L'; n int; j uuid;
 begin
   i := (tests.sinv_sell(r, jsonb_build_array(tests.sinv_l(a, 4, 25))) ->> 'id')::uuid;
-  -- a later moment than the sale's: one transaction has one now()
   perform tests.as_postgres();
   k := tests.cn_start(r, 'user', 'w', jsonb_build_object('item_ids', jsonb_build_array(a), 'request_id', gen_random_uuid()));
   perform tests.cn_rec(r, 'user', k, jsonb_build_array(tests.cn_l(a, 100)));
   perform public.stock_count_submit(c, k); perform public.stock_count_post(c, k);
   perform tests.as_postgres();
-  alter table public.stock_counts disable trigger user;
-  update public.stock_counts set posted_at = posted_at + interval '1 second' where id = k;
-  alter table public.stock_counts enable trigger user;
   foreach m in array array['user', 'mgr_u'] loop
     perform tests.as_user(tests.tr_k(r, m));
     execute format(q, c, a, i) into n;
@@ -191,4 +189,6 @@ begin
   execute format(q, c, a, i) into n;
   perform tests.as_postgres();
   return next is(n, 0, 'icx_07: not by the manager of another branch');
+  j := (tests.dld_sell(r, '[["a", 5, 25]]') ->> 'id')::uuid;
+  return next is((select count(*)::int from public.stock_moves where source_type = 'sales_invoice' and source_id = j), 0, 'icx_07: an invoice delivered later moves no goods itself');
 end $$;
