@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -22,6 +22,7 @@ import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { ActionResult } from "@/lib/actions/result";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useErrorState } from "@/lib/hooks/useErrorState";
+import { useFocusRefresh } from "@/lib/hooks/useFocusRefresh";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
@@ -83,12 +84,7 @@ function ReceiptFormBody({ companyId, load, today, warehouseId: asked, prices, p
   const typed = Object.keys(parts).length > 0 || deliveredBy.trim() !== "" || notes.trim() !== "";
 
   // a colleague may have received some of it meanwhile
-  const back = useEffectEvent(() => { if (!inFlight.current && !done && !preview) refresh(); });
-  useEffect(() => {
-    const look = () => back();
-    window.addEventListener("focus", look);
-    return () => window.removeEventListener("focus", look);
-  }, []);
+  useFocusRefresh(() => !inFlight.current && !done && !preview);
 
   function edited() { setErrors(NO_ERRORS); setProblem(null); }
   const edit = (l: ReceiptLine, key: string, next: Partial<ReceiptPart>) => { edited(); setParts((x) => ({ ...x, [l.invoiceLineId]: partsOf(l).map((p) => (p.key === key ? { ...p, ...next } : p)) })); };
