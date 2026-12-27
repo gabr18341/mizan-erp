@@ -2,9 +2,9 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { clickHydrated } from "./hydration";
+import { clickHydrated, hydrated } from "./hydration";
 import { expectNotice } from "./notice";
-import { pickOption, selectField } from "./search-select";
+import { openOptions, pickOption, selectField } from "./search-select";
 import { SUPABASE_URL, dbSkipReason, joinByInvite, probeSupabase } from "./support";
 
 // A purchase into two warehouses (T013) against a real database (CI: local stack; elsewhere it names why it skips): the full form, a numbered paper for each
@@ -179,10 +179,10 @@ test("a page older than the system cannot put a draft of two warehouses into one
   expect(await rows()).toEqual(before);
 });
 
-/** A posted purchase of 10 into the main warehouse and 6 into the second, received later. */
-async function boughtLater(w: World): Promise<string> {
+/** A posted purchase of 10 into the main warehouse (and `more`, on lines of their own) and 6 into the second, received later. */
+async function boughtLater(w: World, more: number[] = []): Promise<string> {
   const line = (qty: number, warehouse_id: string | null) => ({ item_id: w.item, unit_id: w.unit, qty, unit_cost: 3000, warehouse_id });
-  const draft = must(await w.db.rpc("purchase_invoice_save_draft", { p_company_id: w.id, p_invoice: { request_id: crypto.randomUUID(), warehouse_id: w.main, supplier_id: w.supplier.id, receipt_mode: "later", lines: [line(10, null), line(6, w.back)] } }), "later draft") as { id: string };
+  const draft = must(await w.db.rpc("purchase_invoice_save_draft", { p_company_id: w.id, p_invoice: { request_id: crypto.randomUUID(), warehouse_id: w.main, supplier_id: w.supplier.id, receipt_mode: "later", lines: [line(10, null), ...more.map((q) => line(q, null)), line(6, w.back)] } }), "later draft") as { id: string };
   must(await w.db.rpc("purchase_invoice_post", { p_company_id: w.id, p_invoice_id: draft.id, p_request_id: crypto.randomUUID() }), "later post");
   return draft.id;
 }
@@ -312,4 +312,133 @@ test("a page older than the system cannot put a saved purchase that is received 
   const now = must(await w.db.from("purchase_invoices").select("status,number,receipt_mode").eq("id", draft.id).single(), "invoice");
   expect(now).toEqual({ status: "draft", number: null, receipt_mode: "later" });
   expect(await stock(w)).toEqual([0, 0]);
+});
+
+type SentNote = { requestId: string; warehouseId: string; lines: { qty: string }[] };
+/** The bodies the receiving form sends. `lose`: the first one reaches the server and its answer does not come back. */
+async function sentNotes(page: Page, w: World, lose = false): Promise<SentNote[]> {
+  const sent: SentNote[] = [];
+  await page.route(`**/${w.id}/inventory/receipts/new**`, async (route) => {
+    const r = route.request(), body = r.method() === "POST" ? r.postData() : null;
+    if (!body?.includes('"requestId"')) return route.continue();
+    sent.push((JSON.parse(body) as SentNote[])[0]);
+    if (!lose || sent.length > 1) return route.continue();
+    await route.fetch();
+    return route.abort();
+  });
+  return sent;
+}
+/** A colleague receives all of the first warehouse's goods, from another device. */
+async function colleague(w: World, invoice: string, qty = 10) {
+  const line = must(await w.db.from("purchase_invoice_lines").select("id").eq("invoice_id", invoice).eq("warehouse_id", w.main).single(), "line") as { id: string };
+  must(await w.db.rpc("receipt_note_post", { p_company_id: w.id, p_note: { request_id: crypto.randomUUID(), invoice_id: invoice, warehouse_id: w.main, lines: [{ invoice_line_id: line.id, qty }] } }), "colleague");
+}
+const receiving = (page: Page) => ({ qty: page.getByLabel(/^الكمية المستلمة أرز النيل/), send: page.getByRole("button", { name: "استلم وأصدر الإذن" }), nothing: page.getByTestId("receive-nothing") });
+/** The page gets the focus back, and has read what is left again. */
+async function backToThePage(page: Page) {
+  const read = page.waitForResponse((r) => r.request().method() === "GET" && r.url().includes("/inventory/receipts/new") && r.url().includes("_rsc"), { timeout: 20_000 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await (await read).finished();
+}
+const noteCount = async (w: World) => (must(await w.db.from("receipt_notes").select("id").eq("company_id", w.id), "notes") as unknown[]).length;
+
+test("a colleague receives the warehouse's goods while the form is open: it stays on that warehouse, says so, and moves to the other one only when the person chooses it", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  const sent = await sentNotes(page, w);
+  const { qty, send, nothing } = receiving(page);
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await colleague(w, invoice, 4);
+  await backToThePage(page);
+  await expect(page.getByText("أكثر من الباقي (6", { exact: false }).first()).toBeVisible({ timeout: 20_000 });
+  await expect(qty).toHaveValue("10"); // marked, not changed
+  await colleague(w, invoice, 6);
+  await backToThePage(page);
+  await expect(nothing).toContainText("استُلم كل ما في «", { timeout: 20_000 });
+  await expect(qty).toHaveCount(0);
+  await expect(send).toHaveCount(0);
+  expect(sent).toHaveLength(0);
+  // the other warehouse, by the person's own choice
+  await (await openOptions(selectField(page, "استلم في مخزن آخر"))).getByRole("option", { name: "مخزن الخلف" }).click(); // the field leaves with the choice
+  await expect(qty).toHaveValue("6");
+  await clickHydrated(send);
+  await expect.poll(() => stock(w), { timeout: 20_000 }).toEqual([10, 6]);
+  expect(sent.map((s) => [s.warehouseId, s.lines.map((l) => l.qty)])).toEqual([[w.back, ["6"]]]);
+});
+
+test("the person's own press is refused because a colleague received it all: the refusal stays, and nothing is ever sent for the other warehouse", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  const sent = await sentNotes(page, w);
+  const { qty, send, nothing } = receiving(page);
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await colleague(w, invoice);
+  await clickHydrated(send);
+  await expect(nothing).toContainText("استُلم كل ما في «", { timeout: 20_000 });
+  await expect(page.getByTestId("receipt-refusal")).toContainText("أرز النيل");
+  await backToThePage(page);
+  await expect(page.getByTestId("receipt-refusal")).toContainText("أرز النيل");
+  await expect(qty).toHaveCount(0);
+  await expect(send).toHaveCount(0);
+  expect(sent.map((s) => s.warehouseId)).toEqual([w.main]);
+  expect(await stock(w)).toEqual([10, 0]);
+});
+
+/** What one person meets on a bad line: the note is made, its answer is lost, the phone is locked and opened (the page gets the focus back). */
+async function lostAndBack(page: Page, w: World, invoice: string, first: string, kept: string[], stored: number[]) {
+  const sent = await sentNotes(page, w, true);
+  const { qty, send } = receiving(page);
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(qty.first()).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.first().fill(first);
+  await send.click();
+  await expect.poll(() => stock(w), { timeout: 20_000 }).toEqual(stored);
+  await expect(send).toBeEnabled({ timeout: 20_000 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForTimeout(3000); // a read of the page would have changed the form by now
+  await send.click();
+  await expect.poll(() => sent.length, { timeout: 20_000 }).toBe(2);
+  expect(sent[1]).toEqual(sent[0]); // the same request, whole
+  expect(sent[0].lines.map((l) => l.qty)).toEqual(kept);
+  await expect(page).toHaveURL(/\/inventory\/receipts\/[0-9a-f-]{36}/, { timeout: 20_000 });
+  expect(await stock(w)).toEqual(stored);
+  expect(await noteCount(w)).toBe(1);
+  return sent;
+}
+
+test("one person, part of the goods, the answer lost, the phone locked and opened, pressed again: one note; the rest is a second note under a request of its own", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w, [8]);
+  const sent = await lostAndBack(page, w, invoice, "4", ["4", "8"], [12, 0]);
+  const { qty, send, nothing } = receiving(page);
+  await page.getByRole("link", { name: "استلم الباقي" }).click();
+  // two warehouses still wait: the person says which
+  await expect(nothing).toBeVisible({ timeout: 20_000 });
+  await pickOption(selectField(page.locator("#main"), "المخزن الذي يُستلم فيه"), "الرئيسي");
+  await expect(qty).toHaveCount(1);
+  await expect(qty).toHaveValue("6");
+  await expect(qty).toBeEnabled();
+  await clickHydrated(send);
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(2);
+  expect(await stock(w)).toEqual([18, 0]);
+  expect(sent).toHaveLength(3);
+  expect(sent[2].requestId).not.toBe(sent[0].requestId);
+});
+
+test("one person, all of the warehouse's goods, the answer lost, the phone locked and opened, pressed again: one note, and nothing for the other warehouse", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const sent = await lostAndBack(page, w, await boughtLater(w), "10", ["10"], [10, 0]);
+  expect(sent.map((s) => s.warehouseId)).toEqual([w.main, w.main]);
 });

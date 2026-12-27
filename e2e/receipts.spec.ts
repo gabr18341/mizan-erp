@@ -91,7 +91,7 @@ for (const width of [320, 390, 1280]) {
   test(`no screen runs off a window ${width} wide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     // the papers on a screen of 320 are left out, as those of the deliveries are: a sheet keeps the columns of its goods
-    for (const s of ["form", "form?quick=1", "invoice", "return", "note", "later", "later-invoice", "invoices", "report", "receive", "receive?error=1", "receive?warehouse=back", "later-note", "later-note?reverse=1", ...(width > 320 ? ["papers", "later-papers"] : [])]) {
+    for (const s of ["form", "form?quick=1", "invoice", "return", "note", "later", "later-invoice", "invoices", "report", "receive", "receive?error=1", "receive?warehouse=back", "receive?warehouse=ask", "receive?warehouse=done", "later-note", "later-note?reverse=1", ...(width > 320 ? ["papers", "later-papers"] : [])]) {
       await page.goto(at(s));
       await expect(page.locator("#main")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), s).toBeLessThanOrEqual(0);
@@ -228,10 +228,43 @@ test("receiving: starts at what is left, two units of one line, never above it; 
   await expect.poll(() => sent.length).toBe(1);
   await expect(send).toBeEnabled();
   await expect(qty.last()).toHaveValue("20");
+  // it may have been recorded: the form stands still until an answer comes, and says so
+  await expect(page.getByText("لم يصل جواب الخادم", { exact: false })).toBeVisible();
+  await expect(qty.last()).toBeDisabled();
+  await expect(page.getByLabel("اسم المسلِّم (اختياري)")).toBeDisabled();
   await send.click();
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1]).toEqual(sent[0]);
   expect(sent[0].lines.map((l) => l.qty)).toEqual(["7", "20"]);
+});
+
+test("receiving: an emptied date is said at the field and nothing is sent; no date is taken for today in silence", async ({ page }) => {
+  const sent = await lost<{ noteDate?: string }>(page);
+  await page.goto(at("receive"));
+  const date = page.getByLabel("تاريخ الاستلام"), send = page.getByRole("button", { name: "استلم وأصدر الإذن" });
+  await hydrated(send);
+  await date.fill("");
+  await send.click();
+  await expect(date).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#main")).toContainText(/التاريخ مطلوب|اكتب تاريخ الاستلام/);
+  expect(sent).toHaveLength(0);
+  await date.fill("27/12/2026");
+  await send.click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].noteDate).toBe("2026-12-27");
+});
+
+test("receiving: goods for two warehouses and none named: the person chooses first, and no quantity is filled in before; one with nothing left says so", async ({ page }) => {
+  await page.goto(`${at("receive")}?warehouse=ask`);
+  const nothing = page.getByTestId("receive-nothing"), send = page.getByRole("button", { name: "استلم وأصدر الإذن" });
+  await expect(nothing).toContainText("اختر المخزن الذي تستلم فيه الآن");
+  await expect(page.getByLabel(/^الكمية المستلمة/)).toHaveCount(0);
+  await expect(send).toHaveCount(0);
+  await page.goto(`${at("receive")}?warehouse=done`);
+  await expect(nothing).toContainText("في المخزن الذي فتحته");
+  await expect(page.getByRole("combobox", { name: "استلم في مخزن آخر" })).toHaveValue("");
+  await expect(page.getByLabel(/^الكمية المستلمة/)).toHaveCount(0);
+  await expect(send).toHaveCount(0);
 });
 
 test("receiving an item with batches asks for the batch and its date on each part", async ({ page }) => {
