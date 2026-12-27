@@ -159,20 +159,31 @@ export function countChunks(entries: Record<string, CountEntry>, decimalsOf: (it
 }
 
 /**
- * The request id of each call of a count save: the same for a repeat after a lost answer, a new one for anything else (T014). Once a call is answered, or a line
- * of it is typed again, its id is forgotten: 98, 97, then 98 are three saves, and the third is never taken for a repeat of the first.
+ * The request id of each call of a count save: the same for a repeat after a lost answer, a new one for anything else (T014). Once a call is answered, or every
+ * line of it is typed again, its id is forgotten: 98, 97, then 98 are three saves, and the third is never taken for a repeat of the first.
+ * A call without an answer may have been taken: until it is answered its lines go again only as that call (`unanswered`), never inside another one.
  */
 export function countRequestIds(newId: () => string) {
-  const ids = new Map<string, { id: string; keys: string[] }>();
+  // `same`: the lines of the call not typed again since it was made
+  const calls = new Map<string, { id: string; lines: CountPayload[]; same: Set<string> }>();
+  const keyOf = (c: CountPayload) => countKey(c.itemId, c.batchId ?? null);
   return {
     of(chunk: CountPayload[]): string {
       const sig = JSON.stringify(chunk);
-      const known = ids.get(sig) ?? { id: newId(), keys: chunk.map((c) => countKey(c.itemId, c.batchId ?? null)) };
-      ids.set(sig, known);
+      const known = calls.get(sig) ?? { id: newId(), lines: chunk, same: new Set(chunk.map(keyOf)) };
+      calls.set(sig, known);
       return known.id;
     },
-    answered(chunk: CountPayload[]) { ids.delete(JSON.stringify(chunk)); },
-    typed(key: string) { for (const [sig, v] of ids) if (v.keys.includes(key)) ids.delete(sig); },
+    /** The calls still without an answer; with a `key`, those that carry this line. */
+    unanswered: (key?: string): CountPayload[][] => [...calls.values()].map((c) => c.lines).filter((lines) => key === undefined || lines.some((l) => keyOf(l) === key)),
+    /** The call is over (taken, or refused with nothing written). Returns its lines whose number is still the one it carried. */
+    answered(chunk: CountPayload[]): string[] {
+      const sig = JSON.stringify(chunk);
+      const same = [...(calls.get(sig)?.same ?? [])];
+      calls.delete(sig);
+      return same;
+    },
+    typed(key: string) { for (const [sig, c] of calls) if (c.same.delete(key) && !c.same.size) calls.delete(sig); },
   };
 }
 
