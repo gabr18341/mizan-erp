@@ -159,7 +159,7 @@ declare
   r jsonb := tests.sinv_new('ccp06@x.test'); d uuid := tests.ccp_draft(r, 'box', 1); a jsonb := jsonb_build_object('voucher_id', d); x text; v jsonb; s text := tests.ccp_state((r ->> 'company')::uuid);
   z uuid := gen_random_uuid();
 begin
-  foreach x in array array['', 'voucher_save_draft', 'fiscal_year_close', 'private.post_journal', 'voucher_post; drop table x', 'sales_invoice_cancel'] loop
+  foreach x in array array['', 'voucher_save_draft', 'fiscal_year_close', 'private.post_journal', 'voucher_post; drop table x', 'purchase_invoice_cancel'] loop
     return next is(tests.ccp(r, 'user', x, a) #> '{detail,errors}', '[{"field":"action","code":"unknown"}]'::jsonb, 'ccp_06: no such action: ' || x);
   end loop;
   return next is(tests.ccp(r, 'user', null, a) #>> '{detail,errors,0,field}', 'action', 'ccp_06: no action');

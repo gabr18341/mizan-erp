@@ -13,6 +13,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { useErrorState } from "@/lib/hooks/useErrorState";
 import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
 import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { day } from "./format";
 import { purchaseErrorsOf } from "./purchase-errors";
 
@@ -25,6 +26,7 @@ export function PaymentCancel({ companyId, voucherId, number }: { companyId: str
   const t = useTranslations("purchases.payments.cancel");
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
+  const ui = useUiMessages();
   const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const busy = useRef(false);
@@ -57,7 +59,7 @@ export function PaymentCancel({ companyId, voucherId, number }: { companyId: str
       <ErrorAlert error={error?.text} refusal={error?.refusal} testId="payment-cancel-error" />
       <Actions><Button variant="danger" pending={settling} onClick={() => setOpen(true)}>{t("button")}</Button></Actions>
       <ConfirmDialog open={open} tone="danger" title={t("title")} description={t("warning")} onClose={() => setOpen(false)} onConfirm={() => void cancel()}
-        confirmLabel={t("button")} cancelLabel={t("back")} pending={pending} reason={{ label: t("reason"), value: reason, onChange: setReason, required: true, maxLength: 400 }}>
+        confirmLabel={t("button")} cancelLabel={t("back")} pending={pending} stall={{ message: ui.stalled }} reason={{ label: t("reason"), value: reason, onChange: setReason, required: true, maxLength: 400 }}>
         <Text>{t("detail")}</Text>
       </ConfirmDialog>
     </Stack>

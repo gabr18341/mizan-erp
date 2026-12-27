@@ -30,6 +30,7 @@ const paths: [string, string, Action, object][] = [
   ["a purchase draft posted", "purchase_invoice_post", purchases.postPurchaseAction, { companyId, invoiceId: U, requestId }],
   ["a sale", "sales_invoice_post", sales.confirmSaleAction, { companyId, requestId, warehouseId: U, lines: [{ itemId: U, itemUnitId: U, qty: "1", unitPrice: "10" }], payments: [{ method: "cash_usd", amount: "1" }] }],
   ["a sale after the manager's PIN", "sales_invoice_post", sales.postSaleDraftAction, { companyId, invoiceId: U, approval: { credit_token: "0123456789" } }],
+  ["a posted sale cancelled", "sales_invoice_cancel", sales.cancelInvoiceAction, { companyId, invoiceId: U, reason: "x" }],
   ["a sales return", "sales_return_post", sales.postReturnAction, refund],
 ];
 

@@ -133,8 +133,11 @@ begin
   perform tests.as_postgres();
   r := r || jsonb_build_object('sh', s1, 'sync', o, 'p3', (select id from public.sales_invoices where company_id = c and number = 'MAIN1-000003'),
                                'p4', (select id from public.sales_invoices where company_id = c and number = 'MAIN1-000004'));
+  -- a till's sale cancelled before 20270129000001 refused it: by the function without that refusal, which is put back at once
+  execute replace(pg_get_functiondef('public.sales_invoice_cancel(uuid,uuid,text)'::regprocedure), 'if v_doc.origin = ''pos'' then', 'if false then');
   perform tests.sinv_cancel(r, 'user', tests.tr_k(r, 'p3'));
   perform tests.as_postgres();
+  execute replace(pg_get_functiondef('public.sales_invoice_cancel(uuid,uuid,text)'::regprocedure), 'if false then', 'if v_doc.origin = ''pos'' then');
   return r;
 end $$;
 
