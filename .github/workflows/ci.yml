@@ -204,6 +204,9 @@ jobs:
           sed -n '/^-- ==== BEGIN BACKFILL T003-CA ====$/,/^-- ==== END BACKFILL T003-CA ====$/p' \
             "$RUNNER_TEMP/later/20261218000002_acc_control_accounts.sql" > "$RUNNER_TEMP/backfill-t003-ca.sql"
           grep -q '^update public.accounts a$' "$RUNNER_TEMP/backfill-t003-ca.sql"
+          # T013: 1144 is a control row of the chart since 20270131000001, which this backfill is older than: a company's own account of that code is not the template's
+          sed -i "s/and t.code = a.code and t.is_control$/and t.code = a.code and t.is_control and t.system_key is distinct from 'purchases_in_transit'/" "$RUNNER_TEMP/backfill-t003-ca.sql"
+          grep -q "purchases_in_transit" "$RUNNER_TEMP/backfill-t003-ca.sql"
           # the guard (also between markers) finds nothing to report on the upgraded data
           sed -n '/^-- ==== BEGIN GUARD T003-CA ====$/,/^-- ==== END GUARD T003-CA ====$/p' \
             "$RUNNER_TEMP/later/20261218000002_acc_control_accounts.sql" > "$RUNNER_TEMP/guard-t003-ca.sql"

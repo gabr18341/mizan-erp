@@ -200,7 +200,7 @@ begin
   if exists (select 1 from public.accounts a
               join public.companies c on c.id = a.company_id and c.id in (v_c, v_w)
               left join private.coa_templates t on t.activity_type = case when c.activity_type = 'wholesale' then 'wholesale' else 'supermarket' end
-                                               and t.code = a.code
+                                               and t.code = a.code and (t.system_key is null or t.system_key is not distinct from a.system_key)   -- its own 1144 is no template row (T013)
              where a.is_control is distinct from (coalesce(t.is_control, false)
                      or exists (select 1 from public.account_mappings m where m.company_id = a.company_id and m.account_id = a.id
                                  and m.key in ('ar', 'ap', 'inventory', 'inventory_undelivered', 'purchases_in_transit')))) then
