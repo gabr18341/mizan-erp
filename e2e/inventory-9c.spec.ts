@@ -399,3 +399,20 @@ test.describe("shared components of 9c (gallery)", () => {
     await expect(page.getByText("القيمة عند الأب: 2025-12-03", { exact: true })).toBeVisible();
   });
 });
+
+// Owner's test, 27 Dec: a date filter bar with many fields cut the year in its date fields (.mz-date-filters).
+for (const path of ["/design/inventory/reports/write-offs", "/design/inventory/slips/list"]) {
+  test(`the whole date shows in the filter's date fields: ${path}`, async ({ page }) => {
+    for (const width of [320, 390, 768, 1100, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(path);
+      const spare = await page.locator("input[name=from]:visible").evaluate(async (e: HTMLInputElement) => {
+        await document.fonts.ready;
+        const s = getComputedStyle(e), pen = document.createElement("canvas").getContext("2d")!;
+        pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+        return e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - pen.measureText("28/08/2028").width;
+      });
+      expect(spare, `${width}px`).toBeGreaterThanOrEqual(2);
+    }
+  });
+}

@@ -89,7 +89,7 @@ function Filters({ ctx, w, state, warehouses, members, csvHref }: { ctx: SlipCtx
     <Card>
       <Form key={state.search} action={path}>
         {ctx.branch ? <HiddenInput name="branch" value={ctx.branch} /> : null}
-        <FilterBar>
+        <FilterBar dates>
           <Select label={t("filters.source")} name="source" defaultValue={q.source ?? ""} error={errors.source}>
             <option value="">{t("filters.allSources")}</option>
             {SLIP_SOURCES.map((s) => <option key={s} value={s}>{t(`source.${s}`)}</option>)}
