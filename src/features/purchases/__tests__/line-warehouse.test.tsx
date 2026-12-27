@@ -4,14 +4,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
-import { errorMessage } from "@/lib/actions/error-message";
+import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import { documentPlace } from "@/lib/branch/document-default";
 import type { PurchaseInvoiceDetail, SupplierRow } from "@/types/purchases";
 import type { WarehouseRef } from "@/types/sales";
 import { PurchaseInvoiceForm } from "../components/PurchaseInvoiceForm";
 import { ReturnForm } from "../components/ReturnForm";
 import { purchaseErrorsOf } from "../components/purchase-errors";
-import { linesMoved, returnWarehouses, warehouseNames, warehousesDiffer } from "../purchase-model";
+import { lineWarehouse, returnWarehouses, warehouseNames, warehousesDiffer } from "../purchase-model";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({}), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
 vi.mock("../actions", () => ({}));
@@ -51,13 +51,20 @@ describe("the full form", () => {
   });
 });
 
-describe("a line that follows the invoice", () => {
-  const ls = [{ key: "a" }, { key: "b", warehouseId: "w2" }] as { key: string; warehouseId?: string }[];
-  it("moves with it; one with a warehouse of its own stays there, and follows it again when the invoice comes to it", () => {
-    expect(linesMoved(ls, "w4", true)).toEqual([{ key: "a" }, { key: "b", warehouseId: "w2" }]);
-    expect(linesMoved(ls, "w2", true)).toEqual([{ key: "a" }, { key: "b", warehouseId: undefined }]);
+describe("the warehouse a person chose on a line", () => {
+  it("holds in its branch, wherever the invoice's own warehouse goes; a line without one says nothing and follows", () => {
+    expect(lineWarehouse({ warehouseId: "w2" }, warehouses, MAIN)).toBe("w2");
+    expect(lineWarehouse({ warehouseId: "w1" }, warehouses, MAIN)).toBe("w1");
+    expect(lineWarehouse({}, warehouses, MAIN)).toBeUndefined();
   });
-  it("another branch: no line keeps a warehouse of the old one", () => expect(linesMoved(ls, "w3", false).map((l) => l.warehouseId)).toEqual([undefined, undefined]));
+  it("does not hold while the invoice is in another branch, and holds again when it comes back", () => {
+    const l = { warehouseId: "w2" };
+    expect([lineWarehouse(l, warehouses, B2), lineWarehouse(l, warehouses, MAIN)]).toEqual([undefined, "w2"]);
+  });
+  it("one stopped since is still named, so the form asks for another; the same while the invoice has no warehouse yet", () => {
+    expect(lineWarehouse({ warehouseId: "gone" }, warehouses, MAIN)).toBe("gone");
+    expect(lineWarehouse({ warehouseId: "w2" }, warehouses, null)).toBe("w2");
+  });
 });
 
 describe("where an invoice's goods went", () => {
@@ -98,7 +105,11 @@ describe.each([["ar", ar], ["en", en]] as const)("the refusals of T013, part 1 (
     }
     expect(purchaseErrorsOf(of("purchases.errors"), of("errors"), vf([{ line: 1, field: "warehouse_id", code: "unknown" }])).lines[1]).toBe(e.line_warehouse.unknown);
   });
-  it("44: a page older than the system", () => expect(purchaseErrorsOf(of("purchases.errors"), of("errors"), vf([{ field: "lines", code: "stale_form" }])).form).toBe(e.lines.stale_form));
+  it("44: a page older than the system", () => expect(purchaseErrorsOf(of("purchases.errors"), of("errors"), vf([{ field: "lines", code: "stale" }])).form).toBe(e.lines.stale));
+  it("44 and 45 on a page from before T013, which has no sentence for them: the shared one of the code `stale`, and it says to refresh", () => {
+    // without `purchases.errors.lines.stale` the mapping of 6d35decb ends here (run against that build too: pr1-fix1-report.md)
+    expect(fieldMessage(of("errors"), "lines", "stale")).toBe(locale === "ar" ? "تغيّرت المسودة — حدّث الصفحة وراجعها" : "The draft changed — refresh and check it");
+  });
   it("50: a warehouse named by a saved purchase", () => {
     const m = errorMessage(of("errors"), { ok: false, code: "IN_USE", detail: { field: "is_active", reason: "open_documents", kind: "purchase_draft", documents: ["DRAFT-1a2b3c4d"] } });
     expect(m).toContain("DRAFT-1a2b3c4d");
@@ -108,7 +119,7 @@ describe.each([["ar", ar], ["en", en]] as const)("the refusals of T013, part 1 (
 it("the sentences are the design's", () => {
   const e = ar.purchases.errors;
   expect(new Set([e.line_warehouse.not_found, e.line_warehouse.transit, e.line_warehouse.inactive, e.line_warehouse.branch_mismatch])).toEqual(new Set(["هذا المخزن لا يصلح للاستلام في فرع الفاتورة: اختر غيره."]));
-  expect(e.lines.stale_form).toBe("هذه الصفحة أقدم من النظام، والحفظ منها يضيّع مخازن الأصناف أو أوزانها. حدّث الصفحة ثم احفظ.");
+  expect(e.lines.stale).toBe("هذه الصفحة أقدم من النظام، والحفظ منها يضيّع مخازن الأصناف أو أوزانها. حدّث الصفحة ثم احفظ.");
   expect(e.line_warehouse.unknown).toBe("هذه الميزة لم تكتمل بعد على الخادم. حاول بعد قليل.");
   expect(ar.purchases.returns.oneWarehouse).toBe("أصناف هذا المرتجع من مخزنين: سجّل مرتجعًا لكل مخزن.");
   expect(ar.errors.inUse.is_active.open_documents_purchase_draft).toBe("مخزن مستعمل في فاتورة شراء محفوظة ({documents}): رحّلها أو غيّر مخزنها أولاً.");

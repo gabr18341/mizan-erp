@@ -174,9 +174,14 @@ export const warehousesDiffer = (inv: Received): boolean => inv.lines.some((l) =
 export const warehouseNames = (inv: Received): string[] =>
   inv.lines.length === 0 ? [inv.warehouseName] : [...new Map(inv.lines.map((l) => [l.warehouseId, l.warehouseName])).values()];
 
-/** The form's lines when the invoice moves to the warehouse `id`: one that has none of its own follows; a choice of another branch, or of `id` itself, is dropped. */
-export const linesMoved = <L extends { warehouseId?: string }>(lines: L[], id: string, sameBranch: boolean): L[] =>
-  lines.map((l) => (l.warehouseId && (!sameBranch || l.warehouseId === id) ? { ...l, warehouseId: undefined } : l));
+/**
+ * The warehouse a person chose on a line of the form, while the invoice is in `branchId`; undefined = the invoice's. The choice is never forgotten: it does not hold
+ * while the invoice is in another branch (the form says so) and holds again when it comes back. One stopped since is still named, so the form asks for another.
+ */
+export function lineWarehouse(line: { warehouseId?: string }, warehouses: { id: string; branchId: string }[], branchId: string | null): string | undefined {
+  const w = warehouses.find((x) => x.id === line.warehouseId);
+  return w && branchId && w.branchId !== branchId ? undefined : line.warehouseId;
+}
 
 /** The warehouses an invoice's goods can go back from, a return for each: first those with something left. */
 export function returnWarehouses(inv: { lines: (Received["lines"][number] & { id: string; qty: number; factor: number })[]; returnedBase: Record<string, number> }): { id: string; name: string }[] {

@@ -6737,7 +6737,8 @@
       "draftCancelled": "The draft was cancelled.",
       "supplierAdded": "Supplier “{name}” was added and chosen for this invoice.",
       "lineWarehouse": "Warehouse",
-      "warehouseOf": "Warehouse of {item}"
+      "warehouseOf": "Warehouse of {item}",
+      "lineWarehouseReset": "You moved the invoice to another branch, so these items now go into its warehouse, not the one you chose for them: {items}."
     },
     "invoices": {
       "title": "Purchase invoices",
@@ -7387,7 +7388,7 @@
       },
       "lines": {
         "needs_lines": "Send the items with this change.",
-        "stale_form": "This page is older than the system, and saving from it would lose the items’ warehouses or weights. Refresh the page, then save."
+        "stale": "This page is older than the system, and saving from it would lose the items’ warehouses or weights. Refresh the page, then save."
       },
       "name": {
         "duplicate": "A supplier with the same name and phone exists."

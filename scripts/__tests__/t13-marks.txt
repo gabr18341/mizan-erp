@@ -79,7 +79,7 @@ private.apply_stock_move(p_company_id, v_doc.branch_id, r.warehouse_id, r.item_i
          where l.company_id = p_company_id and l.invoice_id = v_inv.id and l.id in (select (e ->> 'original_line_id')::uuid from jsonb_array_elements(v_lines) e);
         if cardinality(v_whs) > 1 then
           raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
-            detail = jsonb_build_object('errors', v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'required'))::text;
+            detail = jsonb_build_object('errors', v_errors || jsonb_build_object('field', 'lines', 'code', 'stale'))::text;
         end if;
         v_wh_id := coalesce(v_whs[1], v_inv.warehouse_id);
       end if;

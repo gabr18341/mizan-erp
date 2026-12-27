@@ -183,8 +183,8 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
         const row = sent ? here.indexOf(sent) + 1 : 0;
         if (row > 0) lines[row] = text;
       }
-      // only a page that names no warehouse can be told so; if the server ever says it here, it is said in full (ref 45)
-      const both = res && !res.ok && ((res.detail as { errors?: { field?: string; code?: string }[] } | undefined)?.errors ?? []).some((e) => e.field === "warehouse_id" && e.code === "required");
+      // only a page that names no warehouse is told so (`lines / stale`, which such a page can read); if the server ever says it here, it is said in full (ref 45)
+      const both = res && !res.ok && ((res.detail as { errors?: { field?: string; code?: string }[] } | undefined)?.errors ?? []).some((e) => e.field === "lines" && e.code === "stale");
       return setErrors({ ...mapped, ...(both ? { form: t("oneWarehouse") } : {}), lines });
     }
     setErrors(mapped);

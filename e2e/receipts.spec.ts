@@ -98,3 +98,50 @@ for (const width of [320, 390, 1280]) {
     }
   });
 }
+
+test("a warehouse chosen on a line is kept when the invoice goes to it and away again, and through another branch and back; meanwhile the form says it does not hold", async ({ page }) => {
+  await page.goto(at("form"));
+  const top = page.getByLabel("المخزن المستلم"), of = (item: string) => page.getByLabel(`مخزن ${item}`, { exact: true });
+  const main = await top.inputValue(), back = await of(RICE).inputValue();
+  const words = page.getByText("غيّرت فرع الفاتورة", { exact: false });
+  await hydrated(top);
+  // W -> W2 -> W: W2 was the line's own choice
+  await top.selectOption(back);
+  await top.selectOption(main);
+  await expect(of(SUGAR)).toHaveValue(main);
+  await expect(of(RICE)).toHaveValue(back);
+  await expect(words).toHaveCount(0);
+  // through a warehouse of another branch and back
+  const other = await top.locator("option").evaluateAll((os, known) => os.map((o) => (o as HTMLOptionElement).value).find((v) => v && !known.includes(v)), [main, back]);
+  await top.selectOption(other!);
+  await expect(words).toContainText(RICE);
+  await expect(words).toContainText(MILK);
+  await expect(words).not.toContainText(SUGAR);
+  await top.selectOption(main);
+  await expect(words).toHaveCount(0);
+  await expect(of(RICE)).toHaveValue(back);
+  await expect(of(SUGAR)).toHaveValue(main);
+});
+
+test("the form says a warehouse on EVERY line it sends: null for the invoice's, and for one that does not hold in this branch", async ({ page }) => {
+  const sent: { lines: { warehouseId?: string | null }[] }[] = [];
+  await page.route("**/design/receipts/**", async (route) => {
+    const r = route.request();
+    if (r.method() !== "POST") return route.continue();
+    sent.push((JSON.parse(r.postData()!) as { invoice: (typeof sent)[0] }[])[0].invoice);
+    return route.abort();
+  });
+  await page.goto(at("form"));
+  const top = page.getByLabel("المخزن المستلم"), save = page.getByRole("button", { name: "احفظ كمسودة" });
+  const main = await top.inputValue(), back = await page.getByLabel(`مخزن ${RICE}`, { exact: true }).inputValue();
+  await hydrated(save);
+  await save.click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].lines.map((l) => l.warehouseId)).toEqual([null, back, back]);
+  const other = await top.locator("option").evaluateAll((os, known) => os.map((o) => (o as HTMLOptionElement).value).find((v) => v && !known.includes(v)), [main, back]);
+  await expect(save).toBeEnabled();
+  await top.selectOption(other!);
+  await save.click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1].lines.map((l) => l.warehouseId)).toEqual([null, null, null]);
+});

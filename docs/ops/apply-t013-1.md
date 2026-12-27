@@ -6,7 +6,7 @@ Owner/controller runbook for the two migrations of branch `t013/pr1-line-warehou
 | file | md5 of the migration | production before | production after |
 |---|---|---|---|
 | `20270130000001_receipt_tables.sql` | `1d351c89473beba67b0da55d42fd0b23` | `20270129000001` | `20270130000001` |
-| `20270130000002_purchase_line_warehouse.sql` | `68bc0ec5f4911466b17c6776e912bf54` | `20270130000001` | `20270130000002` |
+| `20270130000002_purchase_line_warehouse.sql` | `1753593e7adc60ad8a3982d000b8be97` | `20270130000001` | `20270130000002` |
 
 **Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: **150 before, 151 after the first file, 152 after both**.
 
@@ -23,8 +23,8 @@ What they do:
 | `public.audit_log_list(uuid,jsonb)` | `32b3adbc55481829a2118cedc9ac5fdb` | `753d7a895e55a00802e638b50bcd51ee` |
 | `public.purchase_invoice_cancel(uuid,uuid,text)` | `25fee05fd3c8f6099233bce8cf8d8eb9` | `181e88e9dc8a0890bbb64bdd023dfff4` |
 | `public.purchase_invoice_post(uuid,uuid,uuid)` | `e4c1c776f121dad6b37e47931b5de056` | `f7e29f76d5bd55bec90850b507b2a5bd` |
-| `public.purchase_invoice_save_draft(uuid,jsonb)` | `b3d3743b18a65ec962c5af9d77a97e06` | `7ade06c449cde0612c3ebbaeaba0123c` |
-| `public.purchase_return_post(uuid,jsonb,uuid)` | `0afb37754385e4b820c0258089add217` | `9ff389e25993ce430e4a1d39b77c5e3a` |
+| `public.purchase_invoice_save_draft(uuid,jsonb)` | `b3d3743b18a65ec962c5af9d77a97e06` | `c355d4b6338cde1c3921b2bb15bc235e` |
+| `public.purchase_return_post(uuid,jsonb,uuid)` | `0afb37754385e4b820c0258089add217` | `6fa979601799449651a16fe2e7998c18` |
 | `public.report_stock_slips(uuid,jsonb)` | `cfcfa8339e26c55af5e45d06e9a44991` | `b315e6698c52f6bc249214cbd8aaae1d` |
 | `public.role_override_set(uuid,text,text,boolean)` | `bc1a1ec475205691233da3a87bb3e60c` | `08dc024e0ce5109952a29a81ae7993f0` |
 | `public.warehouse_upsert(uuid,jsonb)` | `3280df880abed2e882470005d821f26b` | `799be249b27f07d7f1e2ee2d291afc95` |
@@ -36,7 +36,8 @@ What they do:
 3. **Outside working hours.** File 1 alters `purchase_invoice_lines` and builds one index on it and one on `audit.log`, inside its transaction: purchases, and every write that is logged, wait meanwhile.
    Half a second for the whole file on a log of 182,000 rows; P3 gives today's size.
 4. **The app of today on the new database goes on working**: its purchases post as before and get their paper, which it does not show. Its save sends no warehouse for a line; only if someone has already
-   saved a draft with a line in another warehouse (from the new app) is that draft refused there, with a general message, and nothing is lost.
+   saved a draft with a line in another warehouse (from the new app) is that draft refused there, with «تغيّرت المسودة — حدّث الصفحة وراجعها», and nothing is lost; a return there of
+   goods from two warehouses at once gets the same sentence.
 5. **The new app on a database without these files: every purchase save is refused** (the key `warehouse_id` of a line is unknown: «هذه الميزة لم تكتمل بعد على الخادم. حاول بعد قليل.») **and a purchase invoice
    cannot be opened** (the column is missing). So never deploy first.
 
@@ -73,7 +74,7 @@ select to_regclass('public.receipt_notes'), to_regclass('public.receipt_note_lin
 |---|---|---|---|
 | before | 379 `a3ab74b768a5723483c982cc7d3675e0` | 1848 `91b902e0779165addc49be66bbd613b6` | 389 `4e9ddb8a61a1b2c37f60fff4ccce1792` |
 | after file 1 | 380 `270152835fe9eac2f921cc0cde8beeb7` | 1887 `f701c72f137f7acde66865e5e1754feb` | 397 `da358fd5e684c5593fd70550c3bba999` |
-| after both | 381 `da31b07c6ec64ce0edb605e3b58fbac2` | the same | the same |
+| after both | 381 `67aad49298d99f202f196c110fa7a6f4` | the same | the same |
 
 ## 2. The apply (self-checking apply files)
 
@@ -98,8 +99,8 @@ select x.fn, md5(p.prosrc) as found from (values
   ('public.audit_log_list(uuid,jsonb)', '753d7a895e55a00802e638b50bcd51ee'),
   ('public.purchase_invoice_cancel(uuid,uuid,text)', '181e88e9dc8a0890bbb64bdd023dfff4'),
   ('public.purchase_invoice_post(uuid,uuid,uuid)', 'f7e29f76d5bd55bec90850b507b2a5bd'),
-  ('public.purchase_invoice_save_draft(uuid,jsonb)', '7ade06c449cde0612c3ebbaeaba0123c'),
-  ('public.purchase_return_post(uuid,jsonb,uuid)', '9ff389e25993ce430e4a1d39b77c5e3a'),
+  ('public.purchase_invoice_save_draft(uuid,jsonb)', 'c355d4b6338cde1c3921b2bb15bc235e'),
+  ('public.purchase_return_post(uuid,jsonb,uuid)', '6fa979601799449651a16fe2e7998c18'),
   ('public.report_stock_slips(uuid,jsonb)', 'b315e6698c52f6bc249214cbd8aaae1d'),
   ('public.role_override_set(uuid,text,text,boolean)', '08dc024e0ce5109952a29a81ae7993f0'),
   ('public.warehouse_upsert(uuid,jsonb)', '799be249b27f07d7f1e2ee2d291afc95')) as x(fn, expected)

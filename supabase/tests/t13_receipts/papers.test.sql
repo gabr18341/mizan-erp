@@ -62,7 +62,7 @@ end $$;
 
 create or replace function tests.test_rcp_02_draft()
 returns setof text language plpgsql as $$
-declare r jsonb := tests.rcp_new('rcp02@x.test'); c uuid := tests.tr_k(r, 'company'); x uuid := tests.tr_k(r, 'x'); w2 uuid := tests.tr_k(r, 'w2'); v uuid; d jsonb; old jsonb; was timestamptz; tr uuid; k record; req uuid := gen_random_uuid();
+declare r jsonb := tests.rcp_new('rcp02@x.test'); c uuid := tests.tr_k(r, 'company'); x uuid := tests.tr_k(r, 'x'); w2 uuid := tests.tr_k(r, 'w2'); v uuid; d jsonb; old jsonb; was timestamptz; fp text; mv int; tr uuid; k record; req uuid := gen_random_uuid();
 begin
   perform tests.as_postgres();
   select id into tr from public.warehouses where company_id = c and kind = 'transit' limit 1;
@@ -80,11 +80,13 @@ begin
   -- a page older than the system: it knows no warehouse of a line, so its save would send every line to the invoice's
   d := tests.pin_save(r, 'user', tests.rcp_two(r, jsonb_build_object('request_id', req))); v := (d ->> 'id')::uuid;
   old := jsonb_build_object('id', v) || tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(x, 10, 100), tests.pin_l(x, 6, 130)));
-  perform tests.as_postgres(); select updated_at into was from public.purchase_invoices where id = v;
-  return next is(tests.pin_serr(r, 'user', old), '{"code": "VALIDATION_FAILED", "detail": {"errors": [{"field": "lines", "code": "stale_form"}]}}'::jsonb, 'ref 44: refused');
-  return next is(tests.pin_serr(r, 'user', old || jsonb_build_object('warehouse_id', w2)) #> '{detail,errors}', '[{"field": "lines", "code": "stale_form"}]'::jsonb, '... also when it moves the invoice to the other warehouse');
+  perform tests.as_postgres(); select updated_at into was from public.purchase_invoices where id = v; fp := tests.po_fp(c)::text; select count(*) into mv from public.stock_moves where company_id = c;
+  return next is(tests.pin_serr(r, 'user', old), '{"code": "VALIDATION_FAILED", "detail": {"errors": [{"field": "lines", "code": "stale"}]}}'::jsonb, 'ref 44: refused, in the code the pages in use have a sentence for');
+  return next is(tests.pin_serr(r, 'user', old || jsonb_build_object('warehouse_id', w2)) #> '{detail,errors}', '[{"field": "lines", "code": "stale"}]'::jsonb, '... also when it moves the invoice to the other warehouse');
   perform tests.as_postgres();
   return next is((select (i.updated_at, count(l.*), sum(l.qty))::text from public.purchase_invoices i join public.purchase_invoice_lines l on l.invoice_id = i.id where i.id = v group by i.updated_at), (was, 3, 18.000000)::text, 'nothing was written');
+  return next is((tests.po_fp(c)::text, (select count(*)::int from public.stock_moves where company_id = c), (select count(*)::int from public.journal_entries where company_id = c and source_id = v), (select count(*)::int from public.receipt_notes where company_id = c)),
+                 (fp, mv, 0, 0), '... no stock, no entry, no paper');
   return next is(tests.pin_save(r, 'user', tests.rcp_two(r, jsonb_build_object('request_id', req))) ->> 'replayed', 'true', 'the request that made it is answered again');
   return next is(tests.pin_serr(r, 'user', jsonb_set(old, '{lines,0,warehouse_id}', 'null')), null, 'a page that knows the key says what it wants');
   perform tests.as_postgres();

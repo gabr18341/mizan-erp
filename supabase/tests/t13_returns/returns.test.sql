@@ -15,7 +15,7 @@ begin
   l1 := tests.rcr_l(v, 1, 1); l2 := tests.rcr_l(v, 2, 2); l3 := tests.rcr_l(v, 3, 1);
   fp := tests.po_fp(c)::text;
   return next is(tests.prt_err(r, 'user', jsonb_build_object('invoice_id', v, 'lines', jsonb_build_array(l1, l2)), req),
-                 '{"code": "VALIDATION_FAILED", "detail": {"errors": [{"field": "warehouse_id", "code": "required"}]}}'::jsonb, 'ref 45: goods of two warehouses in one return');
+                 '{"code": "VALIDATION_FAILED", "detail": {"errors": [{"field": "lines", "code": "stale"}]}}'::jsonb, 'ref 45: goods of two warehouses in one return');
   perform tests.as_postgres();
   return next is((tests.po_fp(c)::text, (select count(*)::int from public.purchase_returns where company_id = c)), (fp, 0), 'nothing was written');
   q := jsonb_build_object('invoice_id', v, 'lines', jsonb_build_array(l2, l3));

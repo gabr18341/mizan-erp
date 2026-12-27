@@ -17,8 +17,8 @@ describe("the purchase invoice payload (20270120000004 D)", () => {
   it("sends the discount typed as a percent as the fraction the RPC stores (carry 4)", () => {
     const p = invoicePayload({ ...base, lines: [{ ...line, discountPercent: "12.5" }, line] });
     expect(p.ok && (p.payload as { lines: Record<string, unknown>[] }).lines).toEqual([
-      { item_id: line.itemId, unit_id: line.unitId, qty: 10, unit_cost: 10, discount: "0.125", warehouse_id: null },
-      { item_id: line.itemId, unit_id: line.unitId, qty: 10, unit_cost: 10, warehouse_id: null },
+      { item_id: line.itemId, unit_id: line.unitId, qty: 10, unit_cost: 10, discount: "0.125" },
+      { item_id: line.itemId, unit_id: line.unitId, qty: 10, unit_cost: 10 },
     ]);
   });
   it("refuses a percent the column cannot hold with the server's own shape, on its line", () => {
@@ -65,11 +65,27 @@ describe("the other payloads", () => {
     expect(orderPayload({ requestId: "r", warehouseId: "w", supplierId: "s", lines: [{ itemId: "i", unitId: "u", qty: "3", unitCost: undefined, note: undefined }] }))
       .toEqual({ request_id: "r", warehouse_id: "w", supplier_id: "s", lines: [{ item_id: "i", unit_id: "u", qty: 3 }] });
   });
-  it("T013: every line names its warehouse, null for the invoice's, so the server can tell this page from one older than the system", () => {
-    const p = invoicePayload({ ...base, lines: [line, { ...line, warehouseId: "w2" }] });
+  it("T013: a line names its warehouse exactly when the page did, null for the invoice's", () => {
+    const p = invoicePayload({ ...base, lines: [{ ...line, warehouseId: null }, { ...line, warehouseId: "w2" }] });
     expect(p.ok && (p.payload as { lines: { warehouse_id: string | null }[] }).lines.map((l) => l.warehouse_id)).toEqual([null, "w2"]);
     const parsed = invoiceSchema.safeParse({ ...base, lines: [{ ...line, warehouseId: base.warehouseId }] });
     expect(parsed.success && parsed.data.lines[0].warehouseId).toBe(base.warehouseId);
+  });
+  it("T013: the body of a page older than the system reaches the server WITHOUT the key, so the server refuses to undo a draft of several warehouses (ref 44)", () => {
+    // what invoiceBody() of 6d35decb sends for a saved draft: `undefined` where it has nothing to say, and no word of a line's warehouse
+    const old = { id: "99999999-9999-4999-8999-999999999999", version: "2026-12-27T10:00:00+00:00", warehouseId: base.warehouseId, supplierId: base.supplierId, supplierInvoiceNo: undefined, supplierInvoiceDate: null, invoiceDate: undefined,
+      dueDate: null, orderId: undefined, notes: undefined, lines: [{ itemId: line.itemId, unitId: line.unitId, qty: "10", unitCost: "100" }, { itemId: line.itemId, unitId: line.unitId, qty: "5", unitCost: "130", batchNo: "B1", expiryDate: "2031-01-31" }],
+      extraCosts: [{ amount: "180", paidBy: "supplier" }], payments: [], requestId: base.requestId };
+    const parsed = invoiceSchema.parse(old), p = svc.invoicePayload(parsed);
+    const lines = p.ok ? (p.payload as { lines: object[] }).lines : [];
+    expect(lines).toHaveLength(2);
+    for (const l of lines) expect(l).not.toHaveProperty("warehouse_id");
+    // and the page of today, whose every line says null or its own, is told apart from it after the schema
+    const now = svc.invoicePayload(invoiceSchema.parse({ ...old, lines: old.lines.map((l) => ({ ...l, warehouseId: null })) }));
+    expect(now.ok && (now.payload as { lines: object[] }).lines.every((l) => "warehouse_id" in l)).toBe(true);
+  });
+  it("T013: an old page's return without a warehouse stays without one: nothing is filled in for it", () => {
+    expect(returnPayload({ kind: "goods", invoiceId: "i", lines: [{ originalLineId: "l", qty: "2" }] })).toEqual({ kind: "goods", invoice_id: "i", lines: [{ original_line_id: "l", qty: 2 }] });
   });
   it("T013: a return of an invoice's goods names the warehouse they leave", () => {
     expect(returnPayload({ kind: "goods", invoiceId: "i", warehouseId: "w2", lines: [{ originalLineId: "l", qty: "2" }] })).toEqual({ kind: "goods", invoice_id: "i", warehouse_id: "w2", lines: [{ original_line_id: "l", qty: 2 }] });

@@ -460,10 +460,10 @@
 | `supplier_upsert(p_company_id uuid, p_supplier jsonb)` | `20270120000002` (آخر جسم: `20270121000006`) | `purchases.suppliers.manage` | — |
 
 **مخزن لكل سطر وإذن الاستلام (T013، `20270130000001` و`20270130000002`):** التواقيع كما هي، والمفاتيح الجديدة اختيارية.
-- `purchase_invoice_save_draft {lines[].warehouse_id}`: فارغ أو غائب = مخزن الفاتورة. مخزن فرع آخر أو موقوف أو انتقالي أو مجهول يُرفض على سطره (`warehouse_id/branch_mismatch|inactive|transit|not_found|invalid`). وإن لم يحمل أي سطر المفتاح وفي المسودة المخزَّنة سطر بمخزن آخر: `lines/stale_form` (صفحة أقدم من النظام).
+- `purchase_invoice_save_draft {lines[].warehouse_id}`: فارغ أو غائب = مخزن الفاتورة. مخزن فرع آخر أو موقوف أو انتقالي أو مجهول يُرفض على سطره (`warehouse_id/branch_mismatch|inactive|transit|not_found|invalid`). وإن لم يحمل أي سطر المفتاح وفي المسودة المخزَّنة سطر بمخزن آخر: `lines/stale` (صفحة أقدم من النظام؛ والرمز `stale` له في كل إصدار مستعمل جملة تطلب تحديث الصفحة).
 - `purchase_invoice_post`: كل سطر يدخل مخزنه، والتكلفة والقيد كما كانا. ثم `private.receipt_note_issue` يكتب ورقة لكل مخزن بعد القيد.
 - `purchase_invoice_cancel`: تخرج البضاعة من المخزن الذي دخلته، وتُلغى الأوراق بسبب الإلغاء.
-- `purchase_return_post {warehouse_id}`: مع فاتورة وبلا مخزن مُرسَل، تخرج البضاعة من مخزن السطور المرسلة؛ وسطور مخزنين: `warehouse_id/required` ولا يُكتب شيء.
+- `purchase_return_post {warehouse_id}`: مع فاتورة وبلا مخزن مُرسَل، تخرج البضاعة من مخزن السطور المرسلة؛ وسطور مخزنين: `lines/stale` ولا يُكتب شيء.
 - `warehouse_upsert`: إيقاف مخزن تسمّيه مسودة شراء: `IN_USE {reason: open_documents, kind: purchase_draft}`.
 - `report_stock_slips`: لإذن المشتريات المفتاح `note {id, number, kind, invoice_id, invoice_number}`، ويُبحث برقم الورقة.
 

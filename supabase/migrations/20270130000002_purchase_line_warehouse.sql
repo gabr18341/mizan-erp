@@ -5,13 +5,14 @@
 --  A. purchase_invoice_save_draft takes lines[].warehouse_id: null or absent = the invoice's. It is always stored. A warehouse of another branch, in transit, stopped or
 --     unknown is refused on its line; what is wrong with the invoice's own warehouse is said once.
 --  B. A page older than the system sends no such key, and its save would send every line to the invoice's warehouse. So when no line carries the key and the stored
---     draft has a line of another warehouse, the save is refused: lines / stale_form (owner, 27 Dec).
+--     draft has a line of another warehouse, the save is refused: lines / stale (owner, 27 Dec): the
+--     code for which every page in use already has a sentence, «… refresh the page …»; one of its own would read there as «the value is not valid».
 --  C. purchase_invoice_post locks the warehouses in the order of their ids, judges the date once for each warehouse with its own lines, and moves each line into its own.
 --     The order of the moves, the cost and the entry do not know of warehouses: an item has one average in the company.
 --  D. private.receipt_note_issue writes one 'immediate' note for each warehouse (GRN-<branch>-000001), after the entry: a paper, no move and no entry.
 --  E. purchase_invoice_cancel takes each move back from the warehouse it went into and judges there whether the goods are still there. The invoice's papers are
 --     reversed with it, with its reason; an invoice posted before them has none, and that is right.
---  F. purchase_return_post: with an invoice and without a warehouse, the goods leave the warehouse of the lines sent; lines of two warehouses: warehouse_id / required,
+--  F. purchase_return_post: with an invoice and without a warehouse, the goods leave the warehouse of the lines sent; lines of two warehouses: lines / stale (as B),
 --     nothing written. A warehouse that is sent is taken as before.
 --  G. warehouse_upsert: a warehouse that a saved purchase names, itself or on a line, is not stopped (IN_USE, open_documents, kind purchase_draft).
 --  H. report_stock_slips: the slip of a purchase carries its paper, and a paper's number finds it.
@@ -555,7 +556,7 @@ begin
     if v_id is not null and jsonb_typeof(v_lines) = 'array'
        and not exists (select 1 from jsonb_array_elements(v_lines) e where jsonb_typeof(e) = 'object' and e ? 'warehouse_id')
        and exists (select 1 from public.purchase_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_id and l.warehouse_id <> v_pre.warehouse_id) then
-      v_errors := v_errors || jsonb_build_object('field', 'lines', 'code', 'stale_form');
+      v_errors := v_errors || jsonb_build_object('field', 'lines', 'code', 'stale');
     end if;/*<T13-1*/
     -- the extra costs (q2: SDG, paid in cash from a box of the branch or added to the supplier)
     for v_e in select e from jsonb_array_elements(coalesce(case when jsonb_typeof(p_invoice -> 'extra_costs') = 'array' then p_invoice -> 'extra_costs' end, '[]'::jsonb)) e loop
@@ -1733,7 +1734,7 @@ begin
          where l.company_id = p_company_id and l.invoice_id = v_inv.id and l.id in (select (e ->> 'original_line_id')::uuid from jsonb_array_elements(v_lines) e);
         if cardinality(v_whs) > 1 then
           raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
-            detail = jsonb_build_object('errors', v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'required'))::text;
+            detail = jsonb_build_object('errors', v_errors || jsonb_build_object('field', 'lines', 'code', 'stale'))::text;
         end if;
         v_wh_id := coalesce(v_whs[1], v_inv.warehouse_id);
       end if;

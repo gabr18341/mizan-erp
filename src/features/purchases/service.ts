@@ -55,8 +55,9 @@ export function invoicePayload(i: PurchaseInvoiceInput): { ok: true; payload: Js
     return compact({
       item_id: l.itemId, unit_id: l.unitId, qty: Number(l.qty), unit_cost: Number(l.unitCost), discount: fraction && fraction !== "0" ? fraction : undefined,
       tax_id: l.taxId, batch_no: l.batchNo, expiry_date: l.expiryDate, order_line_id: l.orderLineId, note: l.note,
-      // T013: always said, null = the invoice's: a payload without the key is an older page's, and would undo a draft of several warehouses
-      warehouse_id: l.warehouseId ?? null,
+      // T013: said exactly when the page said it (null = the invoice's). Nothing is filled in for an older page: without the key the server refuses to let it
+      // undo a draft of several warehouses (ref 44)
+      warehouse_id: l.warehouseId,
     });
   });
   if (errors.length > 0) return { ok: false, errors };

@@ -35,7 +35,7 @@ import type { LookupItem } from "@/types/inventory";
 import type { OrderDetail, PriceSuggestion, PurchaseInvoiceDetail, SupplierRow } from "@/types/purchases";
 import type { CashBoxRef, SaleTax, WarehouseRef } from "@/types/sales";
 import { confirmPurchaseAction, itemFlagsAction, orderLinesAction, savePurchaseDraftAction } from "../actions";
-import { AUTO_DUE, allocateByValue, badNumber, centsText, dueDateFromDraft, dueDateMode, dueDatePayload, dueDateProblem, dueFrom, editDueDate, fractionToPercent, lineAmounts, linesMoved, percentToFraction, shownDueDate, sumLines, supplierDateProblem, toBase, typed } from "../purchase-model";
+import { AUTO_DUE, allocateByValue, badNumber, centsText, dueDateFromDraft, dueDateMode, dueDatePayload, dueDateProblem, dueFrom, editDueDate, fractionToPercent, lineAmounts, lineWarehouse, percentToFraction, shownDueDate, sumLines, supplierDateProblem, toBase, typed } from "../purchase-model";
 import type { DueDateState } from "../purchase-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf, purchaseWarning, recordFix } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
@@ -58,7 +58,7 @@ type Unit = { unitId: string; name: string; factor: string };
 type Line = {
   key: string; itemId: string; itemCode: string; itemName: string; units: Unit[]; unitId: string; qty: string; unitCost: string;
   discount: string; taxId: string; batchNo: string; expiryDate: string; trackBatches: boolean | null; orderLineId?: string;
-  /** T013: its own warehouse; absent = the invoice's, and it follows it */
+  /** T013: the warehouse the person chose for it (read through ownOf); absent = the invoice's, and it follows it */
   warehouseId?: string;
 };
 export type Extra = { key: string; description: string; amount: string; paidBy: "cash" | "supplier"; cashAccountId: string };
@@ -158,8 +158,11 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
 
   /** where a line may go: the warehouses of the invoice's branch */
   const places = warehouses.filter((w) => w.branchId === branchId);
+  const ownOf = (l: Line) => lineWarehouse(l, warehouses, branchId);
   // T013: also when one is left and a line still names another (stopped since): that line asks for a choice
-  const several = full && (places.length > 1 || lines.some((l) => l.warehouseId));
+  const several = full && (places.length > 1 || lines.some((l) => ownOf(l) && !places.some((w) => w.id === ownOf(l))));
+  /** lines whose chosen warehouse is of the branch the invoice left: they go into the invoice's, and the form says so */
+  const unplaced = lines.filter((l) => l.warehouseId && !ownOf(l));
   const usableBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === currency);
   const sdgBoxes = boxes.filter((b) => b.branchId === branchId && b.currency === "SDG");
   const box = (payBox === null ? usableBoxes[0] : usableBoxes.find((b) => b.id === payBox)) ?? null;
@@ -171,9 +174,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     if (nextBranch !== branchId) setExtras((xs) => xs.map((x) => ({ ...x, cashAccountId: "" })));
   }
   function chooseWarehouse(id: string) {
-    const next = warehouses.find((w) => w.id === id)?.branchId ?? null;
-    refit(next, currency);
-    setLines((ls) => linesMoved(ls, id, next === branchId));
+    refit(warehouses.find((w) => w.id === id)?.branchId ?? null, currency);
     setWarehouseId(id);
   }
   function chooseSupplier(id: string, list = suppliers) {
@@ -199,8 +200,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
     edited();
     setWarehouseId(warehouseId);
     const unit = startUnit(item, "purchase");
-    // a line with a warehouse of its own is left as it is: the same item for the invoice's is another line (T013)
-    const same = lines.find((l) => l.itemId === item.id && l.unitId === unit?.unitId && !l.orderLineId && !l.warehouseId);
+    // a line that goes into another warehouse is left as it is: the same item for the invoice's is another line (T013)
+    const same = lines.find((l) => l.itemId === item.id && l.unitId === unit?.unitId && !l.orderLineId && (ownOf(l) ?? warehouseId) === warehouseId);
     if (same) { patch(same.key, { qty: String(Number(typed(same.qty) || "0") + 1) }); return; }
     const key = nextKey();
     setLines((ls) => [...ls, {
@@ -244,7 +245,9 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
         itemId: l.itemId, unitId: l.unitId, qty: typed(l.qty), unitCost: typed(l.unitCost),
         ...(l.discount.trim() ? { discountPercent: typed(l.discount) } : {}), ...(l.taxId ? { taxId: l.taxId } : {}),
         ...(l.batchNo.trim() ? { batchNo: l.batchNo.trim() } : {}), ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
-        ...(l.orderLineId ? { orderLineId: l.orderLineId } : {}), ...(l.warehouseId ? { warehouseId: l.warehouseId } : {}),
+        ...(l.orderLineId ? { orderLineId: l.orderLineId } : {}), 
+        // on EVERY line, null = the invoice's: a body without it is an older page's (ref 44)
+        warehouseId: ownOf(l) ?? null,
       })),
       extraCosts: extras.filter((x) => x.amount.trim() !== "").map((x) => ({
         ...(x.description.trim() ? { description: x.description.trim() } : {}), amount: typed(x.amount), paidBy: x.paidBy, ...(x.paidBy === "cash" && x.cashAccountId ? { cashAccountId: x.cashAccountId } : {}),
@@ -279,7 +282,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       if (typed(l.unitCost) === "" || !(Number(typed(l.unitCost)) >= 0)) problems.push(t("field.cost"));
       if (percentToFraction(l.discount) === null) problems.push(t("field.discount"));
       if (l.trackBatches && (!l.batchNo.trim() || !l.expiryDate)) problems.push(t("field.batch"));
-      if (l.warehouseId && !places.some((w) => w.id === l.warehouseId)) problems.push(at.chooseWarehouse);
+      if (ownOf(l) && !places.some((w) => w.id === ownOf(l))) problems.push(at.chooseWarehouse);
       if (problems.length) out.lines[i + 1] = problems.join(" · ");
     });
     if (payMode === "part" && !(Number(typed(payAmount)) > 0)) out.fields.payment = t("field.payAmount");
@@ -451,6 +454,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
             <ItemPicker label={t("itemSearch")} query={finder.query} onQueryChange={finder.search} options={finder.options} loading={finder.looking}
               loadingLabel={t("searching")} emptyLabel={t("noMatch")} countLabel={ui.pickerCount} hint={t("itemSearchHint")} onPick={finder.pick} onEnter={finder.enter} disabled={!warehouseId} />
           {finder.note ? <Alert tone="warning">{finder.note}</Alert> : null}
+          {unplaced.length > 0 ? <Alert tone="warning">{t("lineWarehouseReset", { items: [...new Set(unplaced.map((l) => l.itemName))].join(" · ") })}</Alert> : null}
           {lines.length === 0 ? <Text variant="meta">{t("noLinesYet")}</Text> : (
             <DataTable label={t("items")} rows={lines} rowKey={(l) => l.key} editable gridFrom={several ? "xl" : "lg"} rowError={lineError} errorSummary={ui.tableErrors}
               rowAttrs={(l) => ({ "data-testid": `pline-${l.itemCode}` })}
@@ -474,8 +478,8 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
                   </Stack>
                 ) : "") },
                 { key: "warehouse", header: t("lineWarehouse"), size: "m", hidden: !several, cell: (l) => {
-                  const own = l.warehouseId ?? warehouseId, known = places.some((w) => w.id === own);
-                  return <Select label={t("warehouseOf", { item: l.itemName })} labelHidden value={known ? own : ""} onChange={(e) => patch(l.key, { warehouseId: e.target.value && e.target.value !== warehouseId ? e.target.value : undefined })}
+                  const own = ownOf(l) ?? warehouseId, known = places.some((w) => w.id === own);
+                  return <Select label={t("warehouseOf", { item: l.itemName })} labelHidden value={known ? own : ""} onChange={(e) => patch(l.key, { warehouseId: e.target.value || undefined })}
                     options={[...(known ? [] : [{ value: "", label: at.chooseWarehouse }]), ...places.map((w) => ({ value: w.id, label: w.name }))]} />;
                 } },
                 { key: "total", header: t("lineTotal"), kind: "num", cell: (l) => { const a = amountsOf(l); return <bdi dir="ltr">{a ? money(centsText(a.total), currency) : "—"}</bdi>; } },
