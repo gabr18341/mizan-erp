@@ -66,7 +66,7 @@ it("a count posted after it: the warning, with the count's page only for who may
 });
 
 it("a cancelled one says why, who and when, a till's too; the reversal is for who may open an entry", async () => {
-  const cancelled = { reason: "سُجّلت مرتين", by: "a@example.com", at: "2026-12-27 14:05", reversalId: "e1" };
+  const cancelled = { reason: "سُجّلت مرتين", by: { email: null, role: "owner" }, at: "2026-12-27 14:05", reversalId: "e1" };
   for (const origin of ["backoffice", "pos"] as const) {
     const els = await page({}, { status: "cancelled", origin, cancelled });
     expect(by(els, "invoice-cancelled")?.props).toMatchObject({ children: "أُلغيت هذه الفاتورة: سُجّلت مرتين" });

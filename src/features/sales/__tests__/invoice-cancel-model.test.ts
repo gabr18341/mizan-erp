@@ -4,7 +4,6 @@ import ar from "@/i18n/ar.json";
 import en from "@/i18n/en.json";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import { fail } from "@/lib/actions/result";
-import type { ActionErrorCode } from "@/lib/actions/result";
 import type { InvoiceDetail } from "@/types/sales";
 import { blockMessage, cancelBlock, cancelErrors } from "../components/invoice-cancel-model";
 
@@ -61,7 +60,7 @@ describe("the server's refusals", () => {
   it("the reason is said at its field", () => expect(cancelErrors(t, te, fail("VALIDATION_FAILED", { errors: [{ field: "reason", code: "invalid" }] }), inv(), true)).toEqual({ reason: S.refused.reason }));
   it("in English too", () => {
     const [e, ee] = tr(en as unknown as typeof ar, "en");
-    const codes: [ActionErrorCode, object][] = [["IN_USE", { reason: "pos_sale" }], ["IN_USE", { reason: "has_settlements" }], ["PERIOD_CLOSED", { date: "2026-12-27" }]];
+    const codes: [Parameters<typeof fail>[0], object][] = [["IN_USE", { reason: "pos_sale" }], ["IN_USE", { reason: "has_settlements" }], ["PERIOD_CLOSED", { date: "2026-12-27" }]];
     for (const [code, d] of codes) expect(cancelErrors(e, ee, fail(code, d), inv(), false).form).toMatch(/^[A-Z][^؀-ۿ]+$/);
   });
   it("the two buttons never read alike (defect 25)", () => expect([S.button, S.back]).toEqual(["ألغِ الفاتورة", "تراجع"]));

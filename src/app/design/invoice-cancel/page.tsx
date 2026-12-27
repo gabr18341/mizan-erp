@@ -17,7 +17,7 @@ const STATES: Record<string, { inv: InvoiceDetail; returned?: string; counted?: 
   settled: { inv: { ...office, allocated: "100000", openAmount: "264500.00" }, canCancelReceipt: false },
   returned: { inv: office, returned: "29000" },
   till: { inv: { ...office, origin: "pos", number: "MAIN1-000212" } },
-  cancelled: { inv: { ...office, status: "cancelled", openAmount: "0", allocated: "0", cancelled: { reason: "سُجّلت مرتين", by: "owner@example.com", at: "2026-12-27 14:05", reversalId: INVOICE } } },
+  cancelled: { inv: { ...office, status: "cancelled", openAmount: "0", allocated: "0", cancelled: { reason: "سُجّلت مرتين", by: { email: null, role: "owner" }, at: "2026-12-27 14:05", reversalId: INVOICE } } },
 };
 
 /** A posted sales invoice with «ألغِ الفاتورة» (the real page: sales/invoices/[id]). ?state= one of STATES. */

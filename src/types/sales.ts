@@ -205,8 +205,8 @@ export type InvoiceDetail = InvoiceListRow & {
   deliveryMode?: DeliveryMode;
   /** the real moment of its post (its date may be an earlier day) */
   postedAt?: string | null;
-  /** T014-4: a cancelled invoice: why, who (his e-mail), when (YYYY-MM-DD HH:MM in the company's zone) and the entry that reverses it (none: it was a draft) */
-  cancelled?: { reason: string | null; by: string | null; at: string | null; reversalId: string | null } | null;
+  /** T014-4: a cancelled invoice: why, who (his e-mail, else his role), when (YYYY-MM-DD HH:MM in the company's zone) and the entry that reverses it (none: it was a draft) */
+  cancelled?: { reason: string | null; by: { email: string | null; role: string } | null; at: string | null; reversalId: string | null } | null;
   /** T012: `warehouse` = where the line was sold from; `delivery` = of an invoice delivered later, in the line's unit (`returned`: what came back of the delivered).
    *  The batches of such an invoice are those its notes took. */
   lines: { id: string; lineNo: number; itemId?: string; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[];

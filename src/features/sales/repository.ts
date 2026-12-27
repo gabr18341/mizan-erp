@@ -108,6 +108,13 @@ async function memberNames(db: Db, companyId: string): Promise<Map<string, strin
   return new Map((data ?? []).filter((m) => m.user_id).map((m) => [m.user_id as string, m.invited_email ?? ""]));
 }
 
+/** Who did something, as the other documents name him: his e-mail, else his role (who made the company was never invited: he has no e-mail here). */
+async function memberOf(db: Db, companyId: string, userId: string): Promise<{ email: string | null; role: string } | null> {
+  const { data, error } = await db.from("company_members").select("invited_email,role").eq("company_id", companyId).eq("user_id", userId).limit(1).maybeSingle();
+  if (error) readFailed("company_members", error);
+  return data ? { email: data.invited_email, role: data.role } : null;
+}
+
 /** The batches each line of a posted invoice left from (a return of a line sold from several batches asks which, M-2). Quantities only. */
 async function lineBatches(db: Db, companyId: string, invoiceId: string): Promise<Map<string, InvoiceLineBatch[]>> {
   const { data, error } = await db.from("sales_invoice_line_batches").select("line_id,batch_id,base_qty,batches(batch_no,expiry_date)")
@@ -779,9 +786,9 @@ export const salesRepo = {
     if (!i) return null;
     const later = i.delivery_mode === "later";
     // an invoice delivered later was sold from no batch: its notes took them
-    const [open, sold, delivered, me, zone, people] = await Promise.all([openAmounts(db, companyId, [i.id]), later ? null : lineBatches(db, companyId, i.id),
+    const [open, sold, delivered, me, zone, canceller] = await Promise.all([openAmounts(db, companyId, [i.id]), later ? null : lineBatches(db, companyId, i.id),
       later && i.status !== "draft" ? lineDeliveries(db, companyId, i.id) : null, salesRepo.currentUserId(),
-      i.cancelled_at ? companyZone(db, companyId) : null, i.cancelled_by ? memberNames(db, companyId) : null]);
+      i.cancelled_at ? companyZone(db, companyId) : null, i.cancelled_by ? memberOf(db, companyId, i.cancelled_by) : null]);
     const batches = sold ?? delivered?.batches;
     type Wh = { id: string; name_ar: string; name_en: string | null } | null;
     const place = (l: Wh, kind: string | undefined) => { const w = l ?? (i.warehouses as Wh); return w && kind !== "service" ? { id: w.id, nameAr: w.name_ar, nameEn: w.name_en } : null; };
@@ -793,7 +800,7 @@ export const salesRepo = {
       warehouseId: i.warehouse_id, total: String(i.total), paidAmount: String(i.paid_amount), balanceDue: String(i.balance_due),
       allocated: o?.allocated ?? null, openAmount: o?.open ?? null, origin: i.origin as InvoiceDetail["origin"], notes: i.notes, customerPoNumber: i.customer_po_number, mine: me !== null && i.created_by === me,
       deliveryMode: later ? "later" : "immediate", delivery: deliveryState(i.sales_invoice_deliveries), postedAt: i.posted_at,
-      cancelled: i.status !== "cancelled" ? null : { reason: i.cancel_reason, by: (i.cancelled_by && people?.get(i.cancelled_by)) || null, reversalId: i.reversal_entry_id,
+      cancelled: i.status !== "cancelled" ? null : { reason: i.cancel_reason, by: canceller, reversalId: i.reversal_entry_id,
         at: i.cancelled_at && zone ? minuteIn(i.cancelled_at, zone) : null },
       lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemId: l.item_id, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",
         qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total), factor: String(l.factor),

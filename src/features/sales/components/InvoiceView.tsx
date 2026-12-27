@@ -46,7 +46,7 @@ export async function InvoiceView({ companyId, branch, inv, canReturn, canDelive
   /** the customer's page, for a member who may open it (nav round N1, B2) */
   customerHref?: string;
 }) {
-  const [t, ts, tm, te] = await Promise.all([getTranslations("sales.invoice"), getTranslations("sales.status"), getTranslations("sales.methods"), getTranslations("sales")] );
+  const [t, ts, tm, te, roles] = await Promise.all([getTranslations("sales.invoice"), getTranslations("sales.status"), getTranslations("sales.methods"), getTranslations("sales"), getTranslations("roles")]);
   const cur = inv.currency;
   const open = openFigure(inv.openAmount);
   const locale = await getLocale();
@@ -55,6 +55,7 @@ export async function InvoiceView({ companyId, branch, inv, canReturn, canDelive
   const back = canReturn && (!later || inv.lines.some((l) => !l.delivery || l.delivery.delivered !== "0"));
   const till = inv.origin === "pos";
   const gone = inv.cancelled;
+  const who = gone?.by ? gone.by.email ?? (roles.has(gone.by.role) ? roles(gone.by.role) : gone.by.role) : null;
   // where each line was sold from, when it is not one place for all of them
   const places = new Set(inv.lines.flatMap((l) => (l.warehouse ? [l.warehouse.id] : [])));
   return (
@@ -64,7 +65,7 @@ export async function InvoiceView({ companyId, branch, inv, canReturn, canDelive
       {gone ? (
         <Alert tone="warning" action={gone.reversalId && journalHref ? <Button href={journalHref(gone.reversalId)}>{t("cancel.reversal")}</Button> : undefined}>
           <span data-testid="invoice-cancelled">{gone.reason ? t("cancel.because", { reason: gone.reason }) : t("cancel.plain")}</span>
-          {gone.at ? <Text variant="meta">{gone.by ? t.rich("cancel.by", { who: () => <bdi dir="ltr">{gone.by}</bdi> }) : t("cancel.at")} <bdi dir="ltr">{`${day(gone.at)} ${gone.at.slice(11)}`}</bdi></Text> : null}
+          {gone.at ? <Text variant="meta">{who ? t.rich("cancel.by", { who: () => <bdi>{who}</bdi> }) : t("cancel.at")} <bdi dir="ltr">{`${day(gone.at)} ${gone.at.slice(11)}`}</bdi></Text> : null}
         </Alert>
       ) : null}
       {reviewHref ? <Alert tone="warning" action={<Button href={reviewHref}>{t("openReview")}</Button>}>{t("review")}</Alert> : null}
