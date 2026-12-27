@@ -285,6 +285,30 @@ describe("a field left blank shows what the server holds", () => {
     expect(id(2)).toBe(id(0));
     expect(shown(f).a).toBe("7");
   });
+  it("lost, then cleared, then refused for another reason: still not known, so the review waits", async () => {
+    const f = sheet();
+    typeIn(f, "a", "7"); leave(f, "a"); await settle(); await answers[0].lost();
+    typeIn(f, "a", ""); leave(f, "a"); await settle(); await answers[1].refused("UNKNOWN");
+    expect(unsaid(f)).toBe('unsaved {"count":1}');
+    dialog(f).onConfirm(); await settle(); await answers[2].refused("UNKNOWN");
+    expect(act.submit).not.toHaveBeenCalled();
+  });
+  it("lost, then another number taken, then cleared: the taken one is shown, and the lost one never goes again", async () => {
+    const f = sheet();
+    typeIn(f, "a", "7"); leave(f, "a"); await settle(); await answers[0].lost();
+    typeIn(f, "a", "8"); leave(f, "a"); await settle(); await answers[1].ok();
+    typeIn(f, "a", ""); leave(f, "a"); await settle();
+    expect(sent()).toEqual(["a=7", "a=8"]);
+    expect(shown(f).a).toBe("8");
+  });
+  it("a lost call of two lines, both typed again, then one cleared: the old numbers go before the new one, never over it", async () => {
+    const f = sheet();
+    typeIn(f, "a", "7"); typeIn(f, "b", "8"); press(f); await settle(); await answers[0].lost();
+    typeIn(f, "a", "1"); typeIn(f, "b", "2"); leave(f, "a"); await settle(); await answers[1].ok(); await answers[2]?.ok();
+    typeIn(f, "b", ""); leave(f, "b"); await settle(); await answers[3]?.ok();
+    expect(sent()).toEqual(["a=7,b=8", "a=7,b=8", "a=1"]);
+    expect(shown(f)).toEqual({ a: "1", b: "8", c: "" });
+  });
 });
 
 describe("the queue", () => {

@@ -112,3 +112,21 @@ test("count: a lost call of two lines, one of them cleared: after it goes again 
   const tea = page.getByLabel(/^المعدود — شاي سائب/);
   expect([...s.held.values()].sort()).toEqual([await flour.inputValue(), await tea.inputValue()].sort());
 });
+
+test("count: a field cleared to type in it, while a save of the sheet ends, is not filled under his fingers; left blank, it shows its number", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/design/inventory/stock/count-sheet");
+  const flour = page.getByLabel(/^المعدود — دقيق 25 كيلو/);
+  await hydrated(flour);
+  const sent = await heldSaves(page, 1500);
+  await flour.fill("12"); await flour.press("Enter");
+  await expect(page.getByText("حُفظ", { exact: true })).toBeVisible({ timeout: 8_000 });
+  await page.getByRole("button", { name: SAVE }).click(); // the tea of the sample
+  await flour.fill("");
+  await expect(page.getByText(/^حُفظ سطران/)).toBeVisible({ timeout: 8_000 });
+  await expect(flour).toHaveValue("");
+  await flour.blur();
+  await expect(flour).toHaveValue("12");
+  await expect(page.getByText(KEPT)).toBeVisible();
+  expect(sent.map((s) => s.lines.map((l) => l.countedQty))).toEqual([["12"], ["7.250"]]);
+});
