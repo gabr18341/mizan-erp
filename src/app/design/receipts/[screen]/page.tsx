@@ -36,7 +36,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
   const [{ screen }, sp] = await Promise.all([params, searchParams]);
   const store = sp.as === "store";
   const shell = store ? storeShell : sampleShell;
-  const ctx: SlipCtx = { companyId: ownerCtx.companyId, branch: currentBranchId(sp, shell.branches), branchNames: ownerCtx.branchNames, can: shell.can, allBranches: true, me: store ? storeCtx.me : ownerCtx.me, people: sampleNames.people };
+  const ctx: SlipCtx = { companyId: ownerCtx.companyId, branch: currentBranchId(sp, shell.branches), branchNames: ownerCtx.branchNames, can: store ? shell.can : { ...shell.can, purchaseInvoice: true, purchaseReturn: true }, allBranches: true, me: store ? storeCtx.me : ownerCtx.me, people: sampleNames.people };
   const { companyId, branch } = ctx;
   const [letterhead, t, tr] = await Promise.all([letterheadFrom(sampleCompany, sampleLogo), getTranslations("purchases.invoice"), getTranslations("purchases.returns")]);
   const warehouses = sampleWarehouses.map((w) => ({ id: w.id, code: w.code, name: w.nameAr, branchId: w.branchId, isDefaultSales: w.code === "MAIN" }));
