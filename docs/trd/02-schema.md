@@ -294,6 +294,13 @@ purchase_returns / purchase_return_lines   (+ batch_id إلزامي للمتتب
 -- (purchase_order_close: مسودة -> ملغى) لم يُرسَل قط فيبقى null.
 ```
 
+### 4.x استلام المشتريات (T013، migration 20270130000001)
+
+- `purchase_invoice_lines.warehouse_id`: مخزن السطر؛ فارغ = مخزن الفاتورة. القراءة دائماً `coalesce(line.warehouse_id, invoice.warehouse_id)`.
+- `receipt_notes` و`receipt_note_lines`: إذن مرقّم `GRN-<الفرع>-000001` لفاتورة واحدة في مخزن واحد. `kind`: `immediate` ورقة فاتورة دخلت بضاعتها معها (بلا قيد ولا حركة خاصة بها، وواحدة لكل فاتورة ومخزن)، و`later` للجزء التالي ولا يكتبه شيء بعد. `status`: `posted` ثم `reversed` مرة واحدة.
+- الحارس `private.purchase_document_guard` يمنع كل تعديل غير المسمّى في معاملات المشغّل، والحذف.
+- كلها تُقرأ تحت RLS (قسراً) وتكتبها الدوال وحدها، وتخفيها `audit_log_list` كاملة عمن لا يملك `inventory.cost.view`.
+
 ## 5. الموارد البشرية (PRD 06)
 
 ```text

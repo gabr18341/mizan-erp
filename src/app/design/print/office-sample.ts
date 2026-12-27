@@ -20,10 +20,10 @@ export const samplePurchaseInvoice: PurchaseInvoiceDetail = {
   lines: [
     { id: "pl1", lineNo: 1, itemId: "i1", itemCode: "CEM50", itemName: "أسمنت بورتلاندي 50 كجم", unitId: "u1", unitName: "كيس", qty: 200, factor: 1, baseQty: 200,
       unitCost: 8100, discount: 0, taxId: "t1", gross: 1620000, discountAmount: 0, net: 1620000, taxAmount: 243000, lineTotal: 1863000, batchNo: null, expiryDate: null,
-      batchId: null, orderLineId: null, unitCostBase: 8400, allocatedExtra: 60000, note: null, trackBatches: false },
+      batchId: null, orderLineId: null, unitCostBase: 8400, allocatedExtra: 60000, note: null, trackBatches: false, warehouseId: "w1", warehouseName: "المخزن الرئيسي" },
     { id: "pl2", lineNo: 2, itemId: "i2", itemCode: "REB12", itemName: "حديد تسليح 12 مم", unitId: "u2", unitName: "طن", qty: 3, factor: 1, baseQty: 3,
       unitCost: 660000, discount: 0.025, taxId: "t1", gross: 1980000, discountAmount: 50000, net: 1930000, taxAmount: 289500, lineTotal: 2219500, batchNo: "B-2612",
-      expiryDate: "2028-12-31", batchId: "b1", orderLineId: null, unitCostBase: 663300, allocatedExtra: 60000, note: null, trackBatches: true },
+      expiryDate: "2028-12-31", batchId: "b1", orderLineId: null, unitCostBase: 663300, allocatedExtra: 60000, note: null, trackBatches: true, warehouseId: "w1", warehouseName: "المخزن الرئيسي" },
   ],
   extraCosts: [{ lineNo: 1, description: "نقل من المصنع", amount: 120000, paidBy: "cash", cashAccountId: sampleCashAccounts[0].id, accountId: "a1" }],
   payments: [{ lineNo: 1, method: "bank", cashAccountId: sampleCashAccounts[1].id, currency: "SDG", amount: 2000000, reference: "TRX-55120" }],

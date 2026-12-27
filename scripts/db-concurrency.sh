@@ -138,6 +138,10 @@
 #      before the counting, both orders: uploaded first it is in the difference, posted first the upload waits, is accepted and raises SALE_BEFORE_COUNT, so it is
 #      never lost between the two; (d) a save of [A, B], B being new on the sheet, beside an upload of [B, A], both orders: no deadlock; (e) a save beside a session
 #      that wants the item FOR UPDATE, as an item's edit does: no deadlock. Every case: balance = sum(moves).
+#  39. (T013) a purchase into two warehouses from two sessions: (a) the second warehouse is stopped beside a save that names it on a line, both orders: what comes
+#      second waits and is refused, so no saved purchase names a stopped warehouse; (b) two posts of the same two items, each into the warehouse the other one is
+#      not, their lines in opposite orders, twice: all post, no deadlock, the papers' numbers without a gap; (c) the cancel beside a sale from the second
+#      warehouse, both orders: a purchase of which something was sold stands with its papers in force, a cancelled one has all its goods and papers back.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -3028,3 +3032,72 @@ sleep 0.5; "${P[@]}" -c "select $E10" >"$T/t2.out" 2>"$T/t2.err"; r2=$?; wait $p
 cm_post $X || fail "38e post"; [ "$(cm_bal 10)" = "9" ] || fail "38e: 9 counted"
 cn_ties "38" nogap
 echo "ok - 38: a count line beside what moves: a save and a sale of the item in both orders (each waits; the first is in the difference, the second is not), a save that waits for a till's upload, a post beside the upload of a sale made before the counting in both orders (in the difference, or accepted with SALE_BEFORE_COUNT), a save beside an upload of the same items in the other order and beside an item's edit (no deadlock); balance = sum(moves)"
+
+# ---------------------------------------------------------------- 39. (T013) a purchase into two warehouses from two sessions
+"${P[@]}" <<'SQL' || fail "39 fixture"
+do $$
+declare v_c uuid; v_u uuid; v_i uuid; i int;
+begin
+  select company, u into v_c, v_u from public.zz_tr;
+  for i in 1..4 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'RN' || i, 'RN' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+  end loop;
+end $$;
+SQL
+rn_run() { "${P[@]}" -c "begin; $TCLAIMS select ($1)::text; commit;" | tail -1; }
+rn_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'RN$1'"; }
+rn_wh() { rn_run "public.warehouse_upsert('$TC', jsonb_build_object('branch_id',(select branch_id from public.warehouses where id = '$TW'),'code','$1','name_ar','$1')) ->> 'id'" | grep -E '^[0-9a-f-]{36}$'; }
+rn_stop_e() { echo "public.warehouse_upsert('$TC', jsonb_build_object('id','$1','is_active',false))"; }
+rn_save_e() { # item1 warehouse1 item2 warehouse2 -> the save of 5 of each
+  echo "public.purchase_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','supplier_id','$PI_SUP','lines',jsonb_build_array(jsonb_build_object('item_id','$(rn_item $1)','qty',5,'unit_cost',7.25,'warehouse_id','$2'),jsonb_build_object('item_id','$(rn_item $3)','qty',5,'unit_cost',3,'warehouse_id','$4'))))"
+}
+rn_draft() { rn_run "$(rn_save_e "$@") ->> 'id'" | grep -E '^[0-9a-f-]{36}$'; }
+rn_bal() { "${P[@]}" -c "select trim_scale(coalesce(sum(qty), 0)) from public.stock_balances where company_id = '$TC' and item_id = '$(rn_item $1)' and warehouse_id = '$2'"; }   # item warehouse
+rn_notes() { "${P[@]}" -c "select count(*) || ' ' || string_agg(distinct status, ',') from public.receipt_notes where company_id = '$TC' and invoice_id = '$1'"; }
+rn_active() { "${P[@]}" -c "select is_active from public.warehouses where id = '$1'"; }
+rn_ties() {
+  pi_ties "$1"
+  bad=$("${P[@]}" -c "select count(*) from (select branch_id from public.receipt_notes where company_id = '$TC' group by branch_id having max(right(number, 6)::int) <> count(*)) x")
+  [ "$bad" = "0" ] || fail "$1: the numbers of the papers have a gap"
+  bad=$("${P[@]}" -c "select count(*) from public.purchase_invoices i where i.company_id = '$TC' and i.number is not null
+                       and (select count(*) from public.receipt_notes g where g.invoice_id = i.id and (g.status = 'reversed') = (i.status = 'cancelled'))
+                           <> (select count(distinct coalesce(l.warehouse_id, i.warehouse_id)) from public.purchase_invoice_lines l where l.invoice_id = i.id)")
+  [ "$bad" = "0" ] || fail "$1: a purchase without the papers it should have"
+}
+TGAP5=$(tr_gap)
+# 39a. the stop first: the save waits for the warehouse and finds it stopped. The save first: the stop waits and finds the draft
+W39=$(rn_wh RNA) || fail "39a warehouse"
+aj_two "$TO" "$(rn_stop_e $W39)" "$TO" "$(rn_save_e 1 $TW 2 $W39)"
+tr_one_wins inactive "39a stop first"
+[ $r1 -eq 0 ] && [ "$(rn_active $W39)" = "f" ] || fail "39a: stopped first, it is stopped"
+W39=$(rn_wh RNB) || fail "39a warehouse 2"
+aj_two "$TO" "$(rn_save_e 1 $TW 2 $W39)" "$TO" "$(rn_stop_e $W39)"
+tr_one_wins purchase_draft "39a save first"
+[ $r1 -eq 0 ] && [ "$(rn_active $W39)" = "t" ] || fail "39a: saved first, the warehouse stays"
+# 39b. RN1 here and RN2 there, beside RN2 here and RN1 there, the lines in opposite orders
+for n in 1 2; do
+  V1=$(rn_draft 1 $TW 2 $W39) || fail "39b draft 1"; V2=$(rn_draft 2 $TW 1 $W39) || fail "39b draft 2"
+  aj_two "$TO" "$(pi_post_e $V1 $(uuid))" "$TO" "$(pi_post_e $V2 $(uuid))"
+  [ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "39b: both post: $(cat "$T"/t*.err)"
+  [ "$(rn_notes $V1)/$(rn_notes $V2)" = "2 posted/2 posted" ] || fail "39b: two papers each ($(rn_notes $V1), $(rn_notes $V2))"
+done
+[ "$(rn_bal 1 $TW)/$(rn_bal 1 $W39)/$(rn_bal 2 $TW)/$(rn_bal 2 $W39)" = "10/10/10/10" ] || fail "39b: ten of each in each"
+rn_ties "39b"
+# 39c. a sale of 1 of the 5 in the second warehouse beside the cancel
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "39c setting"
+rn_sale() { rn_run "public.sales_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$W39','lines',jsonb_build_array(jsonb_build_object('item_id','$(rn_item $1)','qty',1,'unit_price',10)),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',10,'currency','SDG')))) ->> 'id'" | grep -E '^[0-9a-f-]{36}$'; }
+rn_cancel_e() { echo "public.purchase_invoice_cancel('$TC', '$1', 'سبب')"; }
+for o in sale cancel; do
+  V=$(rn_draft 3 $TW 4 $W39) || fail "39c draft"; rn_run "$(pi_post_e $V $(uuid))" >/dev/null || fail "39c post"
+  S=$(rn_sale 4) || fail "39c sale draft"
+  if [ $o = sale ]; then aj_two "$TO" "$(si_post_e $S)" "$TO" "$(rn_cancel_e $V)"; tr_one_wins consumed "39c sale first"
+    [ $r1 -eq 0 ] && [ "$(pi_status $V)/$(rn_notes $V)/$(rn_bal 4 $W39)" = "posted/2 posted/4" ] || fail "39c: sold first, the purchase stands ($(pi_status $V), $(rn_notes $V), $(rn_bal 4 $W39))"
+    rn_run "public.sales_invoice_cancel('$TC', '$S', 'سبب')" >/dev/null || fail "39c undo the sale"; rn_run "$(rn_cancel_e $V)" >/dev/null || fail "39c cancel after it"
+  else aj_two "$TO" "$(rn_cancel_e $V)" "$TO" "$(si_post_e $S)"; tr_one_wins INSUFFICIENT_STOCK "39c cancel first"; [ $r1 -eq 0 ] || fail "39c: cancelled first"; fi
+  [ "$(pi_status $V)/$(rn_notes $V)/$(rn_bal 3 $TW)/$(rn_bal 4 $W39)" = "cancelled/2 reversed/0/0" ] || fail "39c ($o first): cancelled whole ($(pi_status $V), $(rn_notes $V), $(rn_bal 3 $TW), $(rn_bal 4 $W39))"
+done
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "39c setting reset"
+rn_ties "39c"
+echo "ok - 39: a purchase into two warehouses from two sessions: a warehouse stopped beside a save that names it on a line (the second one waits and is refused, both orders), two posts of the same items into opposite warehouses (both post, no deadlock, the papers without a gap), a cancel beside a sale from the second warehouse (both orders)"

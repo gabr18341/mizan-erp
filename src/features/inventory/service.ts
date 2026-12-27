@@ -474,6 +474,8 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
       return res.ok ? ok(readUndelivered(res.data)) : res;
     },
     deliveryNote: async (companyId: string, id: string) => (await repo.deliveryNotes(companyId, { id }))[0] ?? null,
+    /** A receipt paper of a purchase (T013), under RLS. */
+    receiptNote: repo.receiptNote,
     invoiceNotes: (companyId: string, invoiceId: string) => repo.deliveryNotes(companyId, { invoiceId }),
     /** delivery_note_post: {id, number}; a repeat after a lost answer is the first note. */
     async postDelivery(i: DeliveryNoteInput): Promise<ActionResult<{ id: string; number: string }>> {
@@ -682,6 +684,7 @@ export const OVERRIDE_ROLES: Record<(typeof OVERRIDABLE_PERMISSIONS)[number], re
   // side task SV: any role but the owner, like the cost permission (role_override_set)
   "inventory.voucher.post": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
   "inventory.delivery.post": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
+  "inventory.receipt.post": ["branch_manager", "cashier", "storekeeper", "accountant", "external_accountant", "hr"],
 };
 export type PermissionCell = { role: string; permission: string; granted: boolean; byDefault: boolean; overridden: boolean };
 

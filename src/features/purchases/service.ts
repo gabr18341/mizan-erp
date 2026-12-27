@@ -55,6 +55,9 @@ export function invoicePayload(i: PurchaseInvoiceInput): { ok: true; payload: Js
     return compact({
       item_id: l.itemId, unit_id: l.unitId, qty: Number(l.qty), unit_cost: Number(l.unitCost), discount: fraction && fraction !== "0" ? fraction : undefined,
       tax_id: l.taxId, batch_no: l.batchNo, expiry_date: l.expiryDate, order_line_id: l.orderLineId, note: l.note,
+      // T013: said exactly when the page said it (null = the invoice's). Nothing is filled in for an older page: without the key the server refuses to let it
+      // undo a draft of several warehouses (ref 44)
+      warehouse_id: l.warehouseId,
     });
   });
   if (errors.length > 0) return { ok: false, errors };
@@ -85,7 +88,7 @@ export function samePurchase(i: PurchaseInvoiceInput, p: StoredPurchase): boolea
     && i.lines.length === p.lines.length && i.lines.every((l, k) => {
       const s = p.lines[k];
       return id(l.itemId, s.itemId) && id(l.unitId, s.unitId) && Number(l.qty) === s.qty && Number(l.unitCost) === s.unitCost && Number(percentToFraction(l.discountPercent ?? "") ?? "0") === s.discount
-        && id(l.taxId, s.taxId) && text(l.batchNo, s.batchNo) && text(l.expiryDate, s.expiryDate) && id(l.orderLineId, s.orderLineId);
+        && id(l.taxId, s.taxId) && text(l.batchNo, s.batchNo) && text(l.expiryDate, s.expiryDate) && id(l.orderLineId, s.orderLineId) && id(l.warehouseId ?? i.warehouseId, s.warehouseId ?? p.warehouseId);
     })
     && i.extraCosts.length === p.extraCosts.length && i.extraCosts.every((x, k) => {
       const s = p.extraCosts[k];
@@ -97,10 +100,10 @@ export function samePurchase(i: PurchaseInvoiceInput, p: StoredPurchase): boolea
     });
 }
 
-type RpcInvoice = { supplier_id?: string; warehouse_id?: string; total?: number; paid_amount?: number; extra_costs_total?: number; lines?: { item_id: string; unit_id: string; qty: number; unit_cost: number; line_total: number }[] };
+type RpcInvoice = { supplier_id?: string; warehouse_id?: string; total?: number; paid_amount?: number; extra_costs_total?: number; lines?: { item_id: string; unit_id: string; qty: number; unit_cost: number; line_total: number; /** only where it is not the invoice's */ warehouse_id?: string | null }[] };
 /** The post took what the save stored, by the two answers: another member's save in between posts content this user did not see. */
 function postedAsSaved(saved: Json, posted: Json): boolean {
-  const key = (d: RpcInvoice) => JSON.stringify([d.supplier_id, d.warehouse_id, d.total, d.paid_amount, d.extra_costs_total, d.lines?.map((l) => [l.item_id, l.unit_id, l.qty, l.unit_cost, l.line_total])]);
+  const key = (d: RpcInvoice) => JSON.stringify([d.supplier_id, d.warehouse_id, d.total, d.paid_amount, d.extra_costs_total, d.lines?.map((l) => [l.item_id, l.unit_id, l.qty, l.unit_cost, l.line_total, l.warehouse_id ?? null])]);
   return key((saved ?? {}) as RpcInvoice) === key((posted ?? {}) as RpcInvoice);
 }
 

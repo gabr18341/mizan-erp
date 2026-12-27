@@ -15,8 +15,10 @@ returns setof text language plpgsql as $$
 declare
   -- what the decision names, written here again: a table taken off the function's list fails both the comparison and its figure
   k constant jsonb := '{
-    "inventory.cost.view": ["purchase_invoice_extra_costs", "purchase_invoice_lines", "purchase_invoices", "purchase_order_lines", "purchase_orders", "purchase_return_lines", "purchase_returns",
-                            "supplier_opening_lines", "supplier_openings"],
+    "inventory.cost.view": ["item_value_shifts", "purchase_claim_lines", "purchase_claim_settlements", "purchase_claims", "purchase_cost_spreads", "purchase_expenses",
+                            "purchase_invoice_extra_costs", "purchase_invoice_lines", "purchase_invoice_receipts", "purchase_invoices", "purchase_line_costs",
+                            "purchase_line_receipts", "purchase_order_lines", "purchase_orders", "purchase_return_lines", "purchase_returns", "receipt_note_line_costs",
+                            "receipt_note_lines", "receipt_notes", "supplier_opening_lines", "supplier_openings"],
     "hr.payroll.view": ["payroll_adjustments", "payroll_lines", "payroll_payment_lines", "payroll_payments", "payroll_runs"],
     "hr.advances.manage": ["advance_installments", "employee_advances"]}';
   r jsonb := tests.ppay_new('aud01@x.test'); c uuid := tests.tr_k(r, 'company'); o uuid := tests.tr_k(r, 'user'); a uuid; s record; n int := 0; fig int; v_own text; v_his text; bad text[]; lost text[];
@@ -36,7 +38,7 @@ begin
   v_own := tests.aud_all(o, c); v_his := tests.aud_all(a, c);
   select array_agg(700000 + g) filter (where strpos(v_own, (700000 + g)::text) = 0), array_agg(700000 + g) filter (where strpos(v_his, (700000 + g)::text) > 0)
     into lost, bad from generate_series(1, n) g;
-  return next is(n, 16, 'sixteen tables');
+  return next is(n, 28, 'twenty-eight tables');
   return next is(lost, null, 'the owner finds the figure of every one');
   return next is(bad, null, 'the reader finds none, in the table''s own row or beside it');
   return next is(replace(v_his, 'null', ''), '', 'not a row is left of those operations');
