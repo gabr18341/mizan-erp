@@ -443,13 +443,13 @@
 |---|---|---|---|
 | `import_suppliers_apply(p_company_id uuid, p_rows jsonb)` | `20270120000002` (آخر جسم: `20270121000006`) | `accounting.opening`, `purchases.suppliers.manage` | — |
 | `import_suppliers_validate(p_company_id uuid, p_rows jsonb)` | `20270120000002` (آخر جسم: `20270121000006`) | `accounting.opening`, `purchases.suppliers.manage` | — |
-| `purchase_invoice_cancel(p_company_id uuid, p_invoice_id uuid, p_reason text)` | `20270120000004` (آخر جسم: `20270130000002`) | `inventory.cost.view` | `purchases.invoice.post`, `purchases.order.create`, `purchases.payment.post`, `purchases.suppliers.manage`, `reports.profit.view` |
-| `purchase_invoice_post(p_company_id uuid, p_invoice_id uuid, p_request_id uuid)` | `20270120000004` (آخر جسم: `20270130000002`) | `inventory.cost.view`, `purchases.invoice.post`, `purchases.rate.override` | `purchases.order.create` |
-| `purchase_invoice_save_draft(p_company_id uuid, p_invoice jsonb)` | `20270120000004` (آخر جسم: `20270130000002`) | `inventory.cost.view`, `purchases.invoice.post`, `purchases.rate.override` | `purchases.order.create` |
+| `purchase_invoice_cancel(p_company_id uuid, p_invoice_id uuid, p_reason text)` | `20270120000004` (آخر جسم: `20270131000004`) | `inventory.cost.view` | `purchases.invoice.post`, `purchases.order.create`, `purchases.payment.post`, `purchases.suppliers.manage`, `reports.profit.view` |
+| `purchase_invoice_post(p_company_id uuid, p_invoice_id uuid, p_request_id uuid)` | `20270120000004` (آخر جسم: `20270131000004`) | `inventory.cost.view`, `purchases.invoice.post`, `purchases.rate.override` | `purchases.order.create` |
+| `purchase_invoice_save_draft(p_company_id uuid, p_invoice jsonb)` | `20270120000004` (آخر جسم: `20270131000004`) | `inventory.cost.view`, `purchases.invoice.post`, `purchases.rate.override` | `purchases.order.create` |
 | `purchase_order_close(p_company_id uuid, p_order_id uuid, p_reason text)` | `20270120000003` | `inventory.cost.view`, `purchases.order.create` | — |
-| `purchase_order_from_shortages(p_company_id uuid, p_warehouse_id uuid)` | `20270120000003` (آخر جسم: `20270120000004`) | `inventory.cost.view`, `purchases.order.create` | — |
-| `purchase_order_save(p_company_id uuid, p_order jsonb)` | `20270120000003` | `inventory.cost.view`, `purchases.order.create` | — |
-| `purchase_return_post(p_company_id uuid, p_return jsonb, p_request_id uuid)` | `20270120000005` (آخر جسم: `20270130000002`) | `inventory.cost.view`, `purchases.return.post` | — |
+| `purchase_order_from_shortages(p_company_id uuid, p_warehouse_id uuid)` | `20270120000003` (آخر جسم: `20270131000004`) | `inventory.cost.view`, `purchases.order.create` | — |
+| `purchase_order_save(p_company_id uuid, p_order jsonb)` | `20270120000003` (آخر جسم: `20270131000004`) | `inventory.cost.view`, `purchases.order.create` | — |
+| `purchase_return_post(p_company_id uuid, p_return jsonb, p_request_id uuid)` | `20270120000005` (آخر جسم: `20270131000004`) | `inventory.cost.view`, `purchases.return.post` | — |
 | `report_ap_aging(p_company_id uuid, p_filters jsonb)` | `20270120000006` | `inventory.cost.view` | `purchases.payment.post`, `purchases.suppliers.manage`, `reports.profit.view`, `sales.invoice.create`, `sales.invoice.post` |
 | `report_purchases_summary(p_company_id uuid, p_filters jsonb)` | `20270120000006` | `inventory.cost.view` | `purchases.invoice.post`, `purchases.order.create`, `purchases.payment.post`, `purchases.suppliers.manage`, `reports.profit.view`, `sales.customers.view`, `sales.invoice.create`, `sales.invoice.post` |
 | `supplier_deactivate(p_company_id uuid, p_supplier_id uuid)` | `20270120000002` | `purchases.suppliers.manage` | — |
@@ -466,6 +466,22 @@
 - `purchase_return_post {warehouse_id}`: مع فاتورة وبلا مخزن مُرسَل، تخرج البضاعة من مخزن السطور المرسلة؛ وسطور مخزنين: `lines/stale` ولا يُكتب شيء.
 - `warehouse_upsert`: إيقاف مخزن تسمّيه مسودة شراء: `IN_USE {reason: open_documents, kind: purchase_draft}`.
 - `report_stock_slips`: لإذن المشتريات المفتاح `note {id, number, kind, invoice_id, invoice_number}`، ويُبحث برقم الورقة.
+
+**الاستلام اللاحق (T013، `20270131000001` إلى `20270131000005`):** التواقيع القائمة كما هي، ومفاتيحها الجديدة اختيارية.
+
+| الدالة | الإذن | ما تفعل |
+|---|---|---|
+| `receipt_note_post(p_company_id uuid, p_note jsonb)` | `inventory.receipt.post` في فرع الفاتورة | `{request_id, invoice_id, warehouse_id, note_date?, delivered_by?, notes?, lines [{invoice_line_id, unit_id?, qty, batch_no?, expiry_date?}]}` (1 إلى 200). تُدخل البضاعة بنصيبها من 1144. لا مال في جوابها إلا `price_suggestions` لمن يرى التكلفة. إعادة الطلب نفسه = الإذن الأول |
+| `receipt_note_reverse(p_company_id uuid, p_note_id uuid, p_reason text, p_request_id uuid)` | نفسه | تُخرج بضاعة الإذن وتعيدها منتظرة: `IN_USE {consumed}` إن لم تبق كلها، `has_returns` إن رُدّ منها، `note_id/immediate` لورقة فاتورة فورية |
+| `receipt_load(p_company_id uuid, p_invoice_id uuid)` | من يستلم، أو من يقرأ المشتريات ويرى التكلفة | الباقي لكل مخزن بوحدات الصنف، وأول يوم يُقبل للإذن، وأذون الفاتورة. بلا مال لأحد |
+| `report_unreceived_purchases(p_company_id uuid, p_filters jsonb)` | نفسه | `branch_ids, warehouse_ids, item_id, supplier_id, days_min, limit (حتى 500), after`؛ الأقدم أولاً؛ `value` لمن يرى التكلفة وحده |
+
+- `purchase_invoice_save_draft {receipt_mode, expected_arrival_date}`: غائب في مسودة جديدة = فوري. غائب ومسودتها المخزَّنة لاحقة = صفحة أقدم من النظام: `lines/stale` ولا يُكتب شيء. تشغيلة في سطر لاحق: `batch_no/chosen_at_receipt`.
+- `purchase_invoice_post` لفاتورة لاحقة: مدين 1144 / دائن المورد (والصندوق)، بلا حركة مخزون ولا ورقة. الفورية تُرحَّل كما كانت.
+- `purchase_invoice_cancel` وعليها إذن ساري، و`purchase_return_post` على فاتورة لاحقة، و`purchase_order_save` بأصناف وعلى الأمر فاتورة: `VALIDATION_FAILED {field: lines, code: stale, reason: has_receipts | later_invoice | has_invoices, numbers, draft?}`؛ الصفحة القديمة تقول «حدّث الصفحة»، والجديدة تقول السبب.
+- `warehouse_upsert`, `branch_upsert`, `item_upsert`, `unit_upsert`: بضاعة في الطريق تمنع الإيقاف أو التغيير: `IN_USE {kind: purchase_open, documents}`.
+- `report_stock_slips`: المصدر `receipt_note`، وللسطر `remaining`. `report_stock_valuation`: `totals.purchases_in_transit_value` للشركة كلها.
+- ترتيب الأقفال: الفاتورة، ثم الفرع، ثم المورد، ثم المخازن، ثم الأصناف، ثم أوامر الشراء، ثم سطور الاستلام، ثم الفترة، ثم القيد، ثم الرقم.
 
 **السداد فوق ما علينا للمورد (T014-3، `20270128000001`):** المستحق = الأقل من رقمين، كلاهما صافي المفتوح الآن (الفواتير والأرصدة الافتتاحية ناقصاً المرتجعات والإشعارات والدفعات المقدمة، بقاعدة `private.supplier_open_items`) بلا نظر إلى تاريخ السداد: صافي فروع الدافع، وكل فاتورة فيه بما لم يخصصه لها أي سداد على الأكثر؛ وصافي المورد في الشركة كلها، فلا يدفع عضو فرعٍ مرةً ثانية ما سدده صندوق فرع لا يراه. الزيادة = المبلغ + الخصم المكتسب − المستحق. تُرفض بـ`VALIDATION_FAILED {field: amount, code: exceeds_owed, currency, owed, surplus}` ولا يُكتب شيء ولا يُستهلك `request_id`، إلا إذا حمل `p_payment` المفتاح `confirm_surplus` = الزيادة التي عُرضت عليه (رقم بخانتين؛ يغطي أي زيادة حتى رقمه، وزيادة أكبر منه تُسأل من جديد)، أو كانت `allocations: []` (مقدّم على حسابه: هي الموافقة نفسها). المفتاح خارج بصمة الطلب، فالإعادة بلا المفتاح تعيد السداد نفسه. الفحص في `private.voucher_post_core` فيسري على `voucher_post` أيضاً: لا وسيط JSON له، فتأتي موافقته في `p_args` لـ`cash_checked_post` (`{voucher_id, confirm_surplus}`)، والاستدعاء المباشر فوق المستحق مرفوض دائماً. ومن لا يملك `purchases.payment.post` و`inventory.cost.view` يُسأل عن كل سند لمورد أياً كان المستحق، بلا رقم: `{field: amount, code: surplus_unconfirmed}`. وسداد مورد بالدولار من صندوق بالجنيه يبقى على قاعدته (`not_fully_allocated`) ولا يفتحها المفتاح. وإن ساوى الفواتير المسماة طُبّق عليه هذا الفحص أيضاً: الدولارات المسماة تُحسب حتى صافي المستحق بالدولار لا أكثر (فاتورة 100$ أُرجع منها 30$ = 185,500 جنيه بسعر 2,650، فدفع 265,000 زيادته 79,500). الزيادة تبقى على حساب المورد (لا 1153)، وحدث التدقيق `post` للسند يحمل `surplus_confirmed: true` إن جاءت معه موافقة، بلا رقم ولا أي شيء محسوب من الدين (السجل يُقرأ بـ`audit.view` وحدها؛ ومن يرى حساب المورد يقرأ الرقم من غير المخصص في السند).
 

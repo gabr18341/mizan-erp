@@ -26,6 +26,8 @@
 --      read of a big table that is not bound to the caller's company (fix round 1, I3).
 --   3c. Sales for later delivery through the RPCs (T012): 1,000 of 1-4 lines over the last 60 days, a third untouched, a third half
 --      delivered, a third delivered whole, and one invoice of 60 lines (perf.k later_invoice) for the form and the note.
+--   3e. Purchases received later through the RPCs (T013): 500 of 20 lines over the last 60 days, a third untouched, a third received in half, a third whole; one of 200
+--      lines and one of 20 untouched (perf.k later_purchase, later_purchase_20) for the form and the note.
 --   3d. The log's moments (T014-5): the template documents are written in a few long transactions, so thousands of them share one now(). In production every
 --      call is a transaction of its own; here every 12 rows become one, 25 seconds apart, going back from the day's moment.
 --   4. VACUUM ANALYZE.
@@ -579,6 +581,33 @@ begin
   end loop;
   perform set_config('request.jwt.claims', '', false);
   insert into perf.log (step, took) values ('later deliveries', clock_timestamp() - t0);
+end $$;
+
+-- ======================================================================= 3e. purchases received later (T013)
+do $$
+declare
+  c uuid := perf.k('company'); t0 timestamptz := clock_timestamp(); w uuid := perf.k('main_wh'); ln jsonb; r jsonb; v uuid; s uuid; sup uuid[]; d date; k int;
+begin
+  perform perf.as_('owner');
+  select array_agg(x.id order by x.code) into sup from (select id, code from public.suppliers where company_id = c and currency = 'SDG' order by code limit 50) x;
+  for i in 0 .. 501 loop
+    d := (now() at time zone 'Africa/Khartoum')::date - (60 - i * 60 / 501);
+    k := case when i = 0 then 200 else 20 end;
+    s := sup[1 + i % 50];
+    select jsonb_agg(jsonb_build_object('item_id', x.id, 'qty', 10, 'unit_cost', round(x.price * 0.7, 2)) order by x.n) into ln
+      from perf.item x where x.n in (select 1 + (i * 53 + j * 7) % (select count(*) from perf.item) from generate_series(1, k) j);
+    r := public.purchase_invoice_save_draft(c, jsonb_build_object('warehouse_id', w, 'supplier_id', s, 'invoice_date', d, 'supplier_invoice_no', 'LATER-' || i, 'receipt_mode', 'later', 'lines', ln));
+    v := (r ->> 'id')::uuid;
+    perform public.purchase_invoice_post(c, v, gen_random_uuid());
+    if i <= 1 then
+      insert into perf.k values (case i when 0 then 'later_purchase' else 'later_purchase_20' end, v);
+    elsif i % 3 > 0 then
+      perform public.receipt_note_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', v, 'warehouse_id', w, 'note_date', d, 'lines', (
+        select jsonb_agg(jsonb_build_object('invoice_line_id', x.line_id, 'qty', 5 * (i % 3))) from public.purchase_line_receipts x where x.company_id = c and x.invoice_id = v)));
+    end if;
+  end loop;
+  perform set_config('request.jwt.claims', '', false);
+  insert into perf.log (step, took) values ('later purchases', clock_timestamp() - t0);
 end $$;
 
 -- ======================================================================= 4. statistics

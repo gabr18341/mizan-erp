@@ -178,3 +178,138 @@ test("a page older than the system cannot put a draft of two warehouses into one
   await expect(page.getByTestId("purchase-posted")).toHaveCount(0);
   expect(await rows()).toEqual(before);
 });
+
+/** A posted purchase of 10 into the main warehouse and 6 into the second, received later. */
+async function boughtLater(w: World): Promise<string> {
+  const line = (qty: number, warehouse_id: string | null) => ({ item_id: w.item, unit_id: w.unit, qty, unit_cost: 3000, warehouse_id });
+  const draft = must(await w.db.rpc("purchase_invoice_save_draft", { p_company_id: w.id, p_invoice: { request_id: crypto.randomUUID(), warehouse_id: w.main, supplier_id: w.supplier.id, receipt_mode: "later", lines: [line(10, null), line(6, w.back)] } }), "later draft") as { id: string };
+  must(await w.db.rpc("purchase_invoice_post", { p_company_id: w.id, p_invoice_id: draft.id, p_request_id: crypto.randomUUID() }), "later post");
+  return draft.id;
+}
+
+test("bought now, received later: the storekeeper receives on a phone, an answer lost on the way is one note, and a note is cancelled", async ({ page, browser }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(300_000);
+  const w = await world(page);
+
+  // the full form, received later: the supplier is owed, the warehouse is empty
+  await page.goto(`/${w.id}/purchases/invoices/new`);
+  await pickOption(selectField(page, "المورد"), w.supplier.code, w.supplier.name);
+  const picker = page.getByRole("combobox", { name: "ابحث عن صنف أو امسح الباركود" });
+  await picker.fill(w.code);
+  await picker.press("Enter");
+  const qty = page.getByLabel("كمية أرز النيل", { exact: true });
+  await expect(qty).toHaveCount(1, { timeout: 20_000 });
+  await qty.fill("10");
+  await page.getByLabel("سعر شراء أرز النيل", { exact: true }).fill("3000");
+  await page.getByRole("radio", { name: "استلام لاحق" }).check();
+  await page.getByRole("radio", { name: "آجل (على حساب المورد)" }).check();
+  await clickHydrated(page.getByRole("button", { name: "رحّل الفاتورة" }));
+  await expect(page.getByTestId("purchase-posted")).toContainText("البضاعة لم تدخل المخزن بعد", { timeout: 20_000 });
+  expect(await stock(w)).toEqual([0, 0]);
+  await page.getByRole("link", { name: "افتح الفاتورة" }).click();
+  await expect(page).toHaveURL(/\/purchases\/invoices\/[0-9a-f-]{36}/, { timeout: 20_000 });
+  const invoice = /invoices\/([0-9a-f-]{36})/.exec(page.url())![1];
+  await expect(page.getByText("لم تُستلم", { exact: true })).toBeVisible({ timeout: 20_000 });
+
+  // the storekeeper, on a phone: from the list to the form; no price, no link to the purchase
+  const email = testEmail("later-store");
+  await page.goto(`/${w.id}/settings/members`);
+  await page.getByLabel("البريد الإلكتروني").fill(email);
+  await page.getByLabel("الدور").selectOption("storekeeper");
+  await page.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
+  await page.getByRole("button", { name: "أرسل الدعوة" }).click();
+  const keeper = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await joinByInvite(keeper, await page.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue(), PASSWORD);
+  await expect(keeper.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
+  await keeper.goto(`/${w.id}/inventory/receipts`);
+  await expect(keeper.getByTestId(/^unreceived-PUR/)).toHaveCount(1, { timeout: 20_000 });
+  expect(await keeper.locator("#main").innerText()).not.toMatch(/3,?000|30,?000|القيمة/);
+  await expect(keeper.getByRole("link", { name: /PUR-/ })).toHaveCount(0);
+  await keeper.getByRole("link", { name: "استلم", exact: true }).click();
+  const now = keeper.getByLabel(/^الكمية المستلمة أرز النيل/), send = keeper.getByRole("button", { name: "استلم وأصدر الإذن" });
+  await expect(now).toHaveValue("10", { timeout: 20_000 });
+  await now.fill("4");
+  await keeper.getByLabel("اسم المسلِّم (اختياري)").fill("السائق");
+
+  // the first press arrives and its answer is lost; the second one finds the same note
+  let presses = 0;
+  await keeper.route(`**/${w.id}/inventory/receipts/new**`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    presses += 1;
+    if (presses > 1) return route.continue();
+    await route.fetch();
+    return route.abort();
+  });
+  await clickHydrated(send);
+  await expect.poll(() => stock(w), { timeout: 20_000 }).toEqual([4, 0]);
+  await expect(send).toBeEnabled({ timeout: 20_000 });
+  await expect(now).toHaveValue("4");
+  await send.click();
+  await expect(keeper).toHaveURL(/\/inventory\/receipts\/[0-9a-f-]{36}/, { timeout: 20_000 });
+  await expect(keeper.getByRole("heading", { level: 1 })).toContainText(/GRN-/);
+  await expect(keeper.getByTestId(`line-${w.code}`)).toContainText("6"); // what is left
+  expect(presses).toBe(2);
+  expect(await stock(w)).toEqual([4, 0]);
+  const notes = must(await w.db.from("receipt_notes").select("id,status").eq("company_id", w.id), "notes") as { id: string }[];
+  expect(notes).toHaveLength(1);
+
+  // the owner: how much arrived; no return yet; the Excel file; then the note is cancelled and its goods are awaited again
+  await page.goto(`/${w.id}/purchases/invoices/${invoice}`);
+  await expect(page.getByText("استُلمت جزئيًا (4 من 10)")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("link", { name: "أرجع بضاعة" })).toHaveCount(0);
+  const csv = await (await page.request.get(`/api/inventory/receipts/export?company=${w.id}`)).text();
+  expect(csv.trim().split("\r\n")).toHaveLength(2);
+  expect(csv).not.toContain("18000");
+  await page.goto(`/${w.id}/inventory/receipts/${notes[0].id}`);
+  await clickHydrated(page.getByRole("button", { name: "ألغِ الإذن" }));
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("سبب الإلغاء").fill("كُتبت الكمية خطأ");
+  await dialog.getByRole("button", { name: "ألغِ الإذن" }).click();
+  await expectNotice(page, "success", "أُلغي الإذن", { timeout: 20_000 });
+  await expect(page.getByText(/كُتبت الكمية خطأ/)).toBeVisible({ timeout: 20_000 });
+  expect(await stock(w)).toEqual([0, 0]);
+});
+
+test("a purchase received later cannot be cancelled while a note of it stands: the refusal names the note; and the list keeps the other warehouse's goods", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const id = await boughtLater(w);
+  const lines = must(await w.db.from("purchase_invoice_lines").select("id,warehouse_id").eq("invoice_id", id).order("line_no"), "lines") as { id: string }[];
+  const note = must(await w.db.rpc("receipt_note_post", { p_company_id: w.id, p_note: { request_id: crypto.randomUUID(), invoice_id: id, warehouse_id: w.main, lines: [{ invoice_line_id: lines[0].id, qty: 10 }] } }), "note") as { number: string };
+  await page.goto(`/${w.id}/inventory/receipts`);
+  await expect(page.getByTestId(/^unreceived-PUR/)).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.getByTestId("unreceived-total")).toContainText("18,000");
+  await page.goto(`/${w.id}/purchases/invoices/${id}`);
+  await clickHydrated(page.getByRole("button", { name: "ألغِ الفاتورة" }));
+  const dialog = page.getByRole("dialog", { name: "إلغاء فاتورة المشتريات" });
+  await dialog.getByLabel("سبب الإلغاء").fill("سُجّلت مرتين");
+  await dialog.getByRole("button", { name: "نعم، ألغِ" }).click();
+  await expect(page.getByTestId("purchase-error")).toContainText(note.number, { timeout: 20_000 });
+  expect(await stock(w)).toEqual([10, 0]);
+});
+
+test("a page older than the system cannot put a saved purchase that is received later into the warehouse: its body is refused and it is told to refresh", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const draft = must(await w.db.rpc("purchase_invoice_save_draft", { p_company_id: w.id, p_invoice: { request_id: crypto.randomUUID(), warehouse_id: w.main, supplier_id: w.supplier.id, receipt_mode: "later", lines: [{ item_id: w.item, unit_id: w.unit, qty: 4, unit_cost: 3000, warehouse_id: null }] } }), "draft") as { id: string };
+  // the press of main's page before this feature: the same action, and no word of how the goods are received
+  let stripped = 0;
+  await page.route(`**/${w.id}/purchases/invoices/new**`, async (route) => {
+    const r = route.request(), body = r.method() === "POST" ? r.postData() : null;
+    if (!body?.includes('"receiptMode"')) return route.continue();
+    const args = JSON.parse(body) as { invoice: { receiptMode?: unknown; expectedArrivalDate?: unknown } }[];
+    delete args[0].invoice.receiptMode; delete args[0].invoice.expectedArrivalDate; stripped += 1;
+    return route.continue({ postData: JSON.stringify(args) });
+  });
+  await page.goto(`/${w.id}/purchases/invoices/new?draft=${draft.id}`);
+  await expect(page.getByRole("radio", { name: "استلام لاحق" })).toBeChecked({ timeout: 20_000 });
+  await clickHydrated(page.getByRole("button", { name: "رحّل الفاتورة" }));
+  await expect(page.getByTestId("purchase-error")).toContainText("حدّث الصفحة", { timeout: 20_000 });
+  expect(stripped).toBe(1);
+  const now = must(await w.db.from("purchase_invoices").select("status,number,receipt_mode").eq("id", draft.id).single(), "invoice");
+  expect(now).toEqual({ status: "draft", number: null, receipt_mode: "later" });
+  expect(await stock(w)).toEqual([0, 0]);
+});

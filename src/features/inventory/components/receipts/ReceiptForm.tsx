@@ -15,7 +15,7 @@ import { LeaveGuard } from "@/components/ui/LeaveGuard";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { CellInput, Select, TextInput } from "@/components/ui/inputs";
-import { Actions, Row, Stack } from "@/components/ui/layout";
+import { Actions, Row, Stack, StickyBar } from "@/components/ui/layout";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 import { Text } from "@/components/ui/text";
 import { isStaleActionError } from "@/lib/actions/stale-action";
@@ -206,7 +206,7 @@ function ReceiptFormBody({ companyId, load, today, warehouseId: asked, prices, p
           <TextInput label={t("form.notes")} maxLength={400} value={notes} disabled={pending} onChange={(e) => { edited(); setNotes(e.target.value); }} />
         </Stack>
       </Card>
-      <Button variant="primary" type="submit" block pending={pending} pendingLabel={t("form.submitting")}>{t("form.submit")}</Button>
+      <StickyBar><Button variant="primary" type="submit" block pending={pending} pendingLabel={t("form.submitting")}>{t("form.submit")}</Button></StickyBar>
     </Form>
   );
 }
