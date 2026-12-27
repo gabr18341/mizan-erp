@@ -3,8 +3,8 @@ import { Alert } from "@/components/ui/Alert";
 import { Link } from "@/components/ui/Link";
 
 /**
- * The warning of a cancel when a count of the invoice's items was posted after the sale (T014-4, ruling 4; provisional): goods that never left were counted, so
- * the cancel adds them a second time. To take it out: this file, `counted` in the invoice's page, salesRepo.countsAfterSale and the text `sales.invoice.cancel.counted`.
+ * The warning of a cancel when a count of the invoice's items was posted after the sale (T014-4, the owner's decision: warn, do not refuse): goods that never
+ * left were counted, so the cancel adds them a second time.
  */
 export async function CountedAfterSale({ counts, hrefOf }: { counts: { id: string; number: string }[]; /** null: he may not open counts */ hrefOf: ((id: string) => string) | null }) {
   if (counts.length === 0) return null;
