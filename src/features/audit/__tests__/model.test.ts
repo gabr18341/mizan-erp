@@ -16,7 +16,7 @@ describe("the audit log page (nav N4b item 10)", () => {
   });
 
   it("a malformed filter is named and never sent (the RPC would refuse the whole read)", () => {
-    const r = auditFilters({ table: "x'; drop", user: "me", from: "6/12/2026", before_at: "x", before_id: "1" }, TZ);
+    const r = auditFilters({ table: "x'; drop", user: "me", from: "31/02/2026", before_at: "x", before_id: "1" }, TZ);
     expect(r.invalid).toEqual(["table", "user", "from"]);
     expect(r.filters).toEqual({ view: "operations", limit: 50 });
   });
@@ -34,4 +34,41 @@ describe("the audit log page (nav N4b item 10)", () => {
       .toBe("/c/settings/audit?table=customers&before_at=2026-12-06T10%3A00%3A00Z&before_id=5");
     expect(auditHref("/c/settings/audit", { table: "", number: "", user: "", from: "", to: "" }, null)).toBe("/c/settings/audit");
   });
+
+  it("reads a date as the field sends it: day/month/year, Latin or Arabic digits, or ISO; the company's days, the 'to' day inclusive", () => {
+    const days = { from: "2026-12-24T22:00:00.000Z", to: "2026-12-26T21:59:59.999999Z" };
+    for (const [from, to] of [["25/12/2026", "26/12/2026"], ["٢٥/١٢/٢٠٢٦", "۲۶/۱۲/۲۰۲۶"], ["2026-12-25", "2026-12-26"], ["25-12-2026", "26.12.2026"]]) {
+      const r = auditFilters({ from, to }, TZ);
+      expect(r.invalid).toEqual([]);
+      expect(r.inverted).toBe(false);
+      expect(r.filters).toMatchObject(days);
+      // the form holds the ISO day, which DateFilter shows as day/month/year
+      expect(r.form).toMatchObject({ from: "2026-12-25", to: "2026-12-26" });
+    }
+    expect(auditFilters({ from: "6/12/2026" }, TZ).filters.from).toBe("2026-12-05T22:00:00.000Z");
+  });
+
+  it("what is not a date is named, never sent, and kept as typed for its field", () => {
+    for (const bad of ["31/02/2026", "2026-02-31", "أمس", "12/2026", "25/12/26"]) {
+      const r = auditFilters({ from: bad, to: bad }, TZ);
+      expect(r.invalid).toEqual(["from", "to"]);
+      expect(r.filters).toEqual({ view: "operations", limit: 50 });
+      expect(r.form).toMatchObject({ from: bad, to: bad });
+      expect(r.inverted).toBe(false);
+    }
+  });
+
+  it("a start after the end is said (as the reports do), so the page reads nothing", () => {
+    expect(auditFilters({ from: "27/12/2026", to: "26/12/2026" }, TZ).inverted).toBe(true);
+    expect(auditFilters({ from: "26/12/2026", to: "26/12/2026" }, TZ).inverted).toBe(false);
+  });
+
+  it("the next page applies the same days as the typed dates", () => {
+    const first = auditFilters({ from: "٢٥/١٢/٢٠٢٦", to: "26/12/2026" }, TZ);
+    const next = new URL(auditHref("/c/settings/audit", first.form, { occurredAt: "2026-12-26T10:00:00Z", id: 5 }), "http://x");
+    const second = auditFilters(Object.fromEntries(next.searchParams), TZ);
+    expect(second.invalid).toEqual([]);
+    expect(second.filters).toEqual({ ...first.filters, cursor: { occurred_at: "2026-12-26T10:00:00Z", id: 5 } });
+  });
 });
+

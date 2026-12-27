@@ -1,6 +1,7 @@
 // «سجل التدقيق» (nav N4b item 10): the audit log read through public.audit_log_list (audit.view; latest body 20270128000002: one item per operation, and what
 // the reader may not see left out). The page's filters are GET parameters; this module turns them into the RPC's filters (a day in the company's zone → an
 // instant) and pages by the RPC's cursor. The words of an operation: operations.ts. Pure.
+import { filterDate } from "@/lib/inventory/reports";
 import { operationOf } from "./operations";
 import type { Operation } from "./operations";
 
@@ -10,7 +11,6 @@ export const AUDIT_PAGE = 50;
 export type AuditForm = { table: string; number: string; user: string; from: string; to: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 
 const one = (v: string | string[] | undefined): string => (Array.isArray(v) ? v[0] ?? "" : v ?? "").trim();
@@ -29,9 +29,12 @@ export function zonedMidnight(day: string, timeZone: string, addDays = 0): strin
 /**
  * The page's GET parameters as audit_log_list filters. A malformed value is dropped and named in `invalid` (the form says so), never
  * sent: the RPC would refuse the whole read. `to` is inclusive of its day (up to the next local midnight, exclusive by a millisecond).
+ *
+ * A date is read as the reports read theirs (filterDate: ISO or day/month/year, Arabic digits too: DateFilter submits the text of its field). In `form` a
+ * date is its ISO day, or the text as typed when it is not one. `inverted`: the start is after the end; the reports refuse that, and so does this page (it reads nothing).
  */
 export function auditFilters(sp: Record<string, string | string[] | undefined>, timeZone: string): {
-  filters: Record<string, unknown>; form: AuditForm; invalid: (keyof AuditForm)[];
+  filters: Record<string, unknown>; form: AuditForm; invalid: (keyof AuditForm)[]; inverted: boolean;
 } {
   const form: AuditForm = { table: one(sp.table), number: one(sp.number), user: one(sp.user), from: one(sp.from), to: one(sp.to) };
   const filters: Record<string, unknown> = { view: "operations", limit: AUDIT_PAGE };
@@ -44,17 +47,21 @@ export function auditFilters(sp: Record<string, string | string[] | undefined>, 
   // a number typed with Arabic digits is the stored one
   if (form.number) take(form.number.length <= 60, "number", () => { filters.number = form.number.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 15)); });
   if (form.user) take(UUID.test(form.user), "user", () => { filters.user_id = form.user; });
-  if (form.from) take(DAY.test(form.from) && !Number.isNaN(Date.parse(form.from)), "from", () => { filters.from = zonedMidnight(form.from, timeZone); });
-  if (form.to) {
-    take(DAY.test(form.to) && !Number.isNaN(Date.parse(form.to)), "to", () => {
-      // the last microsecond of the day (occurred_at keeps microseconds; the RPC's bound is inclusive): round 1, minor 7
-      filters.to = new Date(Date.parse(zonedMidnight(form.to, timeZone, 1)) - 1).toISOString().replace(/\.(\d{3})Z$/, ".$1999Z");
-    });
-  }
+  const day = (key: "from" | "to"): string | null => {
+    const d = form[key] ? filterDate(form[key]) : undefined;
+    if (d === null) invalid.push(key);
+    else if (d) form[key] = d;
+    return d ?? null;
+  };
+  const from = day("from");
+  const to = day("to");
+  if (from) filters.from = zonedMidnight(from, timeZone);
+  // the last microsecond of the day (occurred_at keeps microseconds; the RPC's bound is inclusive): round 1, minor 7
+  if (to) filters.to = new Date(Date.parse(zonedMidnight(to, timeZone, 1)) - 1).toISOString().replace(/\.(\d{3})Z$/, ".$1999Z");
   const at = one(sp.before_at);
   const id = one(sp.before_id);
   if (at && /^\d+$/.test(id) && !Number.isNaN(Date.parse(at))) filters.cursor = { occurred_at: at, id: Number(id) };
-  return { filters, form, invalid };
+  return { filters, form, invalid, inverted: !!from && !!to && from > to };
 }
 
 /** audit_log_list's answer: its operations and the next page's cursor */

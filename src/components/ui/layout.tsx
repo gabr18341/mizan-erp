@@ -33,9 +33,9 @@ export function Panel({ children, ...rest }: { children: ReactNode } & Plain) {
   return <div className="mz-unit-box" {...rest}>{children}</div>;
 }
 
-/** Filter controls in an auto-fit grid. */
-export function FilterBar({ children, ...rest }: { children: ReactNode } & Plain) {
-  return <div className="mz-filters" {...rest}>{children}</div>;
+/** Filter controls in an auto-fit grid. `dates`: columns a whole date fits in (a date field also holds the calendar button). */
+export function FilterBar({ dates, children, ...rest }: { dates?: boolean; children: ReactNode } & Plain) {
+  return <div className={`mz-filters${dates ? " mz-date-filters" : ""}`} {...rest}>{children}</div>;
 }
 
 /** Save bar kept in view at the bottom of a long form (above the bottom navigation on a phone). */

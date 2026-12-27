@@ -1,5 +1,6 @@
 // What every export route shares (T007 Tasks 14 and 15): the refusals, the day on the file name and the gate that runs before any read.
 // A route reads through the SAME service call as its page; this file only answers who may ask and with what.
+import { filterDate } from "@/lib/inventory/reports";
 
 /** A translator as the table builders take it: a key and its values, resolved by the route in the page's language; `has` asks if a key exists. */
 export type Tr = { (key: string, values?: Record<string, string | number>): string; has: (key: string) => boolean };
@@ -10,7 +11,6 @@ export const loose = (t: { (key: never, values?: never): string; has: (key: neve
 const PRIVATE = { "Cache-Control": "private, no-store" };
 const COMPANY_TZ = "Africa/Khartoum";
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The company's day (Khartoum), ISO: the date on the file name. */
 export const companyToday = (now: Date = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: COMPANY_TZ }).format(now);
@@ -34,7 +34,8 @@ export const refuseResult = (r: { code: string; detail?: unknown }) => refuse(st
 export function dayParam(sp: URLSearchParams, key: string, errors: Record<string, string>): string | undefined {
   const v = sp.get(key);
   if (v === null || v === "") return undefined;
-  if (!DAY.test(v)) { errors[key] = "invalid"; return undefined; }
+  // ISO only: a page's links carry the normalised day, so another spelling is a hand-edited address
+  if (filterDate(v) !== v) { errors[key] = "invalid"; return undefined; }
   return v;
 }
 

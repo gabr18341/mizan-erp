@@ -16,6 +16,7 @@ import { companyLetterhead } from "../../../../print-letterhead";
 import { PageHeader } from "@/components/ui/text";
 import { money } from "@/features/sales/components/format";
 import { errorMessage } from "@/lib/actions/error-message";
+import { filterPeriod } from "@/lib/inventory/reports";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { StatementSend } from "@/features/sales/components/StatementSend";
 import { RevokeShareLink } from "@/features/sales/components/RevokeShareLink";
@@ -26,9 +27,6 @@ import { RouteSkeleton } from "@/components/Loaders";
 import { phoneFix } from "@/features/sales/components/customer-links";
 import { withReturn } from "@/lib/nav/return-path";
 import { branchKeep, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
-
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : null);
 
 export default function StatementPage({ params, searchParams }: PageProps<"/[companyId]/sales/customers/[id]/statement">) {
   return (
@@ -42,28 +40,30 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   const [{ companyId, id }, sp] = await Promise.all([params, searchParams]);
   const [t, te, tx, tPrint, locale, shell] = await Promise.all([getTranslations("sales.statement"), getTranslations("errors"), getTranslations("exports"), getTranslations("printDoc"), getLocale(), getShell(companyId)]);
   if (!shell?.can.customersView) return <NoPermission />;
-  const [from, to] = [pick(sp.from), pick(sp.to)];
-  const [customer, res, templates, letterhead] = await Promise.all([salesService.customer(companyId, id), salesService.statement(companyId, id, from, to), salesService.whatsappTemplates(companyId), companyLetterhead(companyId)]);
+  const period = filterPeriod(sp);
+  const [from, to] = [period.from ?? null, period.to ?? null];
+  const [customer, res, templates, letterhead] = await Promise.all([salesService.customer(companyId, id), period.blocked ? null : salesService.statement(companyId, id, from, to), salesService.whatsappTemplates(companyId), companyLetterhead(companyId)]);
   if (!customer) notFound();
   // the statement covers every branch he works on, whatever branch the shell shows (branch_scoped: not the whole account)
-  const printed = res.ok ? await reportScope({ shell: { allBranches: !res.data.branch_scoped, branches: shell.branches }, from: res.data.from, to: res.data.to, period: true,
+  const printed = res?.ok ? await reportScope({ shell: { allBranches: !res.data.branch_scoped, branches: shell.branches }, from: res.data.from, to: res.data.to, period: true,
     extra: [{ term: tPrint("currency"), value: <bdi dir="ltr">{paperCurrency(res.data.currency, locale === "en")}</bdi> }], part: res.data.truncated }) : [];
   return (
     <Stack gap="lg">
       <PageHeader noPrint title={t("title", { name: customer.name })}
-        actions={res.ok ? <Actions><DownloadLink variant="button" href={`/api/sales/export/statement?company=${companyId}&customer=${id}${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`}>{tx("download")}</DownloadLink><PrintAction label={tPrint("print")} paper="a4" running={customer.name} /></Actions> : undefined} />
-      <NoPrint><RangeFilter action={`/${companyId}/sales/customers/${id}/statement`} from={from ?? ""} to={to ?? ""} keep={branchKeep(currentBranchId(sp, shell.branches))}
+        actions={res?.ok ? <Actions><DownloadLink variant="button" href={`/api/sales/export/statement?company=${companyId}&customer=${id}${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`}>{tx("download")}</DownloadLink><PrintAction label={tPrint("print")} paper="a4" running={customer.name} /></Actions> : undefined} />
+      <NoPrint><RangeFilter action={`/${companyId}/sales/customers/${id}/statement`} period={period} keep={branchKeep(currentBranchId(sp, shell.branches))}
         labels={{ from: t("from"), to: t("to"), apply: t("apply") }} /></NoPrint>
-      {res.ok ? (
+      {res?.ok ? (
         <>
           <NoPrint><StatementSend companyId={companyId} customerId={id} linked={!from && !to} canLink={shell.allBranches} template={templates.statement} phone={customer.whatsapp ?? customer.phone} name={customer.name} total={money(String(res.data.closing_balance), customer.currency)} date={res.data.to}
-            phoneFix={phoneFix(companyId, { ...customer, phoneIs: customer.whatsapp ? "whatsapp" : undefined }, !!shell.can.customersManage, hrefWithBranch(withReturn(`/${companyId}/sales/customers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }), currentBranchId(sp, shell.branches)))} /></NoPrint>
+            phoneFix={phoneFix(companyId, { ...customer, phoneIs: customer.whatsapp ? "whatsapp" : undefined }, !!shell.can.customersManage, hrefWithBranch(withReturn(`/${companyId}/sales/customers/${id}/statement`, null, { ...period.params }), currentBranchId(sp, shell.branches)))} /></NoPrint>
           <StatementView st={res.data} />
           {shell.allBranches ? <NoPrint><Card><RevokeShareLink companyId={companyId} docType="customer_statement" docId={id} /></Card></NoPrint> : null}
           <PrintReportHeader {...letterhead} title={t("title", { name: customer.name })} scope={printed} scopeTitle={tPrint("box.statement")}
             party={{ title: tPrint("box.customer"), rows: partyRows(tPrint("customer"), { ...customer, code: res.data.customer.code, name: paperName(res.data.customer.name, customer.nameEn, { en: (await getLocale()) === "en" }) }, { ...letterhead.labels, code: tPrint("code") }) }} />
         </>
-      ) : <PageState tone="error">{errorMessage(te, res)}</PageState>}
+      ) : !res && !period.inverted ? null // a refused date is said at its field
+        : <PageState tone="error">{res ? errorMessage(te, res) : te("form.from.after_to")}</PageState>}
     </Stack>
   );
 }

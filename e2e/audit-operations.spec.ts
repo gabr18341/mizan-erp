@@ -23,3 +23,25 @@ for (const width of [1280, 390]) {
     await expect(page.getByLabel("نوع العملية").locator("option", { hasText: "فواتير المشتريات" })).toHaveCount(1);
   });
 }
+
+// Owner's test, 27 Dec: in the filter bar the year was cut in both date fields at desktop width.
+for (const width of [320, 390, 768, 1100, 1280, 1440]) {
+  test(`the whole date shows in both date fields of the filter (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/design/settings/audit");
+    for (const label of ["من تاريخ", "إلى تاريخ"]) {
+      const field = page.getByRole("textbox", { name: label });
+      await field.fill("28/08/2028");
+      await expect(field).toHaveValue("28/08/2028");
+      // the room between the paddings against the text's own width (clipped text runs into the padding, so scrollWidth does not show it)
+      const spare = await field.evaluate(async (e: HTMLInputElement) => {
+        await document.fonts.ready;
+        const s = getComputedStyle(e), pen = document.createElement("canvas").getContext("2d")!;
+        pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+        return e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - pen.measureText(e.value).width;
+      });
+      expect(spare, label).toBeGreaterThanOrEqual(2);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  });
+}

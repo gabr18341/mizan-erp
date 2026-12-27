@@ -32,12 +32,12 @@ type Person = { email: string | null; role: string };
  * «سجل التدقيق»: one line for each operation, the latest first, 50 a page: what was done, on which document, what changed and by whom. The filters are a GET
  * form. What the reader may not see the server left out (audit_log_list); a record he cannot read is said without its name, figures or link (operations.ts).
  */
-export async function AuditLog({ base, keep, operations, names, types, hrefOf, form, invalid, nextHref, firstHref, people }: {
+export async function AuditLog({ base, keep, operations, names, types, hrefOf, form, invalid, inverted = false, nextHref, firstHref, people }: {
   base: string; keep: Record<string, string>; operations: Operation[]; names: AuditNames; types: string[]; hrefOf: (path: string) => string;
-  form: AuditForm; invalid: (keyof AuditForm)[]; nextHref: string | null; firstHref: string | null;
+  form: AuditForm; invalid: (keyof AuditForm)[]; /** the start is after the end: nothing was read */ inverted?: boolean; nextHref: string | null; firstHref: string | null;
   people: { byMember: Record<string, Person>; byUser: Record<string, Person> };
 }) {
-  const [t, w, roles, perms] = await Promise.all([getTranslations("settings.audit"), getTranslations("auditLog"), getTranslations("roles"), getTranslations("settings.inventory.mine.keys")]);
+  const [t, w, roles, perms, errors] = await Promise.all([getTranslations("settings.audit"), getTranslations("auditLog"), getTranslations("roles"), getTranslations("settings.inventory.mine.keys"), getTranslations("errors")]);
   const words = w as unknown as Words, roleWords = roles as unknown as Words, permWords = perms as unknown as Words;
   const permission = (code: string) => { const k = code.replaceAll(".", "_"); return permWords.has(k) ? permWords(k) : null; };
   const roleOf = (p: Person) => (roleWords.has(p.role) ? roleWords(p.role) : "");
@@ -57,25 +57,33 @@ export async function AuditLog({ base, keep, operations, names, types, hrefOf, f
     };
   });
   const members = Object.entries(people.byUser).map(([id]) => ({ value: id, label: personText(id) ?? t("someMember") }));
+  // a refused text is shown again in its field, with its error; a start after the end is the reports' sentence, at the end date
+  const dateOf = (key: "from" | "to") => (invalid.includes(key)
+    ? { defaultValue: "", defaultText: form[key], error: t("filter.badDate") }
+    : { defaultValue: form[key], error: inverted && key === "to" ? errors("form.from.after_to") : undefined });
   return (
     <Stack gap="lg">
       <Card>
         <Form key={JSON.stringify(form)} action={base}>
           {Object.entries(keep).map(([k, v]) => <HiddenInput key={k} name={k} value={v} />)}
-          <FilterBar>
+          <FilterBar dates>
             <Select label={w("typeFilter")} name="table" defaultValue={form.table}
               options={[{ value: "", label: t("filter.all") }, ...types.map((x) => ({ value: x, label: words(`type.${x}`) }))]} />
             <TextInput label={w("numberFilter")} name="number" dir="ltr" autoComplete="off" maxLength={60} defaultValue={form.number} />
             <Select label={t("filter.user")} name="user" defaultValue={form.user} options={[{ value: "", label: t("filter.everyone") }, ...members]} />
-            <DateFilter label={t("filter.from")} name="from" defaultValue={invalid.includes("from") ? "" : form.from} error={invalid.includes("from") ? t("filter.badDate") : undefined} />
-            <DateFilter label={t("filter.to")} name="to" defaultValue={invalid.includes("to") ? "" : form.to} error={invalid.includes("to") ? t("filter.badDate") : undefined} />
+            <DateFilter label={t("filter.from")} name="from" {...dateOf("from")} />
+            <DateFilter label={t("filter.to")} name="to" {...dateOf("to")} />
             <Button type="submit">{t("filter.apply")}</Button>
           </FilterBar>
         </Form>
       </Card>
-      {invalid.length > 0 ? <Alert tone="warning">{t("filter.ignored")}</Alert> : null}
-      {rows.length === 0 ? <EmptyState>{firstHref ? t("emptyPage") : t("empty")}</EmptyState> : <OperationList rows={rows} />}
-      <Pagination label={t("pages")} firstHref={firstHref} nextHref={nextHref} firstLabel={t("first")} nextLabel={t("next")} />
+      {inverted ? null : (
+        <>
+          {invalid.length > 0 ? <Alert tone="warning">{t("filter.ignored")}</Alert> : null}
+          {rows.length === 0 ? <EmptyState>{firstHref ? t("emptyPage") : t("empty")}</EmptyState> : <OperationList rows={rows} />}
+          <Pagination label={t("pages")} firstHref={firstHref} nextHref={nextHref} firstLabel={t("first")} nextLabel={t("next")} />
+        </>
+      )}
     </Stack>
   );
 }

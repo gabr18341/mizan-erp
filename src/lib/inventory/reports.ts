@@ -74,6 +74,33 @@ export function filterDate(v: string | undefined): string | null | undefined {
   return null;
 }
 
+/** The from/to of a GET filter. */
+export type FilterPeriod = {
+  /** the ISO days asked for */
+  from?: string; to?: string;
+  /** the text of a side that is not a date, shown again in its field */
+  refused: { from?: string; to?: string };
+  /** what a link of the page carries on: the ISO day, or the refused text (never dropped: the next page refuses it again) */
+  params: Record<string, string>;
+  /** the start is after the end */
+  inverted: boolean;
+  /** a side is refused or the two are back to front: the page reads nothing for this period */
+  blocked: boolean;
+};
+
+export function filterPeriod(sp: Sp): FilterPeriod {
+  const p: FilterPeriod = { refused: {}, params: {}, inverted: false, blocked: false };
+  for (const k of ["from", "to"] as const) {
+    const v = one(sp, k);
+    const d = filterDate(v);
+    if (d === null) p.params[k] = p.refused[k] = v as string;
+    else if (d) p.params[k] = p[k] = d;
+  }
+  p.inverted = !!p.from && !!p.to && p.from > p.to;
+  p.blocked = p.inverted || Object.keys(p.refused).length > 0;
+  return p;
+}
+
 /** What the URL asks for, as the screen keeps it (the GET form's state). `errors`: field -> code, nothing is sent for a bad field. */
 export type ReportQuery = {
   warehouseId?: string; categoryId?: string; brand?: string; itemCode?: string; from?: string; to?: string; days?: number; reason?: string; zero?: boolean;
