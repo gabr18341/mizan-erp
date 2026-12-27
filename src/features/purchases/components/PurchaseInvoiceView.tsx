@@ -16,7 +16,7 @@ import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { DocumentAttachments } from "@/features/attachments/components/DocumentAttachments";
 import type { DocumentAttachment } from "@/types/attachments";
 import type { InvoiceOpen, PurchaseInvoiceDetail } from "@/types/purchases";
-import { fractionToPercent, invoiceDueShown } from "../purchase-model";
+import { fractionToPercent, invoiceDueShown, warehouseNames, warehousesDiffer } from "../purchase-model";
 import { InvoiceDocActions } from "./InvoiceDocActions";
 import { day, money, qty } from "./format";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
@@ -53,6 +53,9 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
   const returnElsewhere = open !== null && cents(open) > BigInt(0) && returned > 0 && settled + BigInt(inv.lines.length) < BigInt(returned);
   const discounted = inv.lines.some((l) => l.discount > 0);
   const taxed = inv.lines.some((l) => l.taxAmount !== 0);
+  // T013: the goods went into other warehouses than the invoice's: named above, and on each line
+  const split = warehousesDiffer(inv);
+  const warehouse = split ? warehouseNames(inv).join(en ? ", " : "، ") : inv.warehouseName;
   const due = invoiceDueShown(inv, inv.supplierTermsDays, today);
   const words = await amountWords(inv.total, cur);
   // what every sheet says beside its page number: the number, and the status of an invoice that is not in force
@@ -74,7 +77,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
           hint: due.auto && due.date ? t("dueAutoTag") : inv.knownDueDate && !inv.dueDate ? t("dueFromSupplier") : undefined },
         ...(inv.supplierInvoiceDate ? [{ label: t("supplierInvoiceDate"), icon: "calendar" as const, value: <bdi dir="ltr" data-testid="pinv-supplier-date">{day(inv.supplierInvoiceDate)}</bdi> }] : []),
         { label: t("supplierInvoiceNo"), icon: "receipt", value: inv.supplierInvoiceNo ? <bdi dir="ltr">{inv.supplierInvoiceNo}</bdi> : "—" },
-        { label: t("warehouse"), icon: "warehouse", value: <bdi>{inv.warehouseName}</bdi> },
+        { label: t("warehouse"), icon: "warehouse", value: <bdi>{warehouse}</bdi> },
         { label: t("total"), icon: "wallet", value: <bdi dir="ltr" data-testid="pinv-total">{money(inv.total, cur)}</bdi> },
         { label: t("owed"), icon: "bank", value: owed.state === "unknown" ? <span data-testid="pinv-owed">{t("owedFailed")}</span> : open === null ? <span data-testid="pinv-owed">—</span> : <bdi dir="ltr" data-testid="pinv-owed">{money(open, cur)}</bdi>,
           tone: Number(open) > 0 ? "warn" : undefined, hint: owed.state === "unknown" ? t("owedFailedHint") : posted && open === null ? t("owedUnknown") : returnElsewhere ? t("returnElsewhere") : undefined },
@@ -87,6 +90,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
         <DataTable label={t("items")} rows={inv.lines} rowKey={(l) => l.id} columns={[
           { key: "item", header: t("item"), kind: "name", cell: (l) => <><bdi>{l.itemName}</bdi>{l.batchNo ? <Text variant="meta">{t("batchLine", { batch: l.batchNo, expiry: day(l.expiryDate) })}</Text> : null}</> },
           { key: "qty", header: t("qty"), kind: "num", cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
+          { key: "warehouse", header: t("lineWarehouse"), hidden: !split, cell: (l) => <bdi>{l.warehouseName}</bdi> },
           { key: "price", header: t("price", { currency: cur }), kind: "num", cell: (l) => <bdi dir="ltr">{money(l.unitCost, cur)}</bdi> },
           { key: "discount", header: t("discount"), kind: "num", hidden: !discounted, cell: (l) => (l.discount > 0 ? <bdi dir="ltr">{`${fractionToPercent(l.discount)}%`}</bdi> : "—") },
           { key: "tax", header: t("tax"), kind: "num", hidden: !taxed, cell: (l) => <bdi dir="ltr">{money(l.taxAmount, cur)}</bdi> },
@@ -141,7 +145,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
           ...(inv.orderNumber ? [{ term: t("order"), value: <bdi dir="ltr">{inv.orderNumber}</bdi> }] : []),
           { term: tp("currency"), value: <bdi dir="ltr">{paperCurrency(cur, en)}</bdi> },
           ...(cur === "USD" && inv.exchangeRate ? [{ term: t("rateUsed"), value: <bdi dir="ltr">{String(inv.exchangeRate)}</bdi> }] : []),
-          { term: t("warehouse"), value: <bdi>{inv.warehouseName}</bdi> },
+          { term: t("warehouse"), value: <bdi>{warehouse}</bdi> },
         ] }}
         party={{ title: tp("box.supplier"), rows: partyRows(t("supplier"), { ...inv.partyIdentity, name: inv.supplierName }, letterhead.labels) }}
         status={{ label: ts(inv.status), tone: inv.status === "posted" ? "ok" : inv.status === "draft" ? "draft" : "void" }}
@@ -198,6 +202,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
           <PrintTable close={close} label={t("items")} rows={inv.lines} rowKey={(l) => l.id} numbered columns={[
             { key: "item", header: t("item"), cell: (l) => <><bdi>{l.itemName}</bdi>{l.batchNo ? <> · {t("batchLine", { batch: l.batchNo, expiry: day(l.expiryDate) })}</> : null}</> },
             { key: "qty", header: t("qty"), num: true, cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
+            { key: "warehouse", header: t("lineWarehouse"), hidden: !split, cell: (l) => <bdi>{l.warehouseName}</bdi> },
             { key: "price", header: t("price", { currency: paperCurrency(cur, en) }), num: true, cell: (l) => <bdi dir="ltr">{pm(l.unitCost, cur)}</bdi> },
             { key: "discount", header: t("discount"), num: true, hidden: !discounted, cell: (l) => (l.discount > 0 ? <bdi dir="ltr">{`${fractionToPercent(l.discount)}%`}</bdi> : "—") },
             { key: "tax", header: t("tax"), num: true, hidden: !taxed, cell: (l) => <bdi dir="ltr">{pm(l.taxAmount, cur)}</bdi> },

@@ -1970,14 +1970,14 @@ isOneToOne: false
                   ]
                 },"purchase_invoice_lines": {
                   Row: {
-                    "allocated_extra_cost_base": number | null,"base_qty": number,"batch_id": string | null,"batch_no": string | null,"company_id": string,"discount": number,"discount_amount": number,"expiry_date": string | null,"factor": number,"gross": number,"id": string,"invoice_id": string,"item_id": string,"line_no": number,"line_total": number,"net": number,"note": string | null,"order_line_id": string | null,"qty": number,"tax_amount": number,"tax_id": string | null,"tax_inclusive": boolean | null,"tax_rate": number | null,"unit_cost": number,"unit_cost_base": number | null,"unit_id": string
+                    "allocated_extra_cost_base": number | null,"base_qty": number,"batch_id": string | null,"batch_no": string | null,"company_id": string,"discount": number,"discount_amount": number,"expiry_date": string | null,"factor": number,"gross": number,"id": string,"invoice_id": string,"item_id": string,"line_no": number,"line_total": number,"net": number,"note": string | null,"order_line_id": string | null,"qty": number,"tax_amount": number,"tax_id": string | null,"tax_inclusive": boolean | null,"tax_rate": number | null,"unit_cost": number,"unit_cost_base": number | null,"unit_id": string,"warehouse_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "allocated_extra_cost_base"?: number | null,"base_qty": number,"batch_id"?: string | null,"batch_no"?: string | null,"company_id": string,"discount"?: number,"discount_amount"?: number,"expiry_date"?: string | null,"factor": number,"gross": number,"id"?: string,"invoice_id": string,"item_id": string,"line_no": number,"line_total": number,"net": number,"note"?: string | null,"order_line_id"?: string | null,"qty": number,"tax_amount"?: number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_cost": number,"unit_cost_base"?: number | null,"unit_id": string
+                    "allocated_extra_cost_base"?: number | null,"base_qty": number,"batch_id"?: string | null,"batch_no"?: string | null,"company_id": string,"discount"?: number,"discount_amount"?: number,"expiry_date"?: string | null,"factor": number,"gross": number,"id"?: string,"invoice_id": string,"item_id": string,"line_no": number,"line_total": number,"net": number,"note"?: string | null,"order_line_id"?: string | null,"qty": number,"tax_amount"?: number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_cost": number,"unit_cost_base"?: number | null,"unit_id": string,"warehouse_id"?: string | null
                   }
                   Update: {
-                    "allocated_extra_cost_base"?: number | null,"base_qty"?: number,"batch_id"?: string | null,"batch_no"?: string | null,"company_id"?: string,"discount"?: number,"discount_amount"?: number,"expiry_date"?: string | null,"factor"?: number,"gross"?: number,"id"?: string,"invoice_id"?: string,"item_id"?: string,"line_no"?: number,"line_total"?: number,"net"?: number,"note"?: string | null,"order_line_id"?: string | null,"qty"?: number,"tax_amount"?: number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_cost"?: number,"unit_cost_base"?: number | null,"unit_id"?: string
+                    "allocated_extra_cost_base"?: number | null,"base_qty"?: number,"batch_id"?: string | null,"batch_no"?: string | null,"company_id"?: string,"discount"?: number,"discount_amount"?: number,"expiry_date"?: string | null,"factor"?: number,"gross"?: number,"id"?: string,"invoice_id"?: string,"item_id"?: string,"line_no"?: number,"line_total"?: number,"net"?: number,"note"?: string | null,"order_line_id"?: string | null,"qty"?: number,"tax_amount"?: number,"tax_id"?: string | null,"tax_inclusive"?: boolean | null,"tax_rate"?: number | null,"unit_cost"?: number,"unit_cost_base"?: number | null,"unit_id"?: string,"warehouse_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -2021,6 +2021,12 @@ isOneToOne: false
       columns: ["company_id","tax_id"]
 isOneToOne: false
       referencedRelation: "taxes"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_invoice_lines_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
       referencedColumns: ["company_id","id"]
     }
                   ]
@@ -2262,6 +2268,130 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     },{
       foreignKeyName: "purchase_returns_company_id_warehouse_id_fkey"
+      columns: ["company_id","warehouse_id"]
+isOneToOne: false
+      referencedRelation: "warehouses"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"receipt_note_lines": {
+                  Row: {
+                    "base_qty": number,"batch_id": string | null,"company_id": string,"factor": number,"id": string,"invoice_line_id": string,"item_id": string,"line_no": number,"note_id": string,"qty": number,"remaining_base": number,"stock_move_id": string | null,"unit_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "base_qty": number,"batch_id"?: string | null,"company_id": string,"factor": number,"id"?: string,"invoice_line_id": string,"item_id": string,"line_no": number,"note_id": string,"qty": number,"remaining_base": number,"stock_move_id"?: string | null,"unit_id": string
+                  }
+                  Update: {
+                    "base_qty"?: number,"batch_id"?: string | null,"company_id"?: string,"factor"?: number,"id"?: string,"invoice_line_id"?: string,"item_id"?: string,"line_no"?: number,"note_id"?: string,"qty"?: number,"remaining_base"?: number,"stock_move_id"?: string | null,"unit_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "receipt_note_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "receipt_note_lines_company_id_invoice_line_id_fkey"
+      columns: ["company_id","invoice_line_id"]
+isOneToOne: false
+      referencedRelation: "purchase_invoice_lines"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "receipt_note_lines_company_id_item_id_batch_id_fkey"
+      columns: ["company_id","item_id","batch_id"]
+isOneToOne: false
+      referencedRelation: "batches"
+      referencedColumns: ["company_id","item_id","id"]
+    },{
+      foreignKeyName: "receipt_note_lines_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "receipt_note_lines_company_id_note_id_fkey"
+      columns: ["company_id","note_id"]
+isOneToOne: false
+      referencedRelation: "receipt_notes"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "receipt_note_lines_company_id_stock_move_id_fkey"
+      columns: ["company_id","stock_move_id"]
+isOneToOne: false
+      referencedRelation: "stock_moves"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "receipt_note_lines_company_id_stock_move_id_fkey"
+      columns: ["company_id","stock_move_id"]
+isOneToOne: false
+      referencedRelation: "v_stock_moves_costed"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "receipt_note_lines_company_id_unit_id_fkey"
+      columns: ["company_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"receipt_notes": {
+                  Row: {
+                    "adjust_entry_id": string | null,"branch_id": string,"client_request_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"delivered_by": string | null,"id": string,"invoice_id": string,"journal_entry_id": string | null,"kind": string,"note_date": string,"notes": string | null,"number": string,"request_hash": string | null,"reversal_entry_id": string | null,"reverse_date": string | null,"reverse_reason": string | null,"reverse_request_id": string | null,"reversed_at": string | null,"reversed_by": string | null,"status": string,"supplier_id": string,"updated_at": string,"warehouse_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "adjust_entry_id"?: string | null,"branch_id": string,"client_request_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"delivered_by"?: string | null,"id"?: string,"invoice_id": string,"journal_entry_id"?: string | null,"kind": string,"note_date": string,"notes"?: string | null,"number": string,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"reverse_date"?: string | null,"reverse_reason"?: string | null,"reverse_request_id"?: string | null,"reversed_at"?: string | null,"reversed_by"?: string | null,"status"?: string,"supplier_id": string,"updated_at"?: string,"warehouse_id": string
+                  }
+                  Update: {
+                    "adjust_entry_id"?: string | null,"branch_id"?: string,"client_request_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"delivered_by"?: string | null,"id"?: string,"invoice_id"?: string,"journal_entry_id"?: string | null,"kind"?: string,"note_date"?: string,"notes"?: string | null,"number"?: string,"request_hash"?: string | null,"reversal_entry_id"?: string | null,"reverse_date"?: string | null,"reverse_reason"?: string | null,"reverse_request_id"?: string | null,"reversed_at"?: string | null,"reversed_by"?: string | null,"status"?: string,"supplier_id"?: string,"updated_at"?: string,"warehouse_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "receipt_notes_company_id_adjust_entry_id_fkey"
+      columns: ["company_id","adjust_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "receipt_notes_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "receipt_notes_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "receipt_notes_company_id_invoice_id_fkey"
+      columns: ["company_id","invoice_id"]
+isOneToOne: false
+      referencedRelation: "purchase_invoices"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "receipt_notes_company_id_journal_entry_id_fkey"
+      columns: ["company_id","journal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "receipt_notes_company_id_reversal_entry_id_fkey"
+      columns: ["company_id","reversal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "receipt_notes_company_id_supplier_id_fkey"
+      columns: ["company_id","supplier_id"]
+isOneToOne: false
+      referencedRelation: "suppliers"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "receipt_notes_company_id_warehouse_id_fkey"
       columns: ["company_id","warehouse_id"]
 isOneToOne: false
       referencedRelation: "warehouses"

@@ -116,6 +116,8 @@ export const invoiceSchema = z.object({
     /** the discount as the person typed it: a PERCENT (0 <= p < 100); the service sends the fraction (carry 4) */
     discountPercent: z.string().trim().max(10).optional(),
     taxId: z.uuid().optional(), batchNo: text(60), expiryDate: date.optional(), orderLineId: z.uuid().optional(), note: text(400),
+    /** T013: the line's own warehouse; null = the invoice's. Absent = the page is older than the system and knows of none: it is passed on as absent */
+    warehouseId: z.uuid().nullable().optional(),
   })).min(1).max(200),
   extraCosts: z.array(z.object({ description: text(200), amount: decimalText(2), paidBy: z.enum(["cash", "supplier"]), cashAccountId: z.uuid().optional() })).max(20).default([]),
   payments: z.array(z.object({ method: z.enum(["cash", "bank"]), amount: decimalText(2), cashAccountId: z.uuid().optional(), reference: text(120) })).max(5).default([]),

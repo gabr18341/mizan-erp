@@ -42,6 +42,11 @@ export function canReadDeliveries(c: ShellPermissions): boolean {
   return !!(c.deliveryPost || c.salesCreate || c.salesPost || c.salesCancel || c.receiptPost || c.posUse || c.reports);
 }
 
+/** Who reads the receipt papers of purchases (receipt_notes_select): who receives goods, or may read the purchase itself (T013). */
+export function canReadGoodsReceipts(c: ShellPermissions): boolean {
+  return !!(c.goodsReceiptPost || (c.costView && (c.purchaseInvoice || c.purchaseOrder || c.purchaseReturn)));
+}
+
 /** Who reads the returns (sales_returns_select: a sales permission in the branch); nav round N4 item 3. */
 export function canReadReturns(c: ShellPermissions): boolean {
   return !!(c.returnPost || c.salesCreate || c.salesPost || c.salesCancel || c.receiptPost);

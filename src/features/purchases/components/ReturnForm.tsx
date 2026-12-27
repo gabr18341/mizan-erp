@@ -27,7 +27,7 @@ import type { LookupItem } from "@/types/inventory";
 import type { PurchaseInvoiceDetail, SupplierRow } from "@/types/purchases";
 import type { SaleTax, WarehouseRef } from "@/types/sales";
 import { itemBatchesAction, itemFlagsAction, postPurchaseReturnAction } from "../actions";
-import { badNumber, returnableQty, typed } from "../purchase-model";
+import { badNumber, returnWarehouses, returnableQty, typed } from "../purchase-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf, recordFix } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 import type { DocumentPlace } from "@/lib/branch/document-default";
@@ -89,8 +89,14 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
   const [errors, setErrors] = useErrorState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const cur = invoice?.currency ?? suppliers.find((s) => s.id === supplierId)?.currency ?? "SDG";
   const withoutInvoice = !invoice && kind === "goods";
+  // T013: a return is of one warehouse, that of the goods on the screen; what was typed for the other stays for its own return
+  const sources = invoice ? returnWarehouses(invoice) : [];
+  const [pickedSource, setSource] = useState<string | null>(null);
+  const source = sources.find((w) => w.id === pickedSource) ?? sources[0] ?? null;
+  const here = (invoice?.lines ?? []).filter((l) => l.warehouseId === source?.id);
   // every typed number is read once through typed() (I-2)
-  const picked = (invoice?.lines ?? []).filter((l) => Number(typed(qtys[l.id])) > 0);
+  const picked = here.filter((l) => Number(typed(qtys[l.id])) > 0);
+  const elsewhere = (invoice?.lines ?? []).filter((l) => l.warehouseId !== source?.id && Number(typed(qtys[l.id])) > 0).length;
   const whBranch = warehouses.find((w) => w.id === warehouseId)?.branchId ?? null;
   const sentCount = withoutInvoice ? free.length : picked.length;
 
@@ -112,7 +118,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
 
   function body() {
     const common = { ...(supplierRef.trim() ? { supplierRef: supplierRef.trim() } : {}), ...(notes.trim() ? { notes: notes.trim() } : {}) };
-    if (kind === "goods" && invoice) return { kind, invoiceId: invoice.id, lines: picked.map((l) => ({ originalLineId: l.id, qty: typed(qtys[l.id]) })), ...common };
+    if (kind === "goods" && invoice) return { kind, invoiceId: invoice.id, ...(source ? { warehouseId: source.id } : {}), lines: picked.map((l) => ({ originalLineId: l.id, qty: typed(qtys[l.id]) })), ...common };
     if (kind === "goods") {
       return { kind, supplierId, warehouseId, ...common, lines: free.map((l) => ({ itemId: l.itemId, unitId: l.unitId, qty: typed(l.qty), unitCost: typed(l.unitCost),
         ...(l.taxId ? { taxId: l.taxId } : {}), ...(l.tracked && l.batchId ? { batchId: l.batchId } : {}) })) };
@@ -128,7 +134,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
     if (withoutInvoice && !warehouseId) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { warehouse_id: at.chooseWarehouse } });
     if (kind === "goods" && invoice) {
       if (picked.length === 0) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("pickSome") });
-      const bad = invoice.lines.map((l, i) => [i + 1, badNumber(qtys[l.id]) || Number(typed(qtys[l.id]) || 0) > returnableQty(l, invoice.returnedBase)] as const).filter(([, b]) => b);
+      const bad = here.map((l, i) => [i + 1, badNumber(qtys[l.id]) || Number(typed(qtys[l.id]) || 0) > returnableQty(l, invoice.returnedBase)] as const).filter(([, b]) => b);
       if (bad.length) return setErrors({ ...NO_PURCHASE_ERRORS, lines: Object.fromEntries(bad.map(([n]) => [n, t("overReturnable")])) });
     }
     if (withoutInvoice) {
@@ -167,17 +173,19 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
     setPending(false);
     if (ids.refused(res)) return;
     const names = new Map([...(invoice?.lines ?? []).map((l) => [l.itemId, l.itemName] as const), ...free.map((l) => [l.itemId, l.itemName] as const)]);
-    const mapped = res ? purchaseErrorsOf(tp, te, res, { currency: cur, shown: ["amount", "supplier_id", "branch_id", "warehouse_id", "return_date"], itemName: (id) => names.get(id) })
+    const mapped = res ? purchaseErrorsOf(tp, te, res, { currency: cur, shown: ["amount", "supplier_id", "branch_id", ...(invoice ? [] : ["warehouse_id"]), "return_date"], itemName: (id) => names.get(id) })
       : { ...NO_PURCHASE_ERRORS, form: te(stale ? "staleVersion" : "network") };
     if (invoice && kind === "goods") {
       // a line's error: the n-th line SENT, shown on its row of the invoice
       const lines: Record<number, string> = {};
       for (const [n, text] of Object.entries(mapped.lines)) {
         const sent = picked[Number(n) - 1];
-        const row = sent ? invoice.lines.indexOf(sent) + 1 : 0;
+        const row = sent ? here.indexOf(sent) + 1 : 0;
         if (row > 0) lines[row] = text;
       }
-      return setErrors({ ...mapped, lines });
+      // only a page that names no warehouse is told so (`lines / stale`, which such a page can read); if the server ever says it here, it is said in full (ref 45)
+      const both = res && !res.ok && ((res.detail as { errors?: { field?: string; code?: string }[] } | undefined)?.errors ?? []).some((e) => e.field === "lines" && e.code === "stale");
+      return setErrors({ ...mapped, ...(both ? { form: t("oneWarehouse") } : {}), lines });
     }
     setErrors(mapped);
   }
@@ -213,7 +221,13 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
         <Card>
           <Stack>
             <Heading>{t("lines")}</Heading>
-            <DataTable label={t("lines")} rows={invoice.lines} rowKey={(l) => l.id} editable gridFrom="md" rowError={(l) => errors.lines[invoice.lines.indexOf(l) + 1]}
+            {sources.length > 1 ? (
+              <>
+                <RadioGroup legend={t("fromWarehouse")} name="return-warehouse" value={source?.id ?? ""} onChange={(v) => { setErrors(NO_PURCHASE_ERRORS); setSource(v); }} options={sources.map((w) => ({ value: w.id, label: w.name }))} />
+                <Text variant="meta">{t(elsewhere > 0 ? "otherWarehouseTyped" : "eachWarehouse")}</Text>
+              </>
+            ) : null}
+            <DataTable label={t("lines")} rows={here} rowKey={(l) => l.id} editable gridFrom="md" rowError={(l) => errors.lines[here.indexOf(l) + 1]}
               errorSummary={ui.tableErrors} rowAttrs={(l) => ({ "data-testid": `rline-${l.itemCode}` })} columns={[
                 { key: "item", header: t("item"), kind: "name", cell: (l) => <><bdi>{l.itemName}</bdi>{l.batchNo ? <Text variant="meta">{t("batch", { batch: l.batchNo })}</Text> : null}</> },
                 { key: "received", header: t("received"), kind: "num", cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
@@ -276,7 +290,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
       </Actions>
       <ConfirmDialog open={confirm} tone="danger" title={kind === "goods" ? t("confirmGoodsTitle") : t("confirmCreditTitle")} description={t("noUndo")}
         onClose={() => setConfirm(false)} onConfirm={() => void post()} confirmLabel={t("confirm")} cancelLabel={c("cancel")} pending={pending}>
-        <Text>{kind === "goods" ? t("confirmGoods", { count: sentCount }) : t("confirmCredit", { amount: money(typed(amount) || "0", cur) })}</Text>
+        <Text>{kind === "goods" ? (sources.length > 1 && source ? t("confirmGoodsFrom", { count: sentCount, warehouse: source.name }) : t("confirmGoods", { count: sentCount })) : t("confirmCredit", { amount: money(typed(amount) || "0", cur) })}</Text>
       </ConfirmDialog>
     </Form>
   );

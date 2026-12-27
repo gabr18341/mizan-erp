@@ -328,7 +328,7 @@ export const purchasesRepo = {
     const boxIds = uniq([...(extras.data ?? []), ...(pays.data ?? [])].map((x) => x.cash_account_id));
     const [items, units, sup, wh, order, returned, boxes] = await Promise.all([
       itemsOf(db, companyId, uniq(ls.map((l) => l.item_id))), unitsOf(db, companyId, uniq(ls.map((l) => l.unit_id))),
-      suppliersOf(db, companyId, [i.supplier_id]), warehousesOf(db, companyId, [i.warehouse_id]),
+      suppliersOf(db, companyId, [i.supplier_id]), warehousesOf(db, companyId, uniq([i.warehouse_id, ...ls.map((l) => l.warehouse_id)])),
       i.order_id ? db.from("purchase_orders").select("number").eq("company_id", companyId).eq("id", i.order_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
       i.status === "posted" ? db.from("purchase_return_lines").select("original_line_id,base_qty").eq("company_id", companyId).in("original_line_id", ls.map((l) => l.id))
         : Promise.resolve({ data: [] as { original_line_id: string | null; base_qty: number }[], error: null }),
@@ -357,7 +357,7 @@ export const purchasesRepo = {
         taxId: l.tax_id, gross: n(l.gross), discountAmount: n(l.discount_amount), net: n(l.net), taxAmount: n(l.tax_amount), lineTotal: n(l.line_total),
         batchNo: l.batch_no, expiryDate: l.expiry_date, batchId: l.batch_id, orderLineId: l.order_line_id, unitCostBase: l.unit_cost_base === null ? null : n(l.unit_cost_base),
         allocatedExtra: l.allocated_extra_cost_base === null ? null : n(l.allocated_extra_cost_base), note: l.note,
-        trackBatches: items.get(l.item_id)?.trackBatches ?? false,
+        trackBatches: items.get(l.item_id)?.trackBatches ?? false, warehouseId: l.warehouse_id ?? i.warehouse_id, warehouseName: wh.get(l.warehouse_id ?? i.warehouse_id)?.name ?? "",
       })),
       extraCosts: (extras.data ?? []).map((x): ExtraCost => ({ lineNo: x.line_no, description: x.description, amount: n(x.amount), paidBy: x.paid_by as ExtraCost["paidBy"], cashAccountId: x.cash_account_id, accountId: x.account_id })),
       payments: (pays.data ?? []).map((p): InvoicePayment => ({ lineNo: p.line_no, method: p.method, cashAccountId: p.cash_account_id, currency: p.currency as Currency, amount: n(p.amount), reference: p.reference })),
@@ -371,7 +371,7 @@ export const purchasesRepo = {
       purchasesRepo.currentUserId(),
       db.from("purchase_invoices").select("status,number,posted_by,posted_at,warehouse_id,supplier_id,supplier_invoice_no,supplier_invoice_date,invoice_date,due_date,exchange_rate,order_id,notes,currency")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
-      db.from("purchase_invoice_lines").select("item_id,unit_id,qty,unit_cost,discount,tax_id,batch_no,expiry_date,order_line_id").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
+      db.from("purchase_invoice_lines").select("item_id,unit_id,qty,unit_cost,discount,tax_id,batch_no,expiry_date,order_line_id,warehouse_id").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
       db.from("purchase_invoice_extra_costs").select("description,amount,paid_by,cash_account_id").eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
       db.from("document_payments").select("method,amount,cash_account_id,reference").eq("company_id", companyId)
         .eq("document_type", "purchase_invoice").eq("document_id", id).neq("method", "credit").order("line_no"),
@@ -416,7 +416,7 @@ export const purchasesRepo = {
       invoiceDate: i.invoice_date, dueDate: i.due_date, exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), orderId: i.order_id, notes: i.notes, currency: i.currency,
       auto: { date: posted, dueDate: due, rate, extraBox },
       lines: (lines.data ?? []).map((l) => ({ itemId: l.item_id, unitId: l.unit_id, qty: n(l.qty), unitCost: n(l.unit_cost), discount: n(l.discount), taxId: l.tax_id, batchNo: l.batch_no,
-        expiryDate: l.expiry_date, orderLineId: l.order_line_id })),
+        expiryDate: l.expiry_date, orderLineId: l.order_line_id, warehouseId: l.warehouse_id })),
       extraCosts: (extras.data ?? []).map((x) => ({ description: x.description, amount: n(x.amount), paidBy: x.paid_by, cashAccountId: x.cash_account_id })),
       payments: (pays.data ?? []).map((p) => ({ method: p.method, amount: n(p.amount), cashAccountId: p.cash_account_id, reference: p.reference })),
     };

@@ -248,7 +248,7 @@ declare
     'customer_branches', 'customer_openings', 'customer_opening_lines',   -- customers: column-level since M5 (20270121000005), below
     'suppliers', 'supplier_openings', 'supplier_opening_lines', 'purchase_orders', 'purchase_order_lines',
     'purchase_invoices', 'purchase_invoice_lines', 'purchase_invoice_extra_costs',
-    'purchase_returns', 'purchase_return_lines',
+    'purchase_returns', 'purchase_return_lines', 'receipt_notes', 'receipt_note_lines',   -- T013
     'sales_quotes', 'sales_quote_lines', 'sales_invoices', 'sales_invoice_lines', 'sales_invoice_line_batches', 'document_payments',
     'sales_returns', 'sales_return_lines',
     'pos_shifts', 'pos_cash_movements', 'pos_shift_refund_claims', 'pos_quick_buttons', 'sync_batches', 'sync_issues',

@@ -149,6 +149,10 @@ jobs:
       - name: Apply the held-back migrations in order (one transaction each)
         run: |
           for f in $(ls "$RUNNER_TEMP/later"/*.sql | sort); do
+            # T013: 300 immediate purchases as they post before it (rolled back); the step after this one posts the same ones after it
+            if [[ "$(basename "$f")" == 20270130000001_* ]]; then
+              BASE_DB_URL="$LOCAL_DB_URL" BASE_TREE="$PWD" OUT="$RUNNER_TEMP/purchases" COMPARE_SQL=db-purchase-compare.sql COMPARE_GROUP=purchases_returns bash scripts/db-immediate-compare.sh base
+            fi
             echo "applying $(basename "$f")"
             # T003 Task CA (ruling R12): before the control-account migration, the wholesale company re-maps ar / ap / inventory
             if [[ "$(basename "$f")" == 20261218000002_* ]]; then
@@ -160,6 +164,8 @@ jobs:
             fi
             psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$f"
           done
+      - name: An immediate purchase posts what it posted before T013, to the cent (300 generated purchases; rolled back)
+        run: NEW_DB_URL="$LOCAL_DB_URL" OUT="$RUNNER_TEMP/purchases" COMPARE_SQL=db-purchase-compare.sql COMPARE_GROUP=purchases_returns bash scripts/db-immediate-compare.sh new
       - name: Check the companies' accounting setup (T002), price lists and units (T003 Task 1) and control accounts (T003 Task CA) and cost-sensitive accounts (T003 Task CC)
         run: |
           set -o pipefail
