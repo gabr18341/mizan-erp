@@ -131,7 +131,7 @@ test("a purchase into two warehouses is cancelled: the goods leave both and its 
   const w = await world(page);
   const line = (qty: number, warehouse_id: string | null) => ({ item_id: w.item, unit_id: w.unit, qty, unit_cost: 3000, warehouse_id });
   const draft = must(await w.db.rpc("purchase_invoice_save_draft", { p_company_id: w.id, p_invoice: { request_id: crypto.randomUUID(), warehouse_id: w.main, supplier_id: w.supplier.id, lines: [line(4, null), line(6, w.back)] } }), "draft") as { id: string };
-  must(await w.db.rpc("purchase_invoice_post", { p_company_id: w.id, p_invoice_id: draft.id }), "post");
+  must(await w.db.rpc("purchase_invoice_post", { p_company_id: w.id, p_invoice_id: draft.id, p_request_id: crypto.randomUUID() }), "post");
   expect(await stock(w)).toEqual([4, 6]);
   await page.goto(`/${w.id}/purchases/invoices/${draft.id}`);
   await clickHydrated(page.getByRole("button", { name: "ألغِ الفاتورة" }));
