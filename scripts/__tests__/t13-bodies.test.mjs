@@ -1,0 +1,109 @@
+// The migrations of T013 copy functions that post money and stock. PR n stands its additions between /*T13-n>*/ and /*<T13-n*/; a text it replaces is kept in its
+// mark, /*T13-n was "<old>"*/new/*<T13-n*/. With the marks undone, each function must be, byte for byte, the text of the last migration before that PR which defines
+// it, and that migration must be the one its heading names (as t12-bodies.test.mjs). A later PR adds its entry to PRS and nothing else.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dir = path.join(here, "..", "..", "supabase", "migrations");
+const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
+const all = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+/** `copied`: every existing function the PR redefines; `created`: every new one. */
+const PRS = [
+  { n: 1, files: /^20270130\d{6}_/,
+    copied: ["public.audit_log_list", "public.purchase_invoice_cancel", "public.purchase_invoice_post", "public.purchase_invoice_save_draft", "public.purchase_return_post",
+      "public.report_stock_slips", "public.role_override_set", "public.warehouse_upsert"],
+    created: ["private.purchase_document_guard", "private.receipt_note_issue"] },
+];
+
+function definition(text, name) {
+  const at = [...text.matchAll(new RegExp(`^create (or replace )?function ${name.replace(".", "\\.")}\\(`, "gm"))].at(-1);
+  if (!at) return null;
+  const rest = text.slice(at.index);
+  const tag = /^as (\$\w*\$)$/m.exec(rest);
+  return rest.slice(0, rest.indexOf(`${tag[1]};`, tag.index + tag[0].length) + tag[1].length + 1).replace(/^create function/, "create or replace function");
+}
+const undo = (s, n) => s.replace(new RegExp(`/\\*T13-${n} was "([^"]*)"\\*/[\\s\\S]*?/\\*<T13-${n}\\*/`, "g"), (_, old) => old)
+  .replace(new RegExp(`^/\\*T13-${n}>\\*/(?:(?!/\\*<T13-${n}\\*/)[\\s\\S])*/\\*<T13-${n}\\*/\\n`, "gm"), "").replace(new RegExp(`/\\*T13-${n}>\\*/[\\s\\S]*?/\\*<T13-${n}\\*/`, "g"), "");
+// the one text that cannot hold a mark: c_hidden is a JSON literal, so its new names stand on lines of their own
+const HIDDEN = `,
+                            "receipt_notes", "receipt_note_lines", "receipt_note_line_costs", "purchase_line_receipts", "purchase_line_costs", "purchase_invoice_receipts",
+                            "purchase_expenses", "purchase_cost_spreads", "item_value_shifts", "purchase_claims", "purchase_claim_lines", "purchase_claim_settlements"]`;
+
+// an addition must not switch old code off: every marked part is read as code (the check of t12-bodies.test.mjs, where it is explained and itself tested)
+function codeOf(sql) {
+  return sql.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/'(?:[^']|'')*'/g, "''").toLowerCase();
+}
+function shapeOf(sql) {
+  const code = codeOf(sql);
+  const stack = [], closes = [], branches = [], leaves = [];
+  for (const [t] of code.matchAll(/\bend\s+(?:if|loop|case)\b|\bend\b|\b(?:if|elsif|else|when|loop|case|begin|exception|return|raise|continue|exit)\b|[()]/g)) {
+    const w = t.replace(/\s+/g, " ");
+    if (w === "(" || w === "if" || w === "loop" || w === "case" || w === "begin") stack.push(w);
+    else if (w === ")" || w.startsWith("end")) { if (stack.length > 0) stack.pop(); else closes.push(w); }
+    else if (stack.length === 0) (["return", "raise", "continue", "exit"].includes(w) ? leaves : branches).push(w);
+  }
+  const constant = /\b(?:if|elsif|when|and|where|while|or)\s+(?:not\s+)?\(?\s*(?:true|false)\s*\)?\s*(?:then|loop|;|\)|$|and\b|or\b)|\b(\d+)\s*(?:=|<>)\s*\d+\s*(?:then|and|or)\b/m.test(code);
+  return { opens: [...closes, ...stack].join(" "), branches: branches.join(" "), leaves: leaves.join(" "), constant };
+}
+function suspects(body, n) {
+  const out = [];
+  for (const m of body.matchAll(new RegExp(`/\\*T13-${n} was "([^"]*)"\\*/([\\s\\S]*?)/\\*<T13-${n}\\*/|/\\*T13-${n}>\\*/([\\s\\S]*?)/\\*<T13-${n}\\*/`, "g"))) {
+    const old = shapeOf(m[1] ?? ""), now = shapeOf(m[2] ?? m[3]);
+    const why = [now.opens !== old.opens && "open", now.branches !== old.branches && "branch", now.leaves !== old.leaves && "leaves", now.constant && !old.constant && "constant"].filter(Boolean);
+    if (why.length > 0) out.push(`${why.join("+")}: ${(m[2] ?? m[3]).replace(/--[^\n]*/g, "").replace(/\s+/g, " ").trim().slice(0, 90)}`);
+  }
+  return out;
+}
+/** The marked parts that wrap, branch or leave on purpose, with the reason. */
+const ON_PURPOSE = {};
+
+const marks = [];
+for (const { n, files, copied, created } of PRS) {
+  const mine = all.filter((f) => files.test(f)), before = all.filter((f) => f < mine[0]).reverse();
+  const names = mine.flatMap((f) => [...read(f).matchAll(/^create (?:or replace )?function ([a-z_]+\.\w+)\(/gm)].map((m) => ({ f, name: m[1] })));
+  test(`PR ${n}: it redefines and creates these functions, each once, and no other`, () => {
+    assert.deepEqual(names.map((x) => x.name).filter((x) => before.some((f) => definition(read(f), x) !== null)).sort(), copied);
+    assert.deepEqual(names.map((x) => x.name).filter((x) => !before.some((f) => definition(read(f), x) !== null)).sort(), created);
+  });
+  for (const { f, name } of names) {
+    const source = before.find((b) => definition(read(b), name) !== null);
+    if (!source) continue;
+    test(`${f}: ${name} is the body of ${source} with only the marked parts added`, () => {
+      const now = definition(read(f), name);
+      assert.ok(now.includes(`/*<T13-${n}*/`), "adds nothing");
+      let was = undo(now, n);
+      if (n === 1 && name === "public.audit_log_list") {
+        assert.equal(was.split(HIDDEN).length, 2);
+        was = was.replace(HIDDEN, "]");
+      }
+      assert.equal(was, definition(read(source), name));
+      assert.ok(read(f).includes(`-- ================================================================ ${name} (latest earlier body: ${source})\n`), "its heading names another file");
+      assert.deepEqual(suspects(now, n), ON_PURPOSE[`${n} ${name}`] ?? [], "a marked part wraps, skips or switches off the code it stands in");
+    });
+    for (const m of definition(read(f), name).matchAll(new RegExp(`/\\*T13-${n} was "([^"]*)"\\*/([\\s\\S]*?)/\\*<T13-${n}\\*/`, "g"))) marks.push(`=== T13-${n} ${name}\n--- was\n${m[1]}\n+++ is\n${m[2]}\n`);
+  }
+}
+// Every replaced text beside what replaced it: a weaker line in the place of an old one shows in the review of this file. After a change that is meant:
+// UPDATE_T13_MARKS=1 node --test scripts/__tests__/t13-bodies.test.mjs
+test("every replaced text and its replacement are the ones listed in t13-marks.txt", () => {
+  const at = path.join(here, "t13-marks.txt"), list = marks.join("\n");
+  if (process.env.UPDATE_T13_MARKS === "1" && !process.env.CI) fs.writeFileSync(at, list);
+  assert.equal(list, fs.readFileSync(at, "utf8"));
+});
+test("PR 1, file 2 changes functions alone: no table, column, policy, row or right but the new function's", () => {
+  const f = all.find((x) => /^20270130000002_/.test(x)), text = read(f);
+  const rest = [...text.matchAll(/^create (?:or replace )?function ([a-z_]+\.\w+)\(/gm)].reduce((s, [, x]) => s.replace(definition(s, x), () => ""), text).replace(/--[^\n]*/g, "").replace(/\s+/g, " ").trim();
+  assert.equal(rest, "set local lock_timeout = '5s'; revoke execute on function private.receipt_note_issue(uuid, uuid, date) from public, anon, authenticated;");
+});
+test("the names of what is hidden with a purchase are the same in the list, in its two copies and in the index", () => {
+  const text = read(all.find((x) => /^20270130000001_/.test(x))), plain = text.replace(/\/\*<?T13-1>?\*\//g, "");
+  const hidden = Object.values(JSON.parse(/c_hidden constant jsonb := '(\{[\s\S]*?\})';/.exec(plain)[1])).flat(), names = hidden.map((t) => `'${t}'`);
+  assert.equal(new Set(hidden).size, hidden.length);
+  const lists = [...plain.matchAll(/(?:x\.table_name| where table_name) in \(([^)]*)\)/g)].map((m) => m[1].split(", ").sort());
+  assert.equal(lists.length, 3);
+  for (const l of lists) assert.deepEqual(l, [...names].sort());
+});

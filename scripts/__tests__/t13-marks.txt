@@ -1,0 +1,92 @@
+=== T13-1 public.purchase_invoice_post
+--- was
+      v_errors := v_errors || (select coalesce(jsonb_agg((e - 'field') || jsonb_build_object('field', 'invoice_date')), '[]'::jsonb)
+        from jsonb_array_elements(private.stock_doc_date_errors(p_company_id, v_doc.warehouse_id, v_date,
+               (select coalesce(jsonb_agg(jsonb_build_object('line', l.line_no, 'item_id', l.item_id) order by l.line_no), '[]'::jsonb)
+                  from public.purchase_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_doc.id))) e);
++++ is
+      -- each warehouse with its own lines (a count or an opening is of one warehouse); what is wrong with the day itself has no line and is said once
+      v_errors := v_errors || (select coalesce(jsonb_agg((q.e - 'field') || jsonb_build_object('field', 'invoice_date') order by (q.e ->> 'line')::int, q.n), '[]'::jsonb)
+        from (select x.e, min(x.n) as n
+                from (select coalesce(l.warehouse_id, v_doc.warehouse_id) as wh, jsonb_agg(jsonb_build_object('line', l.line_no, 'item_id', l.item_id) order by l.line_no) as ls
+                        from public.purchase_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_doc.id group by 1) g
+               cross join lateral jsonb_array_elements(private.stock_doc_date_errors(p_company_id, g.wh, v_date, g.ls)) with ordinality x(e, n)
+               group by x.e) q);
+
+=== T13-1 public.purchase_invoice_post
+--- was
+private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, v_bid,
++++ is
+private.apply_stock_move(p_company_id, v_doc.branch_id, coalesce(r.warehouse_id, v_doc.warehouse_id), r.item_id, v_bid,
+
+=== T13-1 public.purchase_invoice_cancel
+--- was
+from (select m.item_id, m.batch_id, sum(m.qty) as q,
++++ is
+from (select m.warehouse_id, m.item_id, m.batch_id, sum(m.qty) as q,
+
+=== T13-1 public.purchase_invoice_cancel
+--- was
+where sb.company_id = p_company_id and sb.warehouse_id = v_doc.warehouse_id
+                                        and sb.item_id = m.item_id
++++ is
+where sb.company_id = p_company_id and sb.warehouse_id = m.warehouse_id
+                                        and sb.item_id = m.item_id
+
+=== T13-1 public.purchase_invoice_cancel
+--- was
+                      group by m.item_id, m.batch_id) x
+
++++ is
+                      group by m.warehouse_id, m.item_id, m.batch_id) x
+
+
+=== T13-1 public.purchase_invoice_cancel
+--- was
+private.stock_available(p_company_id, v_doc.warehouse_id, x.item_id) as av
++++ is
+private.stock_available(p_company_id, x.warehouse_id, x.item_id) as av
+
+=== T13-1 public.purchase_invoice_cancel
+--- was
+where sr.warehouse_id = v_doc.warehouse_id and sr.item_id = x.item_id and sr.qty > 0)
+              group by x.item_id order by 1 loop
++++ is
+where sr.warehouse_id = x.warehouse_id and sr.item_id = x.item_id and sr.qty > 0)
+              group by x.warehouse_id, x.item_id order by 1 loop
+
+=== T13-1 public.purchase_invoice_cancel
+--- was
+for r in select m.item_id, m.batch_id, m.source_line_id, m.qty, k.cost_amount
++++ is
+for r in select m.warehouse_id, m.item_id, m.batch_id, m.source_line_id, m.qty, k.cost_amount
+
+=== T13-1 public.purchase_invoice_cancel
+--- was
+private.apply_stock_move(p_company_id, v_doc.branch_id, v_doc.warehouse_id, r.item_id, r.batch_id, - r.qty,
++++ is
+private.apply_stock_move(p_company_id, v_doc.branch_id, r.warehouse_id, r.item_id, r.batch_id, - r.qty,
+
+=== T13-1 public.purchase_return_post
+--- was
+      v_wh_id := coalesce((p_return ->> 'warehouse_id')::uuid, v_inv.warehouse_id);
+
++++ is
+      v_wh_id := (p_return ->> 'warehouse_id')::uuid;
+      if v_wh_id is null then
+        -- not sent (so there is an invoice): where the goods of these lines went in
+        select array_agg(distinct coalesce(l.warehouse_id, v_inv.warehouse_id)) into v_whs from public.purchase_invoice_lines l
+         where l.company_id = p_company_id and l.invoice_id = v_inv.id and l.id in (select (e ->> 'original_line_id')::uuid from jsonb_array_elements(v_lines) e);
+        if cardinality(v_whs) > 1 then
+          raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+            detail = jsonb_build_object('errors', v_errors || jsonb_build_object('field', 'warehouse_id', 'code', 'required'))::text;
+        end if;
+        v_wh_id := coalesce(v_whs[1], v_inv.warehouse_id);
+      end if;
+
+
+=== T13-1 public.report_stock_slips
+--- was
+'note', dn.note,
++++ is
+'note', coalesce(dn.note, rn.note),
