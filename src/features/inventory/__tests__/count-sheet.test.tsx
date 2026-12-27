@@ -92,14 +92,16 @@ describe("before the post", () => {
     const f = sheet("submitted", { expected: { l: "-2" } });
     const dialog = () => f.elements().find((e) => e.props.title === "postTitle")!.props as { open: boolean; onConfirm: () => void };
     const says = (text: string) => f.elements().some((e) => typeof e.props.children === "string" && e.props.children.startsWith(text));
-    act.review.mockResolvedValueOnce(at("-2")).mockResolvedValueOnce(at("-4")).mockResolvedValueOnce(at("-4", [{ code: "TILL_SALES_WAITING", count: 1, numbers: [] }]));
+    act.review.mockResolvedValue(at("-2"));
     (f.elements().find((e) => e.props.children === "post")!.props.onClick as () => void)(); await settle();
+    act.review.mockResolvedValue(at("-4"));
     dialog().onConfirm(); await settle();
     expect(says("diffsChanged")).toBe(true);
+    act.review.mockResolvedValue(at("-2", [{ code: "TILL_SALES_WAITING", count: 1, numbers: [] }]));
     dialog().onConfirm(); await settle();
+    expect(says("reviewChanged")).toBe(true);
     expect(act.post).not.toHaveBeenCalled();
     expect(dialog().open).toBe(true);
-    act.review.mockResolvedValue(at("-4", [{ code: "TILL_SALES_WAITING", count: 1, numbers: [] }]));
     dialog().onConfirm(); await settle();
     expect(act.post).toHaveBeenCalledTimes(1);
   });

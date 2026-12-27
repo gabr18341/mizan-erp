@@ -339,32 +339,36 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   /** Before posting, the review is read again: the tills to check are said before the confirmation, and if a difference changed the page shows the new ones. */
   async function askPost() {
     setError(null); setMoved(null);
-    setReviewed(await readReview());
+    const now = await readReview();
+    // the figures could not be read again now: say so; the post computes them under its locks anyway (m-g)
+    if (!now) setMoved(t("recheckFailed"));
+    else {
+      setCheckTills(now.warnings);
+      const moves = expected ? now.lines.filter((p) => (expected[p.lineId] ?? null) !== p.diffQty).length : 0;
+      if (moves) { setMoved(t("diffsChanged", { count: moves })); refresh(); }
+    }
+    setReviewed(figuresOf(now));
     setDialog("post");
   }
 
-  /**
-   * Reads the differences and the tills to check, and says in the dialog what is not as the page showed it. Returns what the dialog shows of them, to compare when
-   * it is confirmed. What moved after the counting is left out: every sale changes it, and it changes nothing of what is posted.
-   */
-  async function readReview(): Promise<string | null> {
+  const readReview = async () => {
     const res = await countReviewAction({ companyId, countId: count.id }).catch(() => undefined);
-    // the figures could not be read again now: say so; the post computes them under its locks anyway (m-g)
-    if (!res?.ok) { setMoved(t("recheckFailed")); return null; }
-    setCheckTills(res.data.warnings);
-    const moves = expected ? res.data.lines.filter((p) => (expected[p.lineId] ?? null) !== p.diffQty).length : 0;
-    if (moves) { setMoved(t("diffsChanged", { count: moves })); refresh(); }
-    return JSON.stringify([res.data.lines.map((p) => [p.lineId, p.diffQty]), res.data.warnings]);
-  }
+    return res?.ok ? res.data : null;
+  };
+  /** What the dialog of the post shows of a review. What moved after the counting is left out: every sale changes it, and it changes nothing of what is posted. */
+  const figuresOf = (r: Awaited<ReturnType<typeof readReview>>) => r && JSON.stringify([r.lines.map((p) => [p.lineId, p.diffQty]), r.warnings]);
 
-  /** The only way a count is posted: what was confirmed is read once more, and if it is not the same any more the dialog shows it and asks again. */
+  /** The only way a count is posted: what was confirmed is read once more, and if it is not the same any more it is shown and asked again. */
   async function sendPost(confirmed: string | null) {
     if (confirming.current) return;
     confirming.current = true;
-    setPending(true); setMoved(null);
+    setPending(true);
     try {
-      const now = await readReview();
-      if (now !== confirmed) { setReviewed(now); if (now !== null) setMoved((cur) => cur ?? t("reviewChanged")); return; }
+      if (figuresOf(await readReview()) !== confirmed) {
+        await askPost();
+        setMoved((cur) => cur ?? t("reviewChanged"));
+        return;
+      }
       await step("post", () => postCountAction({ companyId, countId: count.id }));
     } finally {
       confirming.current = false;
