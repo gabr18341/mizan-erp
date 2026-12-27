@@ -52,6 +52,15 @@ describe(".github/workflows/ci.yml", () => {
     expect(runs).toMatch(/check-pgtap-output\.mjs/);
   });
 
+  it("db-upgrade posts 300 purchases on the database before T013 and on the one after it, and compares", () => {
+    const runs = wf.jobs["db-upgrade"].steps.map((s) => s.run ?? "").join("\n");
+    const compare = (when: string) => runs.search(new RegExp(`COMPARE_SQL=db-purchase-compare\\.sql COMPARE_GROUP=purchases_returns bash scripts/db-immediate-compare\\.sh ${when}\\b`));
+    // before: inside the loop that applies the files, ahead of T013's first one; after: when all are applied
+    expect(runs).toMatch(/== 20270130000001_\* \]\]; then\n\s+BASE_DB_URL=.*db-immediate-compare\.sh base\n\s+fi\n\s+echo "applying/);
+    expect(compare("base")).toBeGreaterThan(0);
+    expect(compare("new")).toBeGreaterThan(runs.search(/-1 -f "\$f"/));
+  });
+
   it("db-upgrade starts from the T001 migrations only, seeds, applies the rest, checks, re-runs the backfill", () => {
     const runs = wf.jobs["db-upgrade"].steps.map((s) => s.run ?? "").join("\n");
     const at = (re: RegExp) => runs.search(re);
