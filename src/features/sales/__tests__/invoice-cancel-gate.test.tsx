@@ -56,6 +56,9 @@ it("a till's sale: no button, one line for who could cancel, none for the others
   const till = await page({}, { origin: "pos" });
   expect([button(till), by(till, "invoice-till")?.props]).toMatchObject([undefined, { children: "فاتورة نقطة بيع: لا تُلغى من هنا، سجّل مرتجعاً." }]);
   expect(by(await page({ salesCancel: false }, { origin: "pos" }), "invoice-till")).toBeUndefined();
+  // with the return beside it, so the row of buttons is there
+  const both = await page({ returnPost: true }, { origin: "pos" });
+  expect([hrefs(both).some((h) => h.endsWith("/return")), button(both), !!by(both, "invoice-till")]).toEqual([true, undefined, true]);
 });
 
 it("a count posted after it: the warning, with the count's page only for who may open counts", async () => {

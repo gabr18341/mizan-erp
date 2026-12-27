@@ -57,7 +57,7 @@ async function sell(w: World, qty: number, method: "cash" | "credit", extra: obj
 }
 const open = (w: World, page: Page, id: string) => page.goto(`/${w.id}/sales/invoices/${id}`);
 const button = (page: Page) => page.locator("#main").getByRole("button", { name: "ألغِ الفاتورة", exact: true });
-const dialogOf = (page: Page, number: string) => page.getByRole("dialog", { name: `إلغاء الفاتورة ${number}` }).filter({ visible: true });
+const dialogOf = (page: Page, number: string) => page.getByRole("dialog", { name: `إلغاء الفاتورة \u2068${number.replace(/-/g, "\u2011")}\u2069` }).filter({ visible: true });
 const confirm = (dialog: Locator) => dialog.getByRole("button", { name: "ألغِ الفاتورة", exact: true });
 const statusOf = async (w: World, id: string) => (must(await w.db.from("sales_invoices").select("status").eq("id", id).single(), "invoice") as { status: string }).status;
 const inStock = async (w: World) => Number((must(await w.db.from("stock_balances").select("qty").eq("company_id", w.id).eq("item_id", w.item).single(), "balance") as { qty: number }).qty);

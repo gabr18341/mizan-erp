@@ -16,7 +16,7 @@ beforeEach(() => { act.cancel.mockReset(); act.refresh.mockReset(); act.success.
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const S = ar.sales.invoice.cancel;
 const inv = { id: "i", number: "INV-1", deliveryMode: "immediate" as const, allocated: "0", total: "100", lines: [] };
-type Dialog = { open: boolean; confirmLabel: string; cancelLabel: string; confirmDisabled?: boolean; pending: boolean; onConfirm: () => void; onClose: () => void; notices: React.ReactNode;
+type Dialog = { title: string; stall?: { message: string }; open: boolean; confirmLabel: string; cancelLabel: string; confirmDisabled?: boolean; pending: boolean; onConfirm: () => void; onClose: () => void; notices: React.ReactNode;
   reason?: { value: string; required?: boolean; maxLength?: number; error?: string; onChange: (v: string) => void } };
 const opened = (over: Partial<Parameters<typeof InvoiceCancel>[0]> = {}) => {
   const f = driveForm(<InvoiceCancel companyId="c" inv={inv} returned="0" canCancelReceipt {...over} />);
@@ -77,6 +77,7 @@ it("below zero: asked; «ارجع» leaves the invoice and says so, «سجّل �
   dialog().onConfirm();
   await tick();
   expect(asked()?.accounts).toMatchObject([{ cashAccountId: "b", figures: { before: 30, amount: 100, after: -70 } }]);
+  expect(dialog().stall, "his thinking over the question is no silence of the server").toBeUndefined();
   asked()!.onAnswer(false);
   await tick();
   expect([asked(), dialog().open, text().includes(S.refused.balance), act.cancel.mock.calls.length]).toEqual([undefined, true, true, 1]);
@@ -94,4 +95,10 @@ it("what the page knows already: the sentence, no reason to write and no way to 
   expect([known.text().includes(S.block.returned), known.text().includes("تحذير")]).toEqual([true, false]);
   const warned = opened({ warning: "تحذير" });
   expect([warned.dialog().confirmDisabled, warned.text().includes("تحذير")]).toEqual([false, true]);
+});
+
+it("a server that never answers: the dialog can say so and be closed; the number stays in one piece in its title", () => {
+  const { dialog } = opened({ inv: { ...inv, number: "INV-MAIN-000151" } });
+  expect(dialog().stall).toEqual({ message: ar.ui.dialog.stalled });
+  expect(dialog().title).toBe("إلغاء الفاتورة \u2068INV\u2011MAIN\u2011000151\u2069");
 });

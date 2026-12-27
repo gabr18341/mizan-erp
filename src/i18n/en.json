@@ -5911,6 +5911,7 @@
         "shareTitle": "Send or print the quote",
         "continueInvoice": "Continue the invoice",
         "convertedCancelled": "This quote became an invoice whose draft was then cancelled, so it does not convert again — write a new quote for the customer.",
+        "convertedInvoiceCancelled": "This quote became an invoice that was then cancelled, so it does not convert again — write a new quote for the customer.",
         "newQuote": "New quote",
         "customerInactive": "Customer {name} was stopped after this quote was written, so it does not convert until he is active again.",
         "offList": "{count} line(s) of this quote are not at the list price ({items}). The price is kept on conversion only by a member who may change prices; if you convert it, the invoice is posted at the list price.",

@@ -92,15 +92,16 @@ export function quoteErrorsOf(tq: ErrorsTranslator, ts: ErrorsTranslator, te: Er
 
 /**
  * Where the invoice a quote became leads (Task 9 fix round 1): a posted one to its page; a draft to where it is continued (the sale form
- * for a member whose form posts, else the drafts list: afterConvertHref); a cancelled draft nowhere: the quote stays converted for good
+ * for a member whose form posts, else the drafts list: afterConvertHref); a cancelled one nowhere (a posted one is told by its number, which a
+ * draft never had): the quote stays converted for good
  * (quote_id is unique), so a new quote is written instead.
  */
 export function convertedInvoice(companyId: string, inv: QuoteDetail["invoice"], can: { salesCreate: boolean; salesPost: boolean }, branchId?: string):
-  { kind: "posted" | "draft"; href: string } | { kind: "cancelled"; href: null } | null {
+  { kind: "posted" | "draft"; href: string } | { kind: "cancelled" | "cancelledInvoice"; href: null } | null {
   if (!inv) return null;
   if (inv.status === "posted") return { kind: "posted", href: `/${companyId}/sales/invoices/${inv.id}` }; // branch-free: a model; QuoteView adds the branch to `href`
   if (inv.status === "draft") return { kind: "draft", href: afterConvertHref(companyId, inv.id, can, branchId) }; // branch-free: as above
-  return { kind: "cancelled", href: null };
+  return { kind: inv.number === null ? "cancelled" : "cancelledInvoice", href: null };
 }
 
 /**

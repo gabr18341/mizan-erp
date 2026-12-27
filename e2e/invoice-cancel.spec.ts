@@ -71,3 +71,27 @@ test("a count after the sale warns and stops nothing; a till's sale and a cancel
   await expect(page.getByTestId("invoice-cancelled")).toHaveText("أُلغيت هذه الفاتورة: سُجّلت مرتين");
   await expect(page.locator("#main").getByText(/^ألغاها المالك في 27\/12\/2026 14:05$/)).toBeVisible();
 });
+
+test("a server that never answers: after a minute the dialog says so and can be closed; the number is in one piece in the title", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install();
+  await page.route("**/design/invoice-cancel**", (route) => (route.request().method() === "POST" ? undefined : route.continue())); // held for ever
+  await page.goto(at("office"));
+  await clickHydrated(page.locator("#main").getByRole("button", { name: "ألغِ الفاتورة", exact: true }));
+  const dialog = page.getByRole("dialog", { name: /^إلغاء الفاتورة/ }).filter({ visible: true });
+  // the number's own boxes: one line
+  expect(await dialog.getByRole("heading").evaluate((h) => {
+    const text = h.firstChild!, from = text.textContent!.indexOf("INV"), range = document.createRange();
+    range.setStart(text, from);
+    range.setEnd(text, from + "INV-MAIN-000151".length);
+    return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+  })).toBe(1);
+  await dialog.getByLabel("سبب الإلغاء").fill("خطأ");
+  await dialog.getByRole("button", { name: "ألغِ الفاتورة", exact: true }).click();
+  const back = dialog.getByRole("button", { name: "تراجع" }).last();
+  await expect(back).toBeDisabled();
+  await page.clock.fastForward(61_000);
+  await expect(dialog.getByText("لم يصل رد بعد.", { exact: false })).toBeVisible();
+  await back.click();
+  await expect(dialog).toHaveCount(0);
+});

@@ -8,11 +8,13 @@ import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { Text } from "@/components/ui/text";
+import { isolated } from "@/features/inventory/components/stock/stock-format";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { ActionResult } from "@/lib/actions/result";
 import { useErrorState } from "@/lib/hooks/useErrorState";
 import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
 import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { InvoiceDetail } from "@/types/sales";
 import { cancelInvoiceAction } from "../actions";
 import { blockMessage, cancelBlock, cancelErrors } from "./invoice-cancel-model";
@@ -33,6 +35,7 @@ export function InvoiceCancel({ companyId, inv, returned, canCancelReceipt, warn
 }) {
   const t = useTranslations("sales.invoice.cancel");
   const te = useTranslations("errors");
+  const ui = useUiMessages();
   const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const cash = useNegativeCash();
@@ -62,8 +65,8 @@ export function InvoiceCancel({ companyId, inv, returned, canCancelReceipt, warn
   return (
     <>
       <Button variant="danger" pending={settling} onClick={() => { setError(null); setOpen(true); }}>{t("button")}</Button>
-      <ConfirmDialog open={open} tone="danger" title={t("title", { number })} description={t("warning")} onClose={() => setOpen(false)} onConfirm={() => void cancel()}
-        confirmLabel={t("button")} cancelLabel={t("back")} pending={pending} confirmDisabled={block !== null}
+      <ConfirmDialog open={open} tone="danger" title={t("title", { number: isolated(number) })} description={t("warning")} onClose={() => setOpen(false)} onConfirm={() => void cancel()}
+        confirmLabel={t("button")} cancelLabel={t("back")} pending={pending} stall={cash.dialog ? undefined : { message: ui.stalled }} confirmDisabled={block !== null}
         notices={block ? <Alert tone="warning"><span data-testid="invoice-cancel-block">{blockMessage(t, block, canCancelReceipt)}</span></Alert>
           : <><ErrorAlert error={error?.form} refusal={error?.refusal} testId="invoice-cancel-error" />{warning}</>}
         reason={block ? undefined : { label: t("reason"), value: reason, onChange: setReason, required: true, maxLength: 400, error: error?.reason }}>
