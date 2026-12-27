@@ -19,7 +19,7 @@ import type { InvoiceOpen, PurchaseInvoiceDetail } from "@/types/purchases";
 import { fractionToPercent, invoiceDueShown, warehouseNames, warehousesDiffer } from "../purchase-model";
 import { InvoiceDocActions } from "./InvoiceDocActions";
 import { ReceiptBadge } from "./ReceiptBadge";
-import { receiveHref } from "@/lib/inventory/receipts";
+import { receiveHref } from "@/lib/inventory/receipt-links";
 import { day, money, qty } from "./format";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";

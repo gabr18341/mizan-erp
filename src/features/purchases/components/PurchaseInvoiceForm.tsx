@@ -43,7 +43,7 @@ import { lazyRetry } from "@/components/ui/lazy-retry";
 import { useItemSearch } from "./use-item-search";
 import { money } from "./format";
 import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
-import { receiveHref } from "@/lib/inventory/receipts";
+import { receiveHref } from "@/lib/inventory/receipt-links";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { useErrorState } from "@/lib/hooks/useErrorState";
 

@@ -1,16 +1,11 @@
-// The receipts of purchases (T013): their addresses, the filters of «مشتريات لم تُستلم», and the arithmetic of the receiving form. Pure, server and client safe.
+// The receipts of purchases (T013): the filters of «مشتريات لم تُستلم», and the arithmetic of the receiving form. Pure, server and client safe.
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import { parseAmountInput } from "@/lib/money/parse";
 import type { ReceiptLine, ReceiptNoteInput } from "@/types/receipt";
 import { uuidParam } from "./deliveries";
 import { decodeAfter } from "./reports";
 
-export const receiptsHref = (companyId: string) => `/${companyId}/inventory/receipts`;
-/** «استلم»: what arrived of a later purchase, one warehouse at a time. */
-export const receiveHref = (companyId: string, invoiceId: string, warehouseId?: string) => `${receiptsHref(companyId)}/new?invoice=${invoiceId}${warehouseId ? `&warehouse=${warehouseId}` : ""}`;
-export const receiptHref = (companyId: string, id: string) => `${receiptsHref(companyId)}/${id}`;
-/** One sheet for each standing paper of the purchase. */
-export const receiptsPrintHref = (companyId: string, invoiceId: string) => `${receiptsHref(companyId)}/print?invoice=${invoiceId}`;
+export { receiptHref, receiptsHref, receiptsPrintHref, receiveHref } from "./receipt-links";
 
 type Sp = Record<string, string | string[] | undefined>;
 const one = (sp: Sp, k: string) => { const v = sp[k]; return (Array.isArray(v) ? v[0] : v)?.trim() || undefined; };
