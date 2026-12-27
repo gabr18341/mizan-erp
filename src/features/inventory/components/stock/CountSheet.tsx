@@ -25,11 +25,15 @@ import { tillWarnings } from "@/lib/inventory/counts";
 import type { CountTillWarning } from "@/types/stock";
 import { FixLink } from "@/components/ui/FixLink";
 import { TillWarnings, useTillWarningText } from "./TillWarnings";
-import { QTY_DECIMALS, countChunks, countKey, countProgress, countRequestIds, countStepMessage, keepUnsent, qtyDecimalsFor } from "./stock-model";
+import { QTY_DECIMALS, countChunks, countKey, countProgress, countRequestIds, countStepMessage, isBlankCount, keepUnsent, qtyDecimalsFor } from "./stock-model";
 import type { LookupItem } from "@/types/inventory";
 import { useErrorState } from "@/lib/hooks/useErrorState";
-import type { CountEntry, CountPayload } from "./stock-model";
+import type { CountCall, CountEntry } from "./stock-model";
 import { fmtIsoDate, fmtNum } from "./stock-format";
+
+/** An answer about the call itself: the server took nothing of it and never will under this id. Any other refusal (the session, the permission, no word from the
+ * database) says nothing of an earlier try whose answer was lost: the call keeps its id. */
+const ENDS_CALL = new Set(["VALIDATION_FAILED", "DUPLICATE", "NOT_FOUND", "DOCUMENT_NOT_DRAFT"]);
 
 export type SheetLine = { key: string; itemId: string; batchId: string | null; item: string; code: string; batch: string | null; unit: string; decimals: number; counted: string | null };
 
@@ -40,7 +44,8 @@ const SHOWN = 100;
  * typed is the one saved (stock_count_record, last value wins). The moment of the save is the moment of the count (T014), so a line saves
  * itself when its field is left or Enter is pressed; «save» sends what is left (a refused line, a lost answer), in calls of at most 500 lines,
  * each with its own request id (safe to retry). Saves go one after another, and a line the server has taken is not sent again unless it is typed again: a second
- * send would move the moment of its count (C-5). Book quantities are not shown while counting. An item in the count's scope but not on the
+ * send would move the moment of its count (C-5). A recorded count cannot be cleared (stock_count_record refuses an empty quantity): a field left blank shows again the
+ * number the server holds, so the sheet never shows something else than what goes to the review. Book quantities are not shown while counting. An item in the count's scope but not on the
  * sheet can be added; the server decides whether it belongs.
  */
 export function CountSheet({ companyId, fractions, count, lines, canCount, canPost, expected, tills, preview }: {
@@ -84,6 +89,9 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
   const [ids] = useState(() => countRequestIds(() => crypto.randomUUID()));
   // what this page saved since the sheet was read: shown and counted at once, without reading the whole sheet again for each line
   const [savedHere, setSavedHere] = useState<Record<string, string>>({});
+  const savedNow = useRef(savedHere); // the same, as it is NOW (see `typed`)
+  // the lines cleared, whose number was shown again: said under the field and before the review
+  const [kept, setKept] = useState<string[]>([]);
   // the lines on their way now, and the saves, one after another: a line's save never overtakes an earlier one of the same line
   const [sending, setSending] = useState<Record<string, string>>({});
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -102,13 +110,15 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
     return out;
   };
   const decimalsOf = (itemId: string) => all.find((l) => l.itemId === itemId)?.decimals ?? QTY_DECIMALS;
-  const { chunks, problems } = countChunks(entriesOf(texts, all), decimalsOf);
+  const { problems } = countChunks(entriesOf(texts, all), decimalsOf);
   // the saves run later than the render that asked for them: they read the lines and what is typed then
   const latest = useRef(all);
   useEffect(() => { latest.current = all; });
-  const typedNow = () => entriesOf(typed.current, latest.current);
-  const unsentNow = () => Object.values(typedNow()).filter((e) => e.text.trim() !== "").length;
-  const unsaved = chunks.reduce((n, c) => n + c.length, 0);
+  const typedNow = () => entriesOf(typed.current, latest.current.map((l) => ({ ...l, counted: savedNow.current[l.key] ?? l.counted })));
+  /** The fields that show something else than what the server holds, or may hold: a number not taken yet, a blank over a recorded count. */
+  const differing = (of: Record<string, CountEntry>) => Object.entries(of).filter(([key, e]) => !isBlankCount(e.text) || e.saved !== null || ids.holds(key)).length;
+  const unsentNow = () => differing(typedNow());
+  const unsaved = differing(entriesOf(texts, all)) - Object.keys(problems).length;
   // saved lines only: a typed entry counts once it is saved, a refused one never (I-2)
   const sheetKeys = new Set(lines.map((l) => l.key));
   const progress = countProgress(all.filter((l) => sheetKeys.has(l.key) || l.counted !== null).map((l) => ({ countedQty: l.counted })));
@@ -146,8 +156,9 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
 
   /** A number typed: from here on it is a new count of the line, also when it is the number of a save still on its way. */
   function type(key: string, text: string) {
-    ids.typed(key);
+    ids.typed(key, isBlankCount(text));
     setTyped({ ...typed.current, [key]: text });
+    setKept((cur) => (cur.includes(key) ? cur.filter((k) => k !== key) : cur));
     setSending((cur) => { const { [key]: was, ...rest } = cur; return was === undefined ? cur : rest; });
   }
 
@@ -157,51 +168,73 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
     return mine;
   };
 
-  /** Sends these calls; only what was sent is cleared once acknowledged (N-2). True when every call was taken. */
-  async function send(calls: CountPayload[][]): Promise<boolean> {
-    const at = typed.current;
-    for (const chunk of calls) {
-      const keys = chunk.map((c) => countKey(c.itemId, c.batchId ?? null));
-      const requestId = ids.of(chunk);
-      const call = preview?.slowSave
-        ? new Promise<{ ok: true; data: unknown }>((ready) => setTimeout(() => ready({ ok: true, data: {} }), PREVIEW_SAVE_MS))
-        : recordCountAction({ companyId, countId: count.id, requestId, lines: chunk });
-      const res = await call.catch(() => undefined);
-      if (!res) { setError(docErrors(undefined, true).form); return false; }
-      if (!res.ok) {
-        // refused for what it carries: nothing of it was written. Any other refusal says nothing of an earlier try whose answer was lost: the call keeps its id
-        if (isConflict(res) || res.code === "VALIDATION_FAILED") ids.answered(chunk);
-        const e = docErrors(res);
-        // a line error names the line of this call: map it back to the sheet line
-        setLineErrors((cur) => ({ ...cur, ...Object.fromEntries(Object.entries(e.lines).map(([n, m]) => [keys[Number(n) - 1], m])) }));
-        setError(e.form, res);
-        return false;
-      }
-      // a line typed again since it was sent stays, still unsaved
-      const taken = Object.fromEntries(ids.answered(chunk).map((k) => [k, at[k]]));
-      setSavedHere((cur) => ({ ...cur, ...Object.fromEntries(chunk.map((c, i) => [keys[i], c.countedQty])) }));
-      setTyped(keepUnsent(typed.current, taken));
-      setLineErrors((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !keys.includes(k))));
-      keys.forEach((k) => unsaid.current.add(k));
+  const focused = (key: string) => inputs.current.get(key)?.contains(document.activeElement) ?? false;
+
+  /** The fields left blank show again what the server holds. Never the field someone is in: he may be about to type, and the digits would join the old number. */
+  function showRecorded(key?: string) {
+    const blank = Object.entries(typedNow()).filter(([k, e]) => (key === undefined || k === key) && isBlankCount(e.text) && !ids.holds(k) && !focused(k));
+    if (!blank.length) return;
+    const keys = blank.map(([k]) => k);
+    setTyped(Object.fromEntries(Object.entries(typed.current).filter(([k]) => !keys.includes(k))));
+    setLineErrors((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !keys.includes(k))));
+    setKept((cur) => [...new Set([...cur, ...blank.filter(([, e]) => e.saved !== null).map(([k]) => k)])]);
+  }
+
+  /** Sends one call; only what was sent is cleared once acknowledged (N-2). `at`: what was typed when the call was made up. */
+  async function send({ id: requestId, lines: chunk }: CountCall, at = typed.current): Promise<"taken" | "refused" | "lost"> {
+    const keys = chunk.map((c) => countKey(c.itemId, c.batchId ?? null));
+    const call = preview?.slowSave
+      ? new Promise<{ ok: true; data: unknown }>((ready) => setTimeout(() => ready({ ok: true, data: {} }), PREVIEW_SAVE_MS))
+      : recordCountAction({ companyId, countId: count.id, requestId, lines: chunk });
+    const res = await call.catch(() => undefined);
+    if (!res) { setError(docErrors(undefined, true).form); return "lost"; }
+    if (!res.ok) {
+      if (isConflict(res) || ENDS_CALL.has(res.code)) ids.ended(requestId);
+      const e = docErrors(res);
+      // a line error names the line of this call: map it back to the sheet line
+      setLineErrors((cur) => ({ ...cur, ...Object.fromEntries(Object.entries(e.lines).map(([n, m]) => [keys[Number(n) - 1], m])) }));
+      setError(e.form, res);
+      return "refused";
     }
-    return true;
+    // a line typed again since it was sent stays, still unsaved
+    const taken = Object.fromEntries(ids.answered(chunk, requestId).map((k) => [k, at[k]]));
+    savedNow.current = { ...savedNow.current, ...Object.fromEntries(chunk.map((c, i) => [keys[i], c.countedQty])) };
+    setSavedHere(savedNow.current);
+    setTyped(keepUnsent(typed.current, taken));
+    setLineErrors((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !keys.includes(k))));
+    keys.forEach((k) => unsaid.current.add(k));
+    return "taken";
   }
 
   /**
    * Sends what is typed and not taken yet, of one line or of the sheet. A call whose answer was lost goes first, as it was and under its own id: the server may
-   * have taken it, and its lines must not be counted a second time inside another call (C-5).
+   * have taken it, and its lines must not be counted a second time inside another call (C-5). One that is refused does not hold the other lines: its own wait for
+   * the next save, with the refusal shown. True when everything was taken.
    */
   async function sendTyped(key?: string): Promise<boolean> {
-    if (!(await send(ids.unanswered(key)))) return false;
-    const now = typedNow();
-    const left = countChunks(key === undefined ? now : now[key] ? { [key]: now[key] } : {}, decimalsOf);
-    return !Object.keys(left.problems).length && send(left.chunks);
+    const wait = new Set<string>();
+    for (const call of ids.unanswered(key)) {
+      const got = await send(call);
+      if (got === "lost") return false;
+      if (got === "refused") call.lines.forEach((c) => wait.add(countKey(c.itemId, c.batchId ?? null)));
+    }
+    showRecorded(key);
+    const left = countChunks(Object.fromEntries(Object.entries(typedNow()).filter(([k]) => (key === undefined || k === key) && !wait.has(k))), decimalsOf);
+    if (Object.keys(left.problems).length) return false;
+    const at = typed.current;
+    for (const chunk of left.chunks) if ((await send(ids.call(chunk), at)) !== "taken") return false;
+    return !wait.size;
   }
 
   /** The line's field was left, or Enter was pressed in it: what was typed is saved now, its moment is the moment of the count (T014). */
   function commitLine(key: string) {
     const text = texts[key];
-    if (!editable || text === undefined || text.trim() === "" || problems[key] || key.endsWith(":?") || sending[key] === text) return;
+    if (!editable || text === undefined || problems[key] || key.endsWith(":?") || sending[key] === text) return;
+    if (isBlankCount(text)) {
+      // in its turn: a save of the line on its way decides what the server holds
+      void inTurn(async () => { if (typed.current[key] === text) await sendTyped(key); });
+      return;
+    }
     setSending((cur) => ({ ...cur, [key]: text }));
     void inTurn(async () => {
       // taken by an earlier save, or typed further since: that text saves itself when its field is left
@@ -213,6 +246,8 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
 
   /** What is typed and not saved yet: a line whose save was refused or lost, or one still being typed. */
   async function save(): Promise<boolean> {
+    // the press leaves the field, also where a button takes no focus (Safari)
+    for (const box of inputs.current.values()) if (box?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     if (Object.keys(problems).length) return false;
     if (extra.some((l) => l.key.endsWith(":?"))) { setError(tc("problems.batch")); return false; }
     setPending(true);
@@ -330,7 +365,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
                     <div ref={(el) => { inputs.current.set(l.key, el); }}>
                       <QuantityInput labelHidden label={`${t("counted")} — ${l.item}${l.batch ? ` ${l.batch}` : ""}`} value={texts[l.key] ?? l.counted ?? ""} unit={l.unit}
                         decimals={l.decimals} messages={ui.quantity} onCommit={() => commitLine(l.key)}
-                        hint={sending[l.key] !== undefined ? t("lineSaving") : texts[l.key] !== undefined ? undefined : l.counted === null ? t("notCounted") : savedHere[l.key] !== undefined ? t("lineSaved") : undefined}
+                        hint={sending[l.key] !== undefined ? t("lineSaving") : texts[l.key] !== undefined ? undefined : kept.includes(l.key) ? t("lineKept") : l.counted === null ? t("notCounted") : savedHere[l.key] !== undefined ? t("lineSaved") : undefined}
                         onChange={(v) => type(l.key, v)} />
                     </div>
                   ) : <Text variant="num" as="span">{l.counted === null ? t("notCounted") : `${fmtNum(l.counted)} ${l.unit}`}</Text>,
@@ -362,6 +397,7 @@ export function CountSheet({ companyId, fractions, count, lines, canCount, canPo
 
       <ConfirmDialog open={dialog === "submit"} title={t("submitTitle")} onClose={() => setDialog(null)} onConfirm={() => void step("submit")} confirmLabel={t("submit")}
         cancelLabel={tc("back")} pending={pending} stall={{ message: ui.stalled }} notices={<ErrorAlert error={error} refusal={refusal} />}>
+        {kept.length ? <Alert tone="warning">{t("keptItems", { items: all.filter((l) => kept.includes(l.key)).map((l) => l.item).join("، ") })}</Alert> : null}
         <Text>{t("submitConfirm")}</Text>
         <Text>{t("progress", { counted: progress.counted, total: progress.total })}</Text>
       </ConfirmDialog>

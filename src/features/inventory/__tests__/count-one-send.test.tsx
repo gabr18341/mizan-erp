@@ -12,8 +12,8 @@ vi.mock("../components/stock/doc-client", async (real) => ({ ...(await real<obje
 
 import { CountSheet } from "../components/stock/CountSheet";
 
-const line = (n: string) => ({ key: `${n}:`, itemId: n, batchId: null, item: n, code: n, batch: null, unit: "u", decimals: 0, counted: null });
-const sheet = () => driveForm(<CountSheet companyId="c" fractions={{}} canCount canPost lines={["a", "b", "c"].map(line)}
+const line = (n: string, counted: string | null = null) => ({ key: `${n}:`, itemId: n, batchId: null, item: n, code: n, batch: null, unit: "u", decimals: 0, counted });
+const sheet = (counted: Record<string, string> = {}, items = ["a", "b", "c"]) => driveForm(<CountSheet companyId="c" fractions={{}} canCount canPost lines={items.map((n) => line(n, counted[n]))}
   count={{ id: "k", number: "CNT-1", status: "in_progress", branchId: "b", warehouseId: "w" }} />, { effects: true });
 type Sheet = ReturnType<typeof sheet>;
 const box = (f: Sheet, n: string) => f.elements().find((e) => e.props.label === `counted — ${n}`)!.props as { onChange: (v: string) => void; onCommit: () => void; hint?: string; value: string };
@@ -183,5 +183,196 @@ describe("«send for review» never goes with a line not taken", () => {
     dialog(f).onConfirm(); await settle(); await answers[1].ok();
     expect(sent()).toEqual(["a=12", "b=5"]);
     expect(act.submit).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A recorded count cannot be cleared: stock_count_record refuses an empty quantity (counted_qty, required). So a field left blank shows again what the server holds.
+const shown = (f: Sheet) => Object.fromEntries(["a", "b", "c"].map((n) => [n, box(f, n).value]));
+const unsaid = (f: Sheet) => f.elements().map((e) => e.props.children).find((c) => typeof c === "string" && c.startsWith("unsaved "));
+
+describe("a field left blank shows what the server holds", () => {
+  it("a number saved before: shown again when the field is left, with the reason; nothing is sent, and the review gets what is on the screen", async () => {
+    const f = sheet({ a: "9" });
+    typeIn(f, "a", "");
+    expect(box(f, "a").value).toBe(""); // still being typed in
+    expect(unsaid(f)).toBe('unsaved {"count":1}');
+    leave(f, "a"); await settle();
+    expect(box(f, "a")).toMatchObject({ value: "9", hint: "lineKept" });
+    expect(sent()).toEqual([]);
+    expect(button(f).disabled).toBe(true);
+    // and the dialog of the review names it
+    expect(f.elements().some((e) => e.props.children === 'keptItems {"items":"a"}')).toBe(true);
+    dialog(f).onConfirm(); await settle();
+    expect(act.submit).toHaveBeenCalledTimes(1);
+  });
+  it("a number saved by this page a moment ago, and one whose save is still on its way", async () => {
+    const f = sheet();
+    typeIn(f, "a", "12"); leave(f, "a"); await settle(); await answers[0].ok();
+    typeIn(f, "a", ""); leave(f, "a"); await settle();
+    expect(box(f, "a")).toMatchObject({ value: "12", hint: "lineKept" });
+    typeIn(f, "b", "5"); leave(f, "b"); await settle();
+    typeIn(f, "b", ""); leave(f, "b"); await settle();
+    expect(box(f, "b").value).toBe(""); // not known yet
+    await answers[1].ok();
+    expect(box(f, "b")).toMatchObject({ value: "5", hint: "lineKept" });
+    expect(sent()).toEqual(["a=12", "b=5"]);
+  });
+  it("the reason goes when a number is typed: a real zero is a count, sent and kept as 0", async () => {
+    const f = sheet({ a: "9" });
+    typeIn(f, "a", ""); leave(f, "a"); await settle();
+    typeIn(f, "a", "0");
+    expect(box(f, "a").hint).toBeUndefined();
+    leave(f, "a"); await settle(); await answers[0].ok();
+    expect(sent()).toEqual(["a=0"]);
+    expect(box(f, "a")).toMatchObject({ value: "0", hint: "lineSaved" });
+    typeIn(f, "a", ""); leave(f, "a"); await settle();
+    expect(box(f, "a").value).toBe("0");
+  });
+  it("a line never counted stays blank and does not hold the review", async () => {
+    const f = sheet();
+    typeIn(f, "a", "5"); typeIn(f, "a", " "); leave(f, "a"); await settle();
+    expect(box(f, "a").hint).toBe("notCounted");
+    dialog(f).onConfirm(); await settle();
+    expect(sent()).toEqual([]);
+    expect(act.submit).toHaveBeenCalledTimes(1);
+  });
+  it("blank, and its field never left (the line was hidden): «save» shows the number again, and the review goes with it", async () => {
+    const f = sheet({ a: "9" });
+    typeIn(f, "a", "");
+    expect(button(f).disabled).toBe(false);
+    press(f); await settle();
+    expect(box(f, "a").value).toBe("9");
+    typeIn(f, "a", ""); dialog(f).onConfirm(); await settle();
+    expect(box(f, "a").value).toBe("9");
+    expect(sent()).toEqual([]);
+    expect(act.submit).toHaveBeenCalledTimes(1);
+  });
+  it("of a lost call of two lines: the call goes again as it was, and its number is shown again", async () => {
+    const f = sheet();
+    typeIn(f, "a", "7"); typeIn(f, "b", "8"); press(f); await settle(); await answers[0].lost();
+    typeIn(f, "a", ""); press(f); await settle(); await answers[1].ok();
+    expect(sent()).toEqual(["a=7,b=8", "a=7,b=8"]);
+    expect(id(1)).toBe(id(0));
+    expect(shown(f)).toEqual({ a: "7", b: "8", c: "" });
+    expect(box(f, "a").hint).toBe("lineKept");
+    expect(button(f).disabled).toBe(true);
+  });
+  it("of a lost call of its own: nobody knows if it was taken, so the review waits for it; once taken its number is shown", async () => {
+    const f = sheet();
+    typeIn(f, "a", "7"); leave(f, "a"); await settle(); await answers[0].lost();
+    typeIn(f, "a", ""); leave(f, "a"); await settle(); await answers[1].lost();
+    expect(box(f, "a").value).toBe("");
+    expect(unsaid(f)).toBe('unsaved {"count":1}');
+    dialog(f).onConfirm(); await settle(); await answers[2].lost();
+    expect(act.submit).not.toHaveBeenCalled();
+    dialog(f).onConfirm(); await settle(); await answers[3].ok();
+    expect(new Set([0, 1, 2, 3].map(id)).size).toBe(1);
+    expect(shown(f).a).toBe("7");
+    expect(act.submit).toHaveBeenCalledTimes(1);
+  });
+  it("cleared only to type another number: the lost number does not go again", async () => {
+    const f = sheet();
+    typeIn(f, "a", "7"); leave(f, "a"); await settle(); await answers[0].lost();
+    typeIn(f, "a", ""); typeIn(f, "a", "8"); leave(f, "a"); await settle(); await answers[1].ok();
+    expect(sent()).toEqual(["a=7", "a=8"]);
+  });
+  it("lost, another number typed and refused, then cleared: the server may hold the first, so it goes again and is shown", async () => {
+    const f = sheet();
+    typeIn(f, "a", "7"); leave(f, "a"); await settle(); await answers[0].lost();
+    typeIn(f, "a", "8"); leave(f, "a"); await settle(); await answers[1].refused();
+    typeIn(f, "a", ""); leave(f, "a"); await settle(); await answers[2].ok();
+    expect(sent()).toEqual(["a=7", "a=8", "a=7"]);
+    expect(id(2)).toBe(id(0));
+    expect(shown(f).a).toBe("7");
+  });
+});
+
+describe("the queue", () => {
+  it("a number being typed when its save's turn comes is not sent half typed", async () => {
+    const f = sheet();
+    typeIn(f, "b", "5"); leave(f, "b"); await settle();
+    typeIn(f, "a", "12"); leave(f, "a"); typeIn(f, "a", "1");
+    await answers[0].ok();
+    expect(sent()).toEqual(["b=5"]);
+    typeIn(f, "a", "13"); leave(f, "a"); await settle();
+    expect(sent()).toEqual(["b=5", "a=13"]);
+  });
+  it("over 500 lines, two calls: a line of the second typed again while the first is on its way keeps its new number, and the second is kept as lost only once sent", async () => {
+    const items = Array.from({ length: 501 }, (_, i) => `i${i}`);
+    const f = sheet({}, items);
+    // the sheet draws 100 lines at a time: found by its search, as a person would
+    const find = (n: string) => (f.elements().find((e) => e.props.label === "find")!.props.onChange as (e: unknown) => void)({ target: { value: n } });
+    for (const n of items) { find(n); typeIn(f, n, "1"); }
+    press(f); await settle();
+    typeIn(f, "i500", "2"); await answers[0].ok(); await answers[1].ok();
+    expect([sent()[0].split(",").length, sent()[1]]).toEqual([500, "i500=1"]);
+    expect(box(f, "i500").value).toBe("2");
+    leave(f, "i500"); await settle(); await answers[2].lost();
+    expect(sent()[2]).toBe("i500=2");
+  });
+  const lostThenRefused = async (code: string) => {
+    const f = sheet();
+    typeIn(f, "a", "12"); leave(f, "a"); await settle(); await answers[0].lost();
+    typeIn(f, "b", "5"); press(f); await settle(); await answers[1].refused(code); await answers[2]?.ok();
+    return f;
+  };
+  it.each(["INSUFFICIENT_PERMISSION", "UNKNOWN", "DUPLICATE"])("a lost call now refused (%s) does not hold the other lines, the refusal is shown, and the review waits", async (code) => {
+    const f = await lostThenRefused(code);
+    expect(sent()).toEqual(["a=12", "a=12", "b=5"]);
+    expect(shown(f)).toMatchObject({ a: "12", b: "5" });
+    expect(unsaid(f)).toBe('unsaved {"count":1}');
+    expect(f.elements().some((e) => "refusal" in e.props && e.props.error)).toBe(true);
+    dialog(f).onConfirm(); await settle(); await answers[3].refused(code);
+    expect(act.submit).not.toHaveBeenCalled();
+  });
+  it.each([["DUPLICATE", false], ["DOCUMENT_NOT_DRAFT", false], ["UNKNOWN", true]])("refused with %s: the same id again: %s (an answer about the call itself ends it; any other says nothing of the first try)", async (code, same) => {
+    const f = await lostThenRefused(code);
+    leave(f, "a"); await settle();
+    expect(sent().at(-1)).toBe("a=12");
+    expect(id(3) === id(0)).toBe(same);
+  });
+});
+
+// Whatever is typed, cleared, left, saved, lost (before or after the server took it) or refused: when the count goes to the review, the sheet shows what the server
+// holds, no call is taken twice, and no id carries two contents.
+describe("random counting", () => {
+  it.each(Array.from({ length: 200 }, (_, i) => i + 1))("round %i", async (seed) => {
+    let x = seed * 7919;
+    const dice = (n: number) => { x = (x * 48271) % 2147483647; return x % n; };
+    const server: Record<string, string> = seed % 3 ? {} : { c: "4" };
+    const f = sheet({ ...server });
+    const seen = new Map<string, string>();
+    act.record.mockImplementation(async (i: { requestId: string; lines: { itemId: string; countedQty: string }[] }) => {
+      const what = JSON.stringify(i.lines);
+      await new Promise((r) => setTimeout(r, 0));
+      const luck = dice(10);
+      if (luck === 0) throw new TypeError("offline");
+      if (luck === 1) return { ok: false, code: "UNKNOWN" };
+      if (luck === 2 && !seen.has(i.requestId)) return { ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ line: 1, field: "counted_qty", code: "invalid" }] } };
+      if (seen.has(i.requestId)) expect(seen.get(i.requestId)).toBe(what);
+      else { seen.set(i.requestId, what); for (const l of i.lines) server[l.itemId] = l.countedQty; }
+      if (luck === 3) throw new TypeError("offline");
+      return { ok: true, data: {}, warnings: [] };
+    });
+    let reviews = 0;
+    act.submit.mockImplementation(async () => {
+      reviews++;
+      expect(shown(f)).toEqual({ a: server.a ?? "", b: server.b ?? "", c: server.c ?? "" });
+      return { ok: false, code: "UNKNOWN" }; // the counting goes on
+    });
+    for (let step = 0; step < 40; step++) {
+      const n = ["a", "b", "c"][dice(3)];
+      const what = dice(9);
+      if (what < 3) typeIn(f, n, String(dice(20)));
+      else if (what === 3) typeIn(f, n, "");
+      else if (what < 7) leave(f, n);
+      else if (what === 7) { if (!button(f).disabled) press(f); }
+      else dialog(f).onConfirm();
+      if (dice(2)) await settle();
+    }
+    for (let i = 0; i < 30 && !reviews; i++) { dialog(f).onConfirm(); await settle(); await settle(); }
+    for (let i = 0; i < 5; i++) await settle();
+    expect(reviews).toBeGreaterThan(0);
+    for (const r of act.submit.mock.results) await r.value;
   });
 });

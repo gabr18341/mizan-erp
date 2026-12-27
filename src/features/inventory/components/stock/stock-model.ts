@@ -139,6 +139,8 @@ export const countKey = (itemId: string, batchId: string | null) => `${itemId}:$
 export type CountEntry = { itemId: string; batchId: string | null; text: string; saved: string | null };
 export type CountPayload = { itemId: string; batchId?: string; countedQty: string };
 export const RECORD_CHUNK = 500;
+/** Nothing is written in the field (a zero is a count, not a blank). */
+export const isBlankCount = (text: string): boolean => { const q = parseQuantity(text); return q.ok && q.value === ""; };
 
 /**
  * The entries to save: typed and valid, in chunks of at most 500 (stock_count_record's limit). Malformed ones are problems. A number typed again that equals the
@@ -148,7 +150,7 @@ export function countChunks(entries: Record<string, CountEntry>, decimalsOf: (it
   const problems: Record<string, QtyIssue> = {};
   const all: CountPayload[] = [];
   for (const [key, e] of Object.entries(entries)) {
-    if (e.text.trim() === "") continue;
+    if (isBlankCount(e.text)) continue;
     const q = parseQuantity(e.text, { decimals: decimalsOf(e.itemId) });
     if (!q.ok) { problems[key] = q.problem; continue; }
     all.push(e.batchId ? { itemId: e.itemId, batchId: e.batchId, countedQty: q.value } : { itemId: e.itemId, countedQty: q.value });
@@ -158,32 +160,57 @@ export function countChunks(entries: Record<string, CountEntry>, decimalsOf: (it
   return { chunks, problems };
 }
 
+/** One call of a count save, from its sending until the server's answer settles its lines. */
+export type CountCall = { id: string; lines: CountPayload[] };
+
 /**
- * The request id of each call of a count save: the same for a repeat after a lost answer, a new one for anything else (T014). Once a call is answered, or every
- * line of it is typed again, its id is forgotten: 98, 97, then 98 are three saves, and the third is never taken for a repeat of the first.
- * A call without an answer may have been taken: until it is answered its lines go again only as that call (`unanswered`), never inside another one.
+ * The calls of a count save and their request ids: the same id for a repeat after a lost answer, a new one for anything else (T014): 98, 97, then 98 are three
+ * saves, and the third is never taken for a repeat of the first.
+ * A call without an answer may have been taken, so what the server holds of its lines is not known. It is kept until it is answered or a later number of the line is
+ * taken, and goes again only as it was, under its id, never inside another call (`unanswered`):
+ *  - with a line still as it was sent, or with two lines and more: before anything else of these lines, so that no line is counted twice or put back;
+ *  - its only line has another number now: it does not go again, the new number replaces it;
+ *  - its only line was cleared since: the last one goes again, for a recorded count cannot be cleared and its number has to be known.
  */
 export function countRequestIds(newId: () => string) {
-  // `same`: the lines of the call not typed again since it was made
-  const calls = new Map<string, { id: string; lines: CountPayload[]; same: Set<string> }>();
+  // `same`: the lines not typed again since it was sent; `blank`: those cleared since; `open`: those of which no later number was taken
+  type Kept = CountCall & { sig: string; same: Set<string>; blank: Set<string>; open: Set<string> };
+  let calls: Kept[] = [];
   const keyOf = (c: CountPayload) => countKey(c.itemId, c.batchId ?? null);
+  const live = (sig: string) => calls.find((c) => c.sig === sig && c.same.size === c.lines.length);
+  function call(chunk: CountPayload[]): CountCall {
+    const sig = JSON.stringify(chunk);
+    const known = live(sig);
+    if (known) return known;
+    const keys = chunk.map(keyOf);
+    const made: Kept = { id: newId(), lines: chunk, sig, same: new Set(keys), blank: new Set(), open: new Set(keys) };
+    calls.push(made);
+    return made;
+  }
   return {
-    of(chunk: CountPayload[]): string {
-      const sig = JSON.stringify(chunk);
-      const known = calls.get(sig) ?? { id: newId(), lines: chunk, same: new Set(chunk.map(keyOf)) };
-      calls.set(sig, known);
-      return known.id;
+    call,
+    of: (chunk: CountPayload[]): string => call(chunk).id,
+    /** The calls to send again before anything else; with a `key`, those that carry this line. */
+    unanswered: (key?: string): CountCall[] => calls.filter((c, i) => (key === undefined || c.lines.some((l) => keyOf(l) === key))
+      && (c.lines.length > 1 || c.same.size > 0 || [...c.blank].some((k) => !calls.slice(i + 1).some((later) => later.open.has(k))))),
+    /** What the server holds of the line is not known: a call that carries it has no answer. */
+    holds: (key: string): boolean => calls.some((c) => c.open.has(key)),
+    /** The call was taken: its numbers replace those of earlier calls. Returns its lines not typed again since it was sent. */
+    answered(chunk: CountPayload[], id = live(JSON.stringify(chunk))?.id): string[] {
+      const done = calls.find((c) => c.id === id);
+      for (const k of chunk.map(keyOf)) for (const c of calls) c.open.delete(k);
+      calls = calls.filter((c) => c !== done && c.open.size > 0);
+      return [...(done?.same ?? [])];
     },
-    /** The calls still without an answer; with a `key`, those that carry this line. */
-    unanswered: (key?: string): CountPayload[][] => [...calls.values()].map((c) => c.lines).filter((lines) => key === undefined || lines.some((l) => keyOf(l) === key)),
-    /** The call is over (taken, or refused with nothing written). Returns its lines whose number is still the one it carried. */
-    answered(chunk: CountPayload[]): string[] {
-      const sig = JSON.stringify(chunk);
-      const same = [...(calls.get(sig)?.same ?? [])];
-      calls.delete(sig);
-      return same;
+    /** The call was refused, and nothing of it was or will be written. */
+    ended(id: string) { calls = calls.filter((c) => c.id !== id); },
+    typed(key: string, blank = false) {
+      for (const c of calls) {
+        if (!c.open.has(key)) continue;
+        c.same.delete(key);
+        if (blank) c.blank.add(key); else c.blank.delete(key);
+      }
     },
-    typed(key: string) { for (const [sig, c] of calls) if (c.same.delete(key) && !c.same.size) calls.delete(sig); },
   };
 }
 

@@ -3101,6 +3101,8 @@
         "saveEach": "Each item saves by itself when you leave its box or press Enter, and that moment is the moment it was counted. So type the number as soon as you count the item, and enter today's documents before you start.",
         "lineSaving": "Saving…",
         "lineSaved": "Saved",
+        "lineKept": "A recorded count cannot be cleared. Type the right number, even zero.",
+        "keptItems": "A recorded count cannot be cleared, so the recorded number stays for: {items}. If it is wrong, go back and type the right one, even zero.",
         "movedAfter": "Moved after the count",
         "finalQty": "Final stock",
         "movedAfterNote": "What moved after the count keeps its effect on the stock. If it really happened before the count and was entered later, count the item again in a new count.",
