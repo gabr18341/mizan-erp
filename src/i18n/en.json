@@ -3821,7 +3821,14 @@
         "notPosted": "This invoice is not in force now, so nothing of it is received.",
         "openInvoice": "Open the invoice",
         "posted": "Receipt note {number} is issued and the goods are in stock.",
-        "openNote": "Open the note"
+        "openNote": "Open the note",
+        "lost": "The server’s answer did not arrive; the note may have been recorded. Press “Receive and issue the note” again: the same request goes as it is on the screen, and is never recorded twice.",
+        "lineDone": "All that was left of this item has been received: clear the quantity.",
+        "warehouseDone": "Everything of this invoice for “{warehouse}” has been received; nothing is left there.",
+        "warehouseEmpty": "Nothing of this invoice is left to receive in the warehouse you opened.",
+        "chooseFirst": "The goods of this invoice are for more than one warehouse. Choose the one you are receiving into now.",
+        "otherWarehouse": "Receive into another warehouse",
+        "pickWarehouse": "Choose the warehouse"
       },
       "warning": {
         "EXPIRED_ON_ARRIVAL": "“{item}” arrived expired ({expiry_date}) and is in stock.",
@@ -3847,7 +3854,8 @@
           "invalid": "Not a valid date.",
           "future": "The receipt date is after today.",
           "before_invoice": "The receipt date is before the invoice date ({invoice_date}).",
-          "before_cost_change": "{what, select, expense {An expense was added} reversal {A receipt was cancelled} other {A claim was cancelled}} on {date}: use that day or a later one."
+          "before_cost_change": "{what, select, expense {An expense was added} reversal {A receipt was cancelled} other {A claim was cancelled}} on {date}: use that day or a later one.",
+          "required": "Enter the receipt date."
         },
         "invoice_line_id": {
           "not_found": "We could not find this line on the invoice. Refresh the page.",

@@ -70,7 +70,7 @@ export async function OrderView({ companyId, branch, order, can, phoneHref, lett
           <Stack>
             <Actions>
               {open && can.invoice ? <Button variant="primary" icon="receipt" href={hrefWithBranch(`/${companyId}/purchases/invoices/new?order=${order.id}`, branch)}>{t("receive")}</Button> : null}
-              {(order.status === "draft" || order.status === "sent") && can.write ? <Button icon="clipboard" href={hrefWithBranch(`/${companyId}/purchases/orders/new?order=${order.id}`, branch)}>{t("edit")}</Button> : null}
+              {(order.status === "draft" || order.status === "sent") && can.write && !order.invoiced ? <Button icon="clipboard" href={hrefWithBranch(`/${companyId}/purchases/orders/new?order=${order.id}`, branch)}>{t("edit")}</Button> : null}
             </Actions>
             {can.write ? (
               <OrderActions companyId={companyId} orderId={order.id} number={order.number} status={order.status} supplierName={order.supplierName}

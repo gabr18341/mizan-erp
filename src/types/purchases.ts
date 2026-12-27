@@ -58,6 +58,7 @@ export type OrderDetail = OrderRow & {
   partyIdentity?: DocPartyIdentity;
   /** the company as the order was issued (T7-A1), null for a draft: what its paper and its share link show */
   sellerSnapshot?: unknown;
+  /** T013: an invoice that is not cancelled names one of its lines: its items cannot change any more */ invoiced?: boolean;
   notes: string | null; closeReason: string | null; supplierPhone: string | null; supplierActive: boolean; warehouseName: string; warehouseAddress?: string | null; warehouseActive: boolean; lines: OrderLine[] };
 
 /** What is still owed on a purchase invoice now (purchasesService.invoiceOpen), in its currency. */

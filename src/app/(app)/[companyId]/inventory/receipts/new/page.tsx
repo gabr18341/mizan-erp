@@ -34,14 +34,15 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   if (!res.ok) return refused(res);
   const load = res.data;
   const invoice = sourceHref(companyId, { sourceType: "purchase_invoice", sourceId: invoiceId, direction: "in" }, ctx);
-  const nothing = load.receiptMode !== "later" ? "form.notLater" : load.status !== "posted" ? "form.notPosted" : load.warehouses.length === 0 ? "form.nothing" : null;
+  const asked = uuidParam(sp.warehouse);
+  const nothing = load.status !== "posted" ? "form.notPosted" : load.warehouses.length === 0 ? "form.nothing" : null;
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("form.title", { number: load.number ?? "" })} intro={load.supplier}
         actions={invoice ? <Button variant="ghost" href={hrefWithBranch(invoice, ctx.branch)}>{t("form.openInvoice")}</Button> : <Button variant="ghost" href={hrefWithBranch(receiptsHref(companyId), ctx.branch)}>{t("all")}</Button>} />
-      {/* not keyed on what is left: that is read again while the person writes, and what is written stays */}
-      {nothing ? <Alert tone="info">{t(nothing)}</Alert>
-        : <ReceiptForm key={invoiceId} companyId={companyId} load={load} today={today} warehouseId={uuidParam(sp.warehouse)} prices={prices ? { canEdit: ctx.can.itemsManage, usdRate } : null} />}
+      {/* not keyed on what is left: that is read again while the person writes. The form stays when all of it came meanwhile: it may have a refusal to say, or an answer to wait for */}
+      {load.receiptMode !== "later" ? <Alert tone="info">{t("form.notLater")}</Alert>
+        : <ReceiptForm key={`${invoiceId}:${asked ?? ""}`} companyId={companyId} load={load} today={today} warehouseId={asked} closed={nothing && t(nothing)} prices={prices ? { canEdit: ctx.can.itemsManage, usdRate } : null} />}
     </Stack>
   );
 }

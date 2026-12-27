@@ -29,8 +29,8 @@ async function NewReturn({ params, searchParams }: { params: Promise<{ companyId
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!c.purchaseReturn);
   if (refusal || !shell) return refusal;
   const invoiceId = typeof sp.invoice === "string" && z.uuid().safeParse(sp.invoice).success ? sp.invoice : null;
-  const [t, invoice, suppliers, taxes, warehouses] = await Promise.all([
-    getTranslations("purchases.returns"), invoiceId ? purchasesService.invoice(companyId, invoiceId) : null,
+  const [t, tr, invoice, suppliers, taxes, warehouses] = await Promise.all([
+    getTranslations("purchases.returns"), getTranslations("purchases.receipt"), invoiceId ? purchasesService.invoice(companyId, invoiceId) : null,
     purchasesService.suppliers(companyId, { status: "all" }), salesService.taxes(companyId), salesService.warehouses(companyId),
   ]);
   const scoped = shell.allBranches ? warehouses : warehouses.filter((w) => shell.branches.some((b) => b.id === w.branchId));
@@ -42,7 +42,9 @@ async function NewReturn({ params, searchParams }: { params: Promise<{ companyId
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={invoice ? t("newTitleOf", { number: invoice.number ?? "" }) : kind === "goods" ? t("newGoodsTitle") : t("newCreditTitle")} intro={t("newIntro")} />
-      {invoice && invoice.status !== "posted" ? <Alert tone="warning">{t("notPosted")}</Alert> : (
+      {invoice && invoice.status !== "posted" ? <Alert tone="warning">{t("notPosted")}</Alert>
+        // T013: received by notes: refused here, not after the person has written all of it
+        : invoice?.receiptMode === "later" ? <Alert tone="info">{tr("noReturns")}</Alert> : (
         // T7-F fix 1: keyed on the invoice and kind the address names: another invoice's return on the kept-alive page starts from that invoice
         <ReturnForm key={`${invoiceId ?? ""}:${kind}`} companyId={companyId} invoice={invoice} kind={kind} suppliers={suppliers} taxes={taxes} warehouses={scoped}
           defaultWarehouseId={defaultWarehouseId(scoped, shell.branches, current)} place={place} defaultBranchId={documentBranchId(current, shell.branches)}

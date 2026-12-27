@@ -279,7 +279,11 @@ export const purchasesRepo = {
       suppliersOf(db, companyId, [o.data.supplier_id]), warehousesOf(db, companyId, [o.data.warehouse_id]), loadOf(db, companyId, uniq(ls.map((l) => l.item_id))),
     ]);
     const s = sup.get(o.data.supplier_id);
+    // the rule of purchase_order_save (T013): its items are written anew by an edit, so not while an invoice, saved or posted, names one of them
+    const named = ls.length === 0 ? null : await db.from("purchase_invoice_lines").select("id,purchase_invoices!inner(status)").eq("company_id", companyId).in("order_line_id", ls.map((l) => l.id)).neq("purchase_invoices.status", "cancelled").limit(1);
+    if (named?.error) readFailed("invoices of the order", named.error);
     return {
+      invoiced: (named?.data ?? []).length > 0,
       id: o.data.id, number: o.data.number, status: o.data.status as OrderStatus, source: o.data.source as OrderRow["source"], supplierId: o.data.supplier_id,
       ...docSupplier(o.data.party_snapshot, s), supplierPhone: s?.phone ?? null, supplierActive: s?.isActive ?? true, orderDate: o.data.order_date, expectedDate: o.data.expected_date,
       currency: o.data.currency as Currency, warehouseId: o.data.warehouse_id, branchId: o.data.branch_id, warehouseName: wh.get(o.data.warehouse_id)?.name ?? "", warehouseAddress: wh.get(o.data.warehouse_id)?.address ?? null,
