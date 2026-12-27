@@ -98,6 +98,9 @@ async function companyZone(db: Db, companyId: string): Promise<string> {
   return data?.timezone ?? "Africa/Khartoum";
 }
 
+/** YYYY-MM-DD HH:MM of a moment in the company's zone. */
+const minuteIn = (at: string, zone: string) => new Intl.DateTimeFormat("sv-SE", { timeZone: zone, dateStyle: "short", timeStyle: "short" }).format(new Date(at));
+
 /** Members by user id, shown by e-mail (the role is not needed here): who made a draft. */
 async function memberNames(db: Db, companyId: string): Promise<Map<string, string>> {
   const { data, error } = await db.from("company_members").select("user_id,invited_email").eq("company_id", companyId);
@@ -366,6 +369,31 @@ export const salesRepo = {
     call((db) => db.rpc("customer_receipt_post", { p_company_id: companyId, p_receipt: payload })),
   cancelInvoice: (companyId: string, invoiceId: string) =>
     call((db) => db.rpc("sales_invoice_cancel", { p_company_id: companyId, p_invoice_id: invoiceId, p_reason: "" })),
+  // what was paid goes back: through cash_checked_post, which asks before the box goes below zero
+  cancelPosted: (companyId: string, invoiceId: string, reason: string, confirm?: CashConfirm) =>
+    call((db) => db.rpc("cash_checked_post", checkedPost(companyId, "sales_invoice_cancel", { invoice_id: invoiceId, reason }, confirm))),
+  /** What stands against cancelling it and is not on its page: the total of its returns and credit notes. */
+  async cancelFacts(companyId: string, invoiceId: string): Promise<{ returned: string | null }> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("sales_returns").select("total").eq("company_id", companyId).eq("original_invoice_id", invoiceId);
+    if (error) readFailed("returns of the invoice", error);
+    return { returned: sumDecimal((data ?? []).map((r) => String(r.total))) };
+  },
+  /**
+   * The counts of its items, in the warehouses they were sold from, that were posted after it (T014-4; the warning of its cancel, CountedAfterSale). Read as
+   * the member himself: any member of the branch reads its counts (stock_counts_select).
+   */
+  async countsAfterSale(companyId: string, inv: Pick<InvoiceDetail, "postedAt" | "lines">): Promise<{ id: string; number: string }[]> {
+    if (!inv.postedAt) return [];
+    const at = new Map<string, Set<string>>();
+    for (const l of inv.lines) if (l.warehouse && l.itemId) at.set(l.warehouse.id, (at.get(l.warehouse.id) ?? new Set()).add(l.itemId));
+    const db = await createServerClient();
+    const found = await Promise.all([...at].map(([warehouse, items]) => db.from("stock_counts").select("id,number,posted_at,stock_count_lines!inner(item_id)")
+      .eq("company_id", companyId).eq("warehouse_id", warehouse).eq("status", "posted").gt("posted_at", inv.postedAt!)
+      .in("stock_count_lines.item_id", [...items]).not("stock_count_lines.counted_qty", "is", null).order("posted_at", { ascending: false }).limit(3)));
+    return found.flatMap(({ data, error }) => { if (error) readFailed("counts after the sale", error); return data ?? []; })
+      .sort((a, b) => (b.posted_at ?? "").localeCompare(a.posted_at ?? "")).map((k) => ({ id: k.id, number: k.number }));
+  },
   /** A token bound to one sales invoice (TRD 03 §2.3). A wrong PIN is an ok answer {ok:false, code:'INVALID_APPROVER', locked_until?}. */
   approvalRequest: (companyId: string, approverMemberId: string, pin: string, permission: string, context: Json) =>
     call((db) => db.rpc("approval_request_v2", { p_company_id: companyId, p_approver_member_id: approverMemberId, p_pin: pin, p_permission: permission, p_context: context })),
@@ -737,7 +765,7 @@ export const salesRepo = {
     const db = await createServerClient();
     const [inv, lines, pays] = await Promise.all([
       db.from("sales_invoices")
-        .select("id,number,invoice_date,due_date,status,branch_id,warehouse_id,customer_id,currency,total,paid_amount,balance_due,origin,notes,customer_po_number,created_by,party_snapshot,delivery_mode,customers(name,name_en,phone,whatsapp,is_cash_customer,tax_number,commercial_registration),sales_invoice_deliveries(status,sold_qty,delivered_qty,cancelled_qty),warehouses(id,name_ar,name_en)")
+        .select("id,number,invoice_date,due_date,status,branch_id,warehouse_id,customer_id,currency,total,paid_amount,balance_due,origin,notes,customer_po_number,created_by,posted_at,cancel_reason,cancelled_at,cancelled_by,reversal_entry_id,party_snapshot,delivery_mode,customers(name,name_en,phone,whatsapp,is_cash_customer,tax_number,commercial_registration),sales_invoice_deliveries(status,sold_qty,delivered_qty,cancelled_qty),warehouses(id,name_ar,name_en)")
         .eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("sales_invoice_lines").select("id,line_no,qty,factor,unit_price,line_total,item_id,items(name_ar,track_batches,kind),warehouses(id,name_ar,name_en)")
         .eq("company_id", companyId).eq("invoice_id", id).order("line_no"),
@@ -751,8 +779,9 @@ export const salesRepo = {
     if (!i) return null;
     const later = i.delivery_mode === "later";
     // an invoice delivered later was sold from no batch: its notes took them
-    const [open, sold, delivered, me] = await Promise.all([openAmounts(db, companyId, [i.id]), later ? null : lineBatches(db, companyId, i.id),
-      later && i.status !== "draft" ? lineDeliveries(db, companyId, i.id) : null, salesRepo.currentUserId()]);
+    const [open, sold, delivered, me, zone, people] = await Promise.all([openAmounts(db, companyId, [i.id]), later ? null : lineBatches(db, companyId, i.id),
+      later && i.status !== "draft" ? lineDeliveries(db, companyId, i.id) : null, salesRepo.currentUserId(),
+      i.cancelled_at ? companyZone(db, companyId) : null, i.cancelled_by ? memberNames(db, companyId) : null]);
     const batches = sold ?? delivered?.batches;
     type Wh = { id: string; name_ar: string; name_en: string | null } | null;
     const place = (l: Wh, kind: string | undefined) => { const w = l ?? (i.warehouses as Wh); return w && kind !== "service" ? { id: w.id, nameAr: w.name_ar, nameEn: w.name_en } : null; };
@@ -763,8 +792,10 @@ export const salesRepo = {
       customerId: i.customer_id, ...docCustomer(i.party_snapshot, cust), ...sendsTo(cust), customerIsCash: cust?.is_cash_customer ?? false, currency: i.currency as InvoiceDetail["currency"],
       warehouseId: i.warehouse_id, total: String(i.total), paidAmount: String(i.paid_amount), balanceDue: String(i.balance_due),
       allocated: o?.allocated ?? null, openAmount: o?.open ?? null, origin: i.origin as InvoiceDetail["origin"], notes: i.notes, customerPoNumber: i.customer_po_number, mine: me !== null && i.created_by === me,
-      deliveryMode: later ? "later" : "immediate", delivery: deliveryState(i.sales_invoice_deliveries),
-      lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",
+      deliveryMode: later ? "later" : "immediate", delivery: deliveryState(i.sales_invoice_deliveries), postedAt: i.posted_at,
+      cancelled: i.status !== "cancelled" ? null : { reason: i.cancel_reason, by: (i.cancelled_by && people?.get(i.cancelled_by)) || null, reversalId: i.reversal_entry_id,
+        at: i.cancelled_at && zone ? minuteIn(i.cancelled_at, zone) : null },
+      lines: (lines.data ?? []).map((l) => ({ id: l.id, lineNo: l.line_no, itemId: l.item_id, itemName: (l.items as { name_ar: string } | null)?.name_ar ?? "",
         qty: String(l.qty), unitPrice: String(l.unit_price), lineTotal: String(l.line_total), factor: String(l.factor),
         batches: batches?.get(l.id) ?? [], warehouse: place(l.warehouses as Wh, (l.items as { kind?: string } | null)?.kind),
         ...((d) => (d ? { delivery: { delivered: inLineUnit(d.delivered, String(l.factor)), cancelled: inLineUnit(d.cancelled, String(l.factor)), remaining: inLineUnit(d.remaining, String(l.factor)) } } : {}))(delivered?.lines.get(l.id)) })),

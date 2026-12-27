@@ -203,9 +203,13 @@ export type InvoiceDetail = InvoiceListRow & {
   /** customerPhone: where a WhatsApp message to him goes (his WhatsApp number, else his phone), here and on the documents below */
   branchId: string; warehouseId: string; customerPhone: string | null; customerPhoneIs?: "whatsapp"; customerIsCash: boolean; paidAmount: string; balanceDue: string; allocated: string | null; dueDate: string | null; notes: string | null;
   deliveryMode?: DeliveryMode;
+  /** the real moment of its post (its date may be an earlier day) */
+  postedAt?: string | null;
+  /** T014-4: a cancelled invoice: why, who (his e-mail), when (YYYY-MM-DD HH:MM in the company's zone) and the entry that reverses it (none: it was a draft) */
+  cancelled?: { reason: string | null; by: string | null; at: string | null; reversalId: string | null } | null;
   /** T012: `warehouse` = where the line was sold from; `delivery` = of an invoice delivered later, in the line's unit (`returned`: what came back of the delivered).
    *  The batches of such an invoice are those its notes took. */
-  lines: { id: string; lineNo: number; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[];
+  lines: { id: string; lineNo: number; itemId?: string; itemName: string; qty: string; factor: string; unitPrice: string; lineTotal: string; batches: InvoiceLineBatch[];
     warehouse?: { id: string; nameAr: string; nameEn: string | null } | null; delivery?: { delivered: string; cancelled: string; remaining: string } }[];
   payments: { lineNo: number; method: PaymentMethod; currency: Currency; amount: string; reference: string | null; hasAttachment: boolean }[];
 };

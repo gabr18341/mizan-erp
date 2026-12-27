@@ -7,7 +7,7 @@ import type { Json } from "@/types/database";
 import { attachmentProblem } from "./attachment";
 import { salesService } from "./service";
 import {
-  attachmentOpenSchema, customerDebtsSchema, customerIdSchema, customerOpeningSchema, customerOpeningUndoSchema, customerSchema, receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
+  attachmentOpenSchema, customerDebtsSchema, customerIdSchema, customerOpeningSchema, customerOpeningUndoSchema, customerSchema, invoiceCancelSchema, receiptSchema, reminderSchema, returnSchema, saleApprovalSchema, saleApproversSchema, saleDraftSchema, salePostSchema, saleRefsSchema,
   saleSchema, shareSchema,
 } from "./schemas";
 
@@ -33,6 +33,11 @@ export async function postSaleDraftAction(input: z.input<typeof salePostSchema>)
 /** «ألغِ المسودة»: the draft a refused sale left, cancelled (sales.invoice.cancel). */
 export async function cancelSaleDraftAction(input: z.input<typeof saleDraftSchema>) {
   return run(saleDraftSchema, input, (d) => salesService.cancelDraft(d.companyId, d.invoiceId));
+}
+
+/** «ألغِ الفاتورة»: a posted office sale, undone whole as of today (sales.invoice.cancel). */
+export async function cancelInvoiceAction(input: z.input<typeof invoiceCancelSchema>) {
+  return run(invoiceCancelSchema, input, (d) => salesService.cancelInvoice(d.companyId, d.invoiceId, d.reason, d.cashConfirm));
 }
 
 /** The PIN is never logged: it travels only to approval_request_v2 (TRD 03 §2). */

@@ -66,6 +66,9 @@ export const salePostSchema = z.object({
 /** Cancel a draft an abandoned sale left (sales.invoice.cancel; a draft needs no reason). */
 export const saleDraftSchema = z.object({ companyId: z.uuid(), invoiceId: z.uuid() });
 
+/** «ألغِ الفاتورة» of a posted invoice, with its reason. */
+export const invoiceCancelSchema = z.object({ companyId: z.uuid(), invoiceId: z.uuid(), reason: z.string().trim().min(1).max(400), cashConfirm: cashConfirmSchema });
+
 /** A manager's PIN for one sales invoice (approval_request_v2). The permission follows the reason on the server, never the browser's choice. */
 export const saleApprovalSchema = z.object({
   companyId: z.uuid(),

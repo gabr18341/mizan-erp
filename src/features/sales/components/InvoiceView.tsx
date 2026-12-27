@@ -16,15 +16,17 @@ import { day, money, qty } from "./format";
 import { openFigure } from "./open-amount";
 import { RevokeShareLink } from "./RevokeShareLink";
 import { AttachmentLink } from "./AttachmentLink";
+import { InvoiceCancel } from "./InvoiceCancel";
 import { ShareActions } from "./ShareActions";
 import { Link } from "@/components/ui/Link";
 import type { PhoneFix } from "./customer-links";
+import type { ReactNode } from "react";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One sales invoice after «اعتمد البيع»: figures, items, payments, and the WhatsApp / print / return actions. */
-export async function InvoiceView({ companyId, branch, inv, canReturn, canDeliver = false, reviewHref, phoneFix, customerHref, template, attachments }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
+export async function InvoiceView({ companyId, branch, inv, canReturn, canDeliver = false, reviewHref, phoneFix, customerHref, template, attachments, cancel, journalHref }: { /** the shell's current branch, kept by the links (R42) */ branch: string | null;
   companyId: string; inv: InvoiceDetail;
   /** the company's own WhatsApp text (whatsapp_template.invoice, nav round N4) */
   template?: string | null;
@@ -33,6 +35,10 @@ export async function InvoiceView({ companyId, branch, inv, canReturn, canDelive
   canDeliver?: boolean;
   /** T009: the files attached to it, and whether this member may add and remove */
   attachments?: { files: DocumentAttachment[] | null; add: boolean; remove: boolean };
+  /** T014-4, sales.invoice.cancel: «ألغِ الفاتورة» on a posted office sale, and a line on a till's. `warning`: what to know before it */
+  cancel?: { returned: string | null; canCancelReceipt: boolean; warning?: ReactNode };
+  /** the page of a journal entry, for who may open one */
+  journalHref?: (id: string) => string;
   /** a till sale's open review on the POS review board (fix wave 6) */
   reviewHref?: string;
   /** how the user adds or corrects the customer's phone and comes back (nav round N1) */
@@ -47,12 +53,20 @@ export async function InvoiceView({ companyId, branch, inv, canReturn, canDelive
   const later = inv.deliveryMode === "later" && inv.status !== "draft";
   const left = later && inv.status === "posted" && inv.lines.some((l) => l.delivery && l.delivery.remaining !== "0");
   const back = canReturn && (!later || inv.lines.some((l) => !l.delivery || l.delivery.delivered !== "0"));
+  const till = inv.origin === "pos";
+  const gone = inv.cancelled;
   // where each line was sold from, when it is not one place for all of them
   const places = new Set(inv.lines.flatMap((l) => (l.warehouse ? [l.warehouse.id] : [])));
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={te("eyebrow")} title={t("title", { number: inv.number ?? "—" })}
         actions={<StatusBadge tone={inv.status === "posted" ? "posted" : inv.status === "cancelled" ? "cancelled" : "draft"}>{ts(inv.status)}</StatusBadge>} />
+      {gone ? (
+        <Alert tone="warning" action={gone.reversalId && journalHref ? <Button href={journalHref(gone.reversalId)}>{t("cancel.reversal")}</Button> : undefined}>
+          <span data-testid="invoice-cancelled">{gone.reason ? t("cancel.because", { reason: gone.reason }) : t("cancel.plain")}</span>
+          {gone.at ? <Text variant="meta">{gone.by ? t.rich("cancel.by", { who: () => <bdi dir="ltr">{gone.by}</bdi> }) : t("cancel.at")} <bdi dir="ltr">{`${day(gone.at)} ${gone.at.slice(11)}`}</bdi></Text> : null}
+        </Alert>
+      ) : null}
       {reviewHref ? <Alert tone="warning" action={<Button href={reviewHref}>{t("openReview")}</Button>}>{t("review")}</Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(inv.date)}</bdi> },
@@ -99,13 +113,15 @@ export async function InvoiceView({ companyId, branch, inv, canReturn, canDelive
       ) : null}
       {/* a link already sent stops working (nav N4b item 9); a cancelled invoice's links too */}
       {inv.status !== "draft" && inv.number ? <Card><RevokeShareLink companyId={companyId} docType="sales_invoice" docId={inv.id} /></Card> : null}
-      {inv.status === "posted" && (back || left) ? (
+      {inv.status === "posted" && (back || left || (cancel && !till)) ? (
         <Actions>
           {left && canDeliver ? <Button variant="primary" icon="truck" href={hrefWithBranch(deliverHref(companyId, inv.id), branch)}>{t("deliver")}</Button> : null}
           {back ? <Button icon="swap" href={hrefWithBranch(`/${companyId}/sales/invoices/${inv.id}/return`, branch)}>{t("return")}</Button> : null}
           {left && canReturn ? <Button href={hrefWithBranch(`/${companyId}/sales/invoices/${inv.id}/cancel-rest`, branch)}>{t("cancelRest")}</Button> : null}
+          {cancel && !till ? <InvoiceCancel companyId={companyId} inv={{ id: inv.id, number: inv.number, deliveryMode: inv.deliveryMode, allocated: inv.allocated, total: inv.total, lines: inv.lines }} {...cancel} /> : null}
         </Actions>
       ) : null}
+      {inv.status === "posted" && cancel && till ? <Text variant="meta"><span data-testid="invoice-till">{t("cancel.till")}</span></Text> : null}
     </Stack>
   );
 }

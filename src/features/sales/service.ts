@@ -378,6 +378,10 @@ export function makeSalesService(repo: SalesRepo) {
     /** A draft left by a refused sale the user gives up (sales.invoice.cancel at its branch; a draft is cancelled without a reason). */
     cancelDraft: (companyId: string, invoiceId: string) => repo.cancelInvoice(companyId, invoiceId),
 
+    cancelInvoice: repo.cancelPosted,
+    cancelFacts: repo.cancelFacts,
+    countsAfterSale: repo.countsAfterSale,
+
     /** approval_request_v2 for a sales invoice: the permission follows the context's reason (discount / credit), never the browser. */
     async requestApproval(companyId: string, approverMemberId: string, pin: string, context: { type: "sales_invoice"; id: string; reason: string }): Res<{ token: string }> {
       const permission = context.reason.startsWith("credit:") ? "sales.credit.override" : "sales.discount.approve";
