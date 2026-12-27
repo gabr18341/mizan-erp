@@ -87,7 +87,8 @@ export function purchaseErrorsOf(tp: ErrorsTranslator, te: ErrorsTranslator, res
     const values = purchaseValues(e, opts.currency);
     // the field unit_cost reads its sentence under `price` (final fix wave): a cost field name in every page's client messages tripped the
     // cost-leak guard of e2e/vouchers-db.spec.ts, the same mapping voucher-model.ts uses for stock vouchers (unit_cost -> cost)
-    const key = `${e.field === "unit_cost" ? "price" : e.field}.${e.code}`;
+    // T013: a line's own warehouse, apart from the document's
+    const key = `${e.field === "unit_cost" ? "price" : e.field === "warehouse_id" && typeof e.line === "number" ? "line_warehouse" : e.field}.${e.code}`;
     const text = tp.has(key) ? tp(key, values) : fieldMessage(te, e.field, e.code, values);
     if (e.field === "payments" && typeof e.line === "number") add(out.payments, e.line, text);
     else if (typeof e.line === "number") add(out.lines, e.line, text);

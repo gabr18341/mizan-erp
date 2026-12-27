@@ -54,7 +54,7 @@ const line = { itemId: "i", unitId: "u", qty: "10", unitCost: "5", batchNo: unde
 const invoice: Invoice = { requestId: "r", warehouseId: "w", supplierId: "s", supplierInvoiceNo: undefined, notes: undefined, lines: [line], extraCosts: [], payments: [{ method: "cash" as const, amount: "50", cashAccountId: "box", reference: undefined }] };
 const stored: StoredPurchase = { status: "posted", number: "PI-1", mine: true, warehouseId: "w", supplierId: "s", supplierInvoiceNo: null, invoiceDate: "2026-12-22", dueDate: null, exchangeRate: 1, orderId: null, notes: null,
   currency: "SDG", auto: { date: "2026-12-22", dueDate: null, rate: null, extraBox: "main" },
-  lines: [{ itemId: "i", unitId: "u", qty: 10, unitCost: 5, discount: 0, taxId: null, batchNo: null, expiryDate: null, orderLineId: null }], extraCosts: [], payments: [{ method: "cash", amount: 50, cashAccountId: "box", reference: null }] };
+  lines: [{ itemId: "i", unitId: "u", qty: 10, unitCost: 5, discount: 0, taxId: null, batchNo: null, expiryDate: null, orderLineId: null, warehouseId: null }], extraCosts: [], payments: [{ method: "cash", amount: 50, cashAccountId: "box", reference: null }] };
 type Invoice = Parameters<typeof purchasesService.confirmInvoice>[1];
 const post = (i: Invoice = invoice, postId = "p") => purchasesService.confirmInvoice("c", i, postId);
 const edits: Record<string, Invoice> = {
@@ -133,6 +133,11 @@ describe("a purchase invoice after a lost answer: one invoice with what was pres
     expect(await post({ ...edits.price, id: "d1" })).toMatchObject({ ok: false, detail: { by: "other", recorded: { label: "PI-d1" } } });
     expect(db.rows).toHaveLength(1);
   });
+  it("T013: so is another member's change of a line's warehouse alone", async () => {
+    const real = repo.postInvoice.getMockImplementation()!;
+    repo.postInvoice.mockImplementationOnce(async (...a: [string, string, string]) => { db.rows[0].now = { ...db.rows[0].now, lines: [{ ...db.rows[0].now.lines[0], warehouse_id: "w2" } as Payload["lines"][0]] }; return real(...a); });
+    expect(await post()).toMatchObject({ ok: false, code: "DOCUMENT_NOT_DRAFT", detail: { by: "changed" } });
+  });
   it("another member's save between this save and this post is said, not taken for this invoice", async () => {
     const real = repo.postInvoice.getMockImplementation()!;
     repo.postInvoice.mockImplementationOnce(async (...a: [string, string, string]) => { db.rows[0].now = { ...db.rows[0].now, lines: [{ ...db.rows[0].now.lines[0], qty: 99 }] }; return real(...a); });
@@ -157,6 +162,11 @@ describe("samePurchase", () => {
       more: { ...full, lines: [l, l] }, extra: { ...full, extraCosts: [] }, extraAmount: { ...full, extraCosts: [{ ...x, amount: "6" }] }, extraBy: { ...full, extraCosts: [{ ...x, paidBy: "supplier" }] }, extraBox: { ...full, extraCosts: [{ ...x, cashAccountId: "b2" }] },
       amount: { ...full, payments: [{ ...p, amount: "49" }] }, box: { ...full, payments: [{ ...p, cashAccountId: "b2" }] }, reference: { ...full, payments: [{ ...p, reference: undefined }] }, credit: { ...full, payments: [] },
     })) expect(samePurchase(i, was), what).toBe(false);
+  });
+  it("T013: each line's warehouse counts; a line without one is of the invoice's, however either side says it", () => {
+    const own = (warehouseId?: string): Invoice => ({ ...invoice, lines: [{ ...line, warehouseId }] }), was = (warehouseId: string | null): StoredPurchase => ({ ...stored, lines: [{ ...stored.lines[0], warehouseId }] });
+    expect([samePurchase(own(), was("w")), samePurchase(own(), was(null)), samePurchase(own("w"), was(null)), samePurchase(own("w2"), was("w2"))]).toEqual([true, true, true, true]);
+    expect([samePurchase(own(), was("w2")), samePurchase(own("w2"), was("w")), samePurchase(own("w2"), was("w3"))]).toEqual([false, false, false]);
   });
   it("an extra cost with no box named is the branch's own box, as the save takes it: cash that left another box is not this invoice", () => {
     const i: Invoice = { ...invoice, extraCosts: [{ amount: "5", paidBy: "cash", description: undefined, cashAccountId: undefined }] };

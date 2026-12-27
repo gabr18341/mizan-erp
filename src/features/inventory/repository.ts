@@ -6,6 +6,7 @@ import { recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { DeliveryNote } from "@/types/delivery";
+import type { ReceiptNote } from "@/types/receipt";
 import type { Database, Json } from "@/types/database";
 import type { ReportRpc } from "@/lib/inventory/reports";
 import { isAbsent, ITEM_IMAGE_BUCKET, itemImageExtension } from "@/lib/inventory/item-image";
@@ -529,6 +530,18 @@ export const stockRepo = {
     });
   },
 
+  /** One receipt paper of a purchase under RLS: who receives goods in the branch, or reads its purchases (T013). */
+  async receiptNote(companyId: string, id: string): Promise<ReceiptNote | null> {
+    const db = await createServerClient();
+    const { data: n, error } = await db.from("receipt_notes").select("id,number,kind,status,invoice_id,branch_id,warehouse_id,note_date,delivered_by,notes,reverse_date,reverse_reason,warehouses(name_ar,name_en)")
+      .eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("receipt note", error);
+    if (!n) return null;
+    const w = n.warehouses as { name_ar: string; name_en: string | null } | null;
+    return { id: n.id, number: n.number, kind: n.kind === "later" ? "later" : "immediate", status: n.status === "reversed" ? "reversed" : "posted", invoiceId: n.invoice_id, branchId: n.branch_id, warehouseId: n.warehouse_id,
+      warehouse: { nameAr: w?.name_ar ?? "", nameEn: w?.name_en ?? null }, noteDate: n.note_date, deliveredBy: n.delivered_by, notes: n.notes, reverseDate: n.reverse_date, reverseReason: n.reverse_reason };
+  },
+
   openingStockValidate: (companyId: string, rows: Json) => call((db) => db.rpc("opening_stock_validate", { p_company_id: companyId, p_rows: rows })),
   openingStockApply: (companyId: string, rows: Json) => call((db) => db.rpc("opening_stock_apply", { p_company_id: companyId, p_rows: rows })),
   openingStockUndo: (companyId: string, openingId: string, reason: string) =>
@@ -917,7 +930,7 @@ export type ReportRepo = typeof reportRepo;
 
 // ====================================================================== inventory settings (T003 9c)
 /** The permissions a company may override per role (role_override_set's whitelist, owner only). */
-export const OVERRIDABLE_PERMISSIONS = ["inventory.cost.view", "inventory.items.manage", "inventory.prices.manage", "pos.price.override", "sales.discount.approve", "inventory.voucher.post", "inventory.delivery.post"] as const;
+export const OVERRIDABLE_PERMISSIONS = ["inventory.cost.view", "inventory.items.manage", "inventory.prices.manage", "pos.price.override", "sales.discount.approve", "inventory.voucher.post", "inventory.delivery.post", "inventory.receipt.post"] as const;
 
 export const settingsRepo = {
   /**

@@ -37,6 +37,8 @@ export function errorMessage(t: ErrorsTranslator, result: ActionResult<unknown> 
   if (limit) return t(`limit.${limit.field}`);
   // T003 Task 9a: the catalog's IN_USE answers carry {field, reason}; a sentence for the pair wins over one for the reason alone
   // (a category's has_children is not an account's).
+  // `kind` says which documents when they have a sentence of their own (a saved purchase that goes into the warehouse, T013)
+  if (result.code === "IN_USE" && detail?.kind && t.has(`inUse.${detail.field}.${detail.reason}_${detail.kind}`)) return t(`inUse.${detail.field}.${detail.reason}_${detail.kind}`, valuesOf(detail));
   if (result.code === "IN_USE" && detail?.field && detail?.reason && t.has(`inUse.${detail.field}.${detail.reason}`)) {
     return t(`inUse.${detail.field}.${detail.reason}`, valuesOf(detail));
   }

@@ -5,6 +5,7 @@ import { DocumentSlips } from "@/features/inventory/components/slips/DocumentSli
 import { stockService } from "@/features/inventory/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import type { TransferShortage } from "@/lib/inventory/slips";
+import { canReadGoodsReceipts } from "@/lib/nav/sections";
 import { getShell } from "./shell-data";
 
 type Sp = Record<string, string | string[] | undefined>;
@@ -27,5 +28,5 @@ async function Slips({ companyId, sp, sourceId, shortages }: { companyId: string
   const shell = await getShell(companyId);
   if (!shell?.can.inventory) return null;
   const res = await stockService.slips(companyId, { sourceId, limit: 100 });
-  return <DocumentSlips companyId={companyId} branch={currentBranchId(sp, shell.branches)} slips={res.ok ? res.data.rows : null} shortages={shortages} />;
+  return <DocumentSlips companyId={companyId} branch={currentBranchId(sp, shell.branches)} slips={res.ok ? res.data.rows : null} shortages={shortages} receipts={canReadGoodsReceipts(shell.can)} />;
 }

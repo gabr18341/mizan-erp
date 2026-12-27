@@ -165,6 +165,25 @@ export function returnableQty(l: { id: string; qty: number; factor: number }, re
   return Math.max(0, Number((l.qty - back).toFixed(6)));
 }
 
+// ------------------------------------------------------------------ the warehouse of a line (T013)
+
+type Received = { warehouseId: string; warehouseName: string; lines: { warehouseId: string; warehouseName: string }[] };
+/** Some of its goods did not go into the invoice's own warehouse: every line then says where it went. */
+export const warehousesDiffer = (inv: Received): boolean => inv.lines.some((l) => l.warehouseId !== inv.warehouseId);
+/** The warehouses its goods went into, each once, in the order of the lines. */
+export const warehouseNames = (inv: Received): string[] =>
+  inv.lines.length === 0 ? [inv.warehouseName] : [...new Map(inv.lines.map((l) => [l.warehouseId, l.warehouseName])).values()];
+
+/** The form's lines when the invoice moves to the warehouse `id`: one that has none of its own follows; a choice of another branch, or of `id` itself, is dropped. */
+export const linesMoved = <L extends { warehouseId?: string }>(lines: L[], id: string, sameBranch: boolean): L[] =>
+  lines.map((l) => (l.warehouseId && (!sameBranch || l.warehouseId === id) ? { ...l, warehouseId: undefined } : l));
+
+/** The warehouses an invoice's goods can go back from, a return for each: first those with something left. */
+export function returnWarehouses(inv: { lines: (Received["lines"][number] & { id: string; qty: number; factor: number })[]; returnedBase: Record<string, number> }): { id: string; name: string }[] {
+  const all = [...new Map(inv.lines.map((l) => [l.warehouseId, l.warehouseName]))].map(([id, name]) => ({ id, name, left: inv.lines.some((l) => l.warehouseId === id && returnableQty(l, inv.returnedBase) > 0) }));
+  return [...all.filter((w) => w.left), ...all.filter((w) => !w.left)].map(({ id, name }) => ({ id, name }));
+}
+
 // ------------------------------------------------------------------ a supplier payment's plan (decision D of 20270120000006)
 
 /** One debt of report_ap_aging {supplier_id} items: an invoice or a credit line (an opening balance). */

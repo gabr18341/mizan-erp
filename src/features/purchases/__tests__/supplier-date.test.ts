@@ -65,7 +65,7 @@ describe("what is sent, and a lost answer", () => {
   });
   it("the invoice an earlier press recorded is the one on the screen only with the same date", () => {
     const p: StoredPurchase = { status: "posted", number: "P", mine: true, warehouseId: U(2), supplierId: U(3), supplierInvoiceNo: null, supplierInvoiceDate: "2026-12-01", invoiceDate: T, dueDate: "2026-12-31", exchangeRate: 1, orderId: null, notes: null,
-      currency: "SDG", auto: { date: T, dueDate: "2026-12-31", rate: null, extraBox: null }, lines: [{ itemId: U(4), unitId: U(5), qty: 1, unitCost: 5, discount: 0, taxId: null, batchNo: null, expiryDate: null, orderLineId: null }], extraCosts: [], payments: [] };
+      currency: "SDG", auto: { date: T, dueDate: "2026-12-31", rate: null, extraBox: null }, lines: [{ itemId: U(4), unitId: U(5), qty: 1, unitCost: 5, discount: 0, taxId: null, batchNo: null, expiryDate: null, orderLineId: null, warehouseId: null }], extraCosts: [], payments: [] };
     expect(samePurchase(input({ supplierInvoiceDate: "2026-12-01" }), p)).toBe(true);
     expect(samePurchase(input({ supplierInvoiceDate: "2026-12-02" }), p)).toBe(false);
     expect(samePurchase(input({ supplierInvoiceDate: null }), p)).toBe(false);

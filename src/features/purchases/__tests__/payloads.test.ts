@@ -17,8 +17,8 @@ describe("the purchase invoice payload (20270120000004 D)", () => {
   it("sends the discount typed as a percent as the fraction the RPC stores (carry 4)", () => {
     const p = invoicePayload({ ...base, lines: [{ ...line, discountPercent: "12.5" }, line] });
     expect(p.ok && (p.payload as { lines: Record<string, unknown>[] }).lines).toEqual([
-      { item_id: line.itemId, unit_id: line.unitId, qty: 10, unit_cost: 10, discount: "0.125" },
-      { item_id: line.itemId, unit_id: line.unitId, qty: 10, unit_cost: 10 },
+      { item_id: line.itemId, unit_id: line.unitId, qty: 10, unit_cost: 10, discount: "0.125", warehouse_id: null },
+      { item_id: line.itemId, unit_id: line.unitId, qty: 10, unit_cost: 10, warehouse_id: null },
     ]);
   });
   it("refuses a percent the column cannot hold with the server's own shape, on its line", () => {
@@ -64,6 +64,15 @@ describe("the other payloads", () => {
     expect(orderPayload({ id: "o", requestId: "r", status: "sent" })).toEqual({ id: "o", request_id: "r", status: "sent" });
     expect(orderPayload({ requestId: "r", warehouseId: "w", supplierId: "s", lines: [{ itemId: "i", unitId: "u", qty: "3", unitCost: undefined, note: undefined }] }))
       .toEqual({ request_id: "r", warehouse_id: "w", supplier_id: "s", lines: [{ item_id: "i", unit_id: "u", qty: 3 }] });
+  });
+  it("T013: every line names its warehouse, null for the invoice's, so the server can tell this page from one older than the system", () => {
+    const p = invoicePayload({ ...base, lines: [line, { ...line, warehouseId: "w2" }] });
+    expect(p.ok && (p.payload as { lines: { warehouse_id: string | null }[] }).lines.map((l) => l.warehouse_id)).toEqual([null, "w2"]);
+    const parsed = invoiceSchema.safeParse({ ...base, lines: [{ ...line, warehouseId: base.warehouseId }] });
+    expect(parsed.success && parsed.data.lines[0].warehouseId).toBe(base.warehouseId);
+  });
+  it("T013: a return of an invoice's goods names the warehouse they leave", () => {
+    expect(returnPayload({ kind: "goods", invoiceId: "i", warehouseId: "w2", lines: [{ originalLineId: "l", qty: "2" }] })).toEqual({ kind: "goods", invoice_id: "i", warehouse_id: "w2", lines: [{ original_line_id: "l", qty: 2 }] });
   });
   it("a return sends only the keys of its kind (a key of the other kind is refused not_allowed)", () => {
     expect(returnPayload({ kind: "goods", invoiceId: "i", supplierId: "s", lines: [{ originalLineId: "l", qty: "2" }] }))

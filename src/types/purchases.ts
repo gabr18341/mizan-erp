@@ -81,6 +81,8 @@ export type PurchaseInvoiceLine = {
   id: string; lineNo: number; itemId: string; itemCode: string; itemName: string; unitId: string; unitName: string; qty: number; factor: number; baseQty: number;
   unitCost: number; discount: number; taxId: string | null; gross: number; discountAmount: number; net: number; taxAmount: number; lineTotal: number;
   batchNo: string | null; expiryDate: string | null; batchId: string | null; orderLineId: string | null; unitCostBase: number | null; allocatedExtra: number | null; note: string | null; trackBatches: boolean;
+  /** T013: where it is received: its own warehouse, else the invoice's */
+  warehouseId: string; warehouseName: string;
 };
 export type ExtraCost = { lineNo: number; description: string | null; amount: number; paidBy: "cash" | "supplier"; cashAccountId: string | null; accountId: string };
 export type InvoicePayment = { lineNo: number; method: string; cashAccountId: string | null; currency: Currency; amount: number; reference: string | null };
@@ -111,7 +113,8 @@ export type StoredPurchase = {
   exchangeRate: number | null; orderId: string | null; notes: string | null; currency: string;
   /** what the server fills when the form leaves it out: the day of the post, the date + the supplier's terms, the rate of the date */
   auto: { date: string | null; dueDate: string | null; rate: number | null; extraBox: string | null };
-  lines: { itemId: string; unitId: string; qty: number; unitCost: number; discount: number; taxId: string | null; batchNo: string | null; expiryDate: string | null; orderLineId: string | null }[];
+  lines: { itemId: string; unitId: string; qty: number; unitCost: number; discount: number; taxId: string | null; batchNo: string | null; expiryDate: string | null; orderLineId: string | null;
+    /** null: the invoice's */ warehouseId: string | null }[];
   extraCosts: { description: string | null; amount: number; paidBy: string; cashAccountId: string | null }[];
   payments: { method: string; amount: number; cashAccountId: string | null; reference: string | null }[];
 };

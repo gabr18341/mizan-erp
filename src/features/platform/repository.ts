@@ -588,6 +588,7 @@ export const platformRepo = {
         stockVoucher: has.has("inventory.voucher"),
         stockVoucherPost: has.has("inventory.voucher.post"),
         deliveryPost: has.has("inventory.delivery.post"),
+        goodsReceiptPost: has.has("inventory.receipt.post"),
         salesCreate: has.has("sales.invoice.create"),
         salesPost: has.has("sales.invoice.post"),
         receiptPost: has.has("sales.receipt.post"),
