@@ -78,3 +78,6 @@ begin
   end loop;
   return o || (select count(*) from audit.log where company_id = c);
 end $$;
+-- a refusal in one line: its code, then each field error as line.field/code(reason)
+create or replace function tests.lat_errs(e jsonb) returns text language sql immutable as $$
+  select coalesce(e ->> 'code', 'ok') || coalesce(' ' || (select string_agg(coalesce((x ->> 'line') || '.', '') || (x ->> 'field') || '/' || (x ->> 'code') || coalesce('(' || (x ->> 'reason') || ')', ''), ' ' order by o) from jsonb_array_elements(e #> '{detail,errors}') with ordinality q(x, o)), '') $$;

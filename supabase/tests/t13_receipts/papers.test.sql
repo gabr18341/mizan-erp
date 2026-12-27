@@ -223,7 +223,7 @@ begin
     return next is((q -> 'note', q ->> 'number', q ->> 'source', q ->> 'direction', q #>> '{party,name}'),
       (jsonb_build_object('id', g.id, 'number', g.number, 'kind', 'immediate', 'invoice_id', v, 'invoice_number', p ->> 'number'), p ->> 'number', 'purchase_invoice'::text, 'in'::text, 'مورد الخرطوم'::text), g.number || ': the invoice''s number, its paper''s, the supplier''s name');
   end loop;
-  return next is(s::text ~ '1815|1980|1100|SUP-771|"(value|unit_cost|total)"', false, 'no figure and not the supplier''s own number');
+  return next is(regexp_replace(s::text, '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '#', 'g') ~ '1815|1980|1100|SUP-771|"(value|unit_cost|total)"', false, 'no figure and not the supplier''s own number');
   return next is(jsonb_array_length(public.report_stock_slips(c, '{"number": "GRN-MAIN-000002"}') -> 'rows'), 2, 'found by the paper''s number: the slips of its purchase');
   return next is(jsonb_array_length(public.report_stock_slips(c, '{"number": "GRN-MAIN-000009"}') -> 'rows'), 0, 'a number never given finds none');
   return next is(jsonb_array_length(public.report_stock_slips(c, jsonb_build_object('number', p ->> 'number')) -> 'rows'), 2, 'the purchase''s own number as before');

@@ -103,6 +103,12 @@ test("every replaced text and its replacement are the ones listed in t13-marks.t
   if (process.env.UPDATE_T13_MARKS === "1" && !process.env.CI) fs.writeFileSync(at, list);
   assert.equal(list, fs.readFileSync(at, "utf8"));
 });
+test("the backfill of 1144 is one text wherever it runs", () => {
+  const blocks = (s) => s.match(/^-- ==== BEGIN BACKFILL T13-1144 ====\n[\s\S]*?^-- ==== END BACKFILL T13-1144 ====$/gm) ?? [];
+  const every = [...all.flatMap((f) => blocks(read(f))), ...blocks(fs.readFileSync(path.join(dir, "..", "tests", "t13_later_state", "state.test.sql"), "utf8"))];
+  assert.equal(every.length, 3);
+  assert.equal(new Set(every).size, 1);
+});
 test("PR 1, file 2 changes functions alone: no table, column, policy, row or right but the new function's", () => {
   const f = all.find((x) => /^20270130000002_/.test(x)), text = read(f);
   const rest = [...text.matchAll(/^create (?:or replace )?function ([a-z_]+\.\w+)\(/gm)].reduce((s, [, x]) => s.replace(definition(s, x), () => ""), text).replace(/--[^\n]*/g, "").replace(/\s+/g, " ").trim();

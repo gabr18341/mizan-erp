@@ -90,7 +90,9 @@ declare
   c uuid := (tests.acc_new_company('dla3@x.test', 'other') ->> 'company')::uuid; n bigint; v_own uuid; i int;
 begin
   perform tests.as_postgres();
-  -- the company as it was before the release, with an account of its own under the code
+  -- the company as it was before the release (and before T013's 1144), with an account of its own under the code
+  delete from public.account_mappings where company_id = c and key = 'purchases_in_transit';
+  delete from public.accounts where company_id = c and system_key = 'purchases_in_transit';
   delete from public.account_mappings where company_id = c and key = 'inventory_undelivered';
   delete from public.accounts where company_id = c and system_key = 'inventory_undelivered';
   insert into public.accounts (company_id, parent_id, code, name_ar, type, normal_balance) values (c, tests.ca_code(c, '114'), '1143', 'مخزن الشمال', 'asset', 'debit') returning id into v_own;
