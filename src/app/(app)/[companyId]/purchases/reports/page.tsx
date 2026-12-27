@@ -23,6 +23,8 @@ import { supplierFilterQuery, supplierFilters } from "@/features/purchases/suppl
 import { purchasesService } from "@/features/purchases/service";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { countryName } from "@/lib/text/countries";
+import { errorMessage } from "@/lib/actions/error-message";
+import { filterPeriod } from "@/lib/inventory/reports";
 import { branchKeep, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import type { PurchasesSummaryGroup } from "@/types/purchases";
 import { purchaseShell } from "../purchases-ctx";
@@ -30,8 +32,6 @@ import { companyLetterhead } from "../../print-letterhead";
 import { BranchEmpty, BranchNote } from "@/components/BranchNote";
 import { branchScope } from "@/lib/branch/list-scope";
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : undefined);
 const TABS = ["day", "supplier", "item", "aging"] as const;
 
 export default function PurchaseReportsPage({ params, searchParams }: PageProps<"/[companyId]/purchases/reports">) {
@@ -54,14 +54,16 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const money = moneyOn((await getLocale()) === "en"); // the page's table is the printed one
   const tab = TABS.find((x) => x === sp.group) ?? "day";
   const branch = currentBranchId(sp, shell.branches);
-  const range = { from: pick(sp.from), to: pick(sp.to), branchIds: branch ? [branch] : undefined };
+  const period = filterPeriod(sp);
+  const held = tab !== "aging" && period.blocked; // the aging is as of today: it has no period
+  const range = { from: period.from, to: period.to, branchIds: branch ? [branch] : undefined };
   // T009: the two tabs that list suppliers may show one kind, country or category of them
   const listsSuppliers = tab === "supplier" || tab === "aging";
   const of = supplierFilters((k) => (listsSuppliers ? sp[k] : undefined)), ofQuery = supplierFilterQuery(of);
   const categories = listsSuppliers ? await partiesService.categories(companyId, "supplier") : [];
   const agingAllowed = !!(shell.can.purchasePayment || shell.can.suppliersManage);
   const [summary, aging, letterhead] = await Promise.all([
-    tab === "aging" ? null : purchasesService.summary(companyId, { ...range, ...of, groupBy: tab as PurchasesSummaryGroup }),
+    tab === "aging" || held ? null : purchasesService.summary(companyId, { ...range, ...of, groupBy: tab as PurchasesSummaryGroup }),
     tab === "aging" && agingAllowed ? purchasesService.apAging(companyId, { branchIds: range.branchIds, ...of }) : null,
     companyLetterhead(companyId),
   ]);
@@ -71,13 +73,15 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
     part: !!(answer ?? aging)?.truncated });
   const base = `/${companyId}/purchases/reports`;
   const scope = branchScope(shell, sp, base);
-  const query = `${range.from ? `&from=${range.from}` : ""}${range.to ? `&to=${range.to}` : ""}${branch ? `&branch=${branch}` : ""}`;
+  const carried = new URLSearchParams({ ...period.params, ...(branch ? { branch } : {}) }).toString(), query = carried && `&${carried}`;
   const ofKeep = { ...(of.kind ? { kind: of.kind } : {}), ...(of.country ? { country: of.country } : {}), ...(of.categoryId ? { category: of.categoryId } : {}) };
   const [ts, locale] = await Promise.all([getTranslations("purchases.suppliers"), getLocale()]);
   const category = categories.find((g) => g.id === of.categoryId);
   const ofNames = [of.kind ? ts(of.kind === "local" ? "kindLocal" : "kindImported") : "", of.country ? countryName(of.country, locale) : "", category ? (locale === "en" && category.nameEn ? category.nameEn : category.nameAr) : ""].filter(Boolean).join(" · ");
+  const terr = await getTranslations("errors");
   let body;
-  if (tab === "aging") {
+  if (held && !period.inverted) body = null; // a refused date is said at its field
+  else if (tab === "aging") {
     if (!agingAllowed) body = <Restricted title={t("group.aging")}>{t("agingWho")}</Restricted>;
     else if (!aging) body = <PageState tone="error">{t("failed")}</PageState>;
     else if (aging.rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
@@ -96,7 +100,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
         </Stack>
       );
     }
-  } else if (!summary?.ok) body = <PageState tone="error">{t("failed")}</PageState>;
+  } else if (!summary?.ok) body = <PageState tone="error">{period.inverted ? terr("form.from.after_to") : summary?.code === "VALIDATION_FAILED" ? errorMessage(terr, summary) : t("failed")}</PageState>;
   else if (summary.data.rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   else {
     const s = summary.data;
@@ -119,16 +123,16 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   }
   return (
     <Stack gap="lg">
-      <PageHeader noPrint title={t("title")} intro={t("intro")} actions={<Actions><PrintAction label={t("print")} /></Actions>} />
+      <PageHeader noPrint title={t("title")} intro={t("intro")} actions={held ? undefined : <Actions><PrintAction label={t("print")} /></Actions>} />
       <NoPrint>
-        {tab !== "aging" ? <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={{ group: tab, ...(branch ? { branch } : {}), ...ofKeep }}
+        {tab !== "aging" ? <RangeFilter action={base} period={period} keep={{ group: tab, ...(branch ? { branch } : {}), ...ofKeep }}
           labels={{ from: t("from"), to: t("to"), apply: t("apply") }} /> : null}
       </NoPrint>
       {listsSuppliers ? (
         <NoPrint>
           <Card>
             <Form key={ofQuery} action={base}>
-              {Object.entries({ group: tab, ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...branchKeep(branch) }).map(([k, v]) => <HiddenInput key={k} name={k} value={v} />)}
+              {Object.entries({ group: tab, ...period.params, ...branchKeep(branch) }).map(([k, v]) => <HiddenInput key={k} name={k} value={v} />)}
               <FilterBar>
                 <SupplierFilterFields value={of} categories={categories} />
                 <Button type="submit">{t("apply")}</Button>
@@ -141,7 +145,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
       <NoPrint><BranchNote scope={scope} /></NoPrint>
       <Tabs label={t("groupLabel")} active={tab} items={TABS.map((g) => ({ id: g, label: t(`group.${g}`), href: hrefWithBranch(`${base}?group=${g}${query}`, branch) }))} />
       {body}
-      <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`group.${tab}`)}`} scope={printed} />
+      {held ? null : <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`group.${tab}`)}`} scope={printed} />}
     </Stack>
   );
 }

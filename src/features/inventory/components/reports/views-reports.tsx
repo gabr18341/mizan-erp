@@ -175,7 +175,7 @@ function Filters({ keepReturn, kind, ctx, query, errors, raw, warehouses, catego
         {ctx.branchId ? <HiddenInput name="branch" value={ctx.branchId} /> : null}
         {keepReturn ? <HiddenInput name="return" value={keepReturn} /> : null}
         <DescriptionList items={[{ term: t("filters.branch"), value: <><Text as="span" testId="report-scope">{ctx.scopeLabel}</Text> <Text variant="meta" as="span">{t("filters.branchHint")}</Text></> }]} />
-        <FilterBar>
+        <FilterBar dates={f.includes("from") || f.includes("to")}>
           {f.includes("item") ? (
             <CodeInput label={t("filters.item")} name="item" defaultValue={query.itemCode ?? ""} maxLength={60} required={REPORT_DEFS[kind].itemRequired} />
           ) : null}

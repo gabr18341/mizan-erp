@@ -13,6 +13,8 @@ import { PageHeader } from "@/components/ui/text";
 import { CsvDownload } from "@/features/purchases/components/CsvDownload";
 import { moneyOn } from "@/lib/print/money";
 import { qty } from "@/features/sales/components/format";
+import { errorMessage } from "@/lib/actions/error-message";
+import { filterPeriod } from "@/lib/inventory/reports";
 import { hrService } from "@/features/hr/service";
 import { RangeFilter } from "@/features/sales/components/RangeFilter";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
@@ -22,8 +24,6 @@ import { companyLetterhead } from "../../print-letterhead";
 import { BranchEmpty, BranchNote } from "@/components/BranchNote";
 import { branchScope } from "@/lib/branch/list-scope";
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : undefined);
 const TABS = ["payroll", "advances", "attendance", "leave"] as const;
 type Tab = (typeof TABS)[number];
 const GROUPS = ["branch", "month", "employee"] as const;
@@ -58,11 +58,13 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   const tab = tabs.find((x) => x === sp.tab) ?? tabs[0];
   const group = GROUPS.find((g) => g === sp.group) ?? "branch";
   const branch = currentBranchId(sp, shell.branches);
-  const range = { from: pick(sp.from), to: pick(sp.to) };
+  const period = filterPeriod(sp);
+  const held = (tab === "payroll" || tab === "attendance") && period.blocked; // the other tabs have no period
+  const range = { from: period.from, to: period.to };
   const year = typeof sp.year === "string" && /^\d{4}$/.test(sp.year) ? Number(sp.year) : undefined;
   const branchIds = branch ? [branch] : undefined;
   const name = tab === "payroll" ? "payroll_summary" : tab === "leave" ? "leave_balances" : tab;
-  const [res, letterhead] = await Promise.all([hrService.report(companyId, name, {
+  const [res, letterhead] = await Promise.all([held ? { data: null, code: null, detail: undefined } : hrService.report(companyId, name, {
     branch_ids: branchIds,
     ...(tab === "payroll" ? { from: range.from, to: range.to, group_by: group } : {}),
     ...(tab === "attendance" ? { from: range.from, to: range.to } : {}),
@@ -108,10 +110,13 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
     ], part: !!res.data?.truncated });
   const base = `/${companyId}/hr/reports`;
   const keep = { tab, ...(tab === "payroll" ? { group } : {}), ...(branch ? { branch } : {}) };
-  const query = (extra: Record<string, string>) => `${base}?${new URLSearchParams({ ...keep, ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}), ...extra })}`;
+  const query = (extra: Record<string, string>) => `${base}?${new URLSearchParams({ ...keep, ...period.params, ...extra })}`;
   const scope = branchScope(shell, sp, base);
+  const terr = await getTranslations("errors");
   let body: ReactNode;
-  if (!res.data) body = <PageState tone="error">{res.code === "INSUFFICIENT_PERMISSION" ? t("who") : t("failed")}</PageState>;
+  if (held && !period.inverted) body = null; // a refused date is said at its field
+  else if (!res.data) body = <PageState tone="error">{held ? terr("form.from.after_to") : res.code === "INSUFFICIENT_PERMISSION" ? t("who")
+    : res.code === "VALIDATION_FAILED" ? errorMessage(terr, { ok: false, code: res.code, detail: res.detail }) : t("failed")}</PageState>;
   else if (rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   else {
     body = (
@@ -126,16 +131,16 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
   }
   return (
     <Stack gap="lg">
-      <PageHeader noPrint title={t("title")} intro={t("intro")} actions={<Actions><PrintAction label={t("print")} /></Actions>} />
+      <PageHeader noPrint title={t("title")} intro={t("intro")} actions={held ? undefined : <Actions><PrintAction label={t("print")} /></Actions>} />
       <NoPrint><BranchNote scope={scope} /></NoPrint>
       <Tabs label={t("tabsLabel")} active={tab} items={tabs.map((x) => ({ id: x, label: t(`tab.${x}`), href: hrefWithBranch(`${base}?tab=${x}`, branch) }))} />
       <NoPrint>
-        {tab === "payroll" || tab === "attendance" ? <RangeFilter action={base} from={range.from ?? ""} to={range.to ?? ""} keep={keep}
+        {tab === "payroll" || tab === "attendance" ? <RangeFilter action={base} period={period} keep={keep}
           labels={{ from: t("from"), to: t("to"), apply: t("apply") }} /> : null}
         {tab === "payroll" ? <Tabs label={t("groupLabel")} active={group} items={GROUPS.map((g) => ({ id: g, label: t(`group.${g}`), href: query({ group: g }) }))} /> : null}
       </NoPrint>
       {body}
-      <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`tab.${tab}`)}`} scope={printed} />
+      {held ? null : <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`tab.${tab}`)}`} scope={printed} />}
     </Stack>
   );
 }

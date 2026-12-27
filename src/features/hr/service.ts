@@ -1,6 +1,7 @@
 import "server-only";
 import { nameKept, nameRecorded, unlessMade } from "@/lib/actions/recorded";
 import type { Earlier } from "@/lib/actions/recorded";
+import type { ErrorCode } from "@/lib/actions/result";
 import type { Json } from "@/types/database";
 import type { AdvanceRow, ReportResult } from "@/types/hr";
 import { hrRepo } from "./repository";
@@ -128,9 +129,9 @@ export const hrService = {
   },
   /** A report's result, or null when the member may not read it (INSUFFICIENT_PERMISSION) or it failed; `code` says which. */
   async report(companyId: string, name: "payroll_summary" | "advances" | "attendance" | "leave_balances", filters: Record<string, Json | undefined>):
-    Promise<{ data: ReportResult | null; code: string | null }> {
+    Promise<{ data: ReportResult | null; code: ErrorCode | null; detail?: unknown }> {
     const res = await repo.report(companyId, name, compact(filters));
-    return res.ok ? { data: res.data as unknown as ReportResult, code: null } : { data: null, code: res.code };
+    return res.ok ? { data: res.data as unknown as ReportResult, code: null } : { data: null, code: res.code, detail: res.detail };
   },
 
   setSettings: (companyId: string, i: { absenceDivisor?: number; overtimeRate?: string; graceMinutes?: number; unit?: "minute" | "hour" }) =>

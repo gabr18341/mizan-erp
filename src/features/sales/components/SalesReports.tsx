@@ -13,9 +13,11 @@ import type { BranchScope } from "@/lib/branch/list-scope";
 export const REPORT_TABS: (SummaryGroup | "profit")[] = ["day", "branch", "cashier", "item", "category", "customer", "payment_method", "profit"];
 
 /** Sales by day / branch / cashier / item / category / customer / payment method, and item profitability (PRD 07 §4). */
-export async function SalesReports({ base, active, query, summary, profit, profitAllowed, scope }: {
+export async function SalesReports({ base, active, query, summary, profit, profitAllowed, scope, held = false, problem = null }: {
   /** the list is narrowed to the shell's branch: its empty state says so (rule R42) */
   scope?: BranchScope | null;
+  /** the period was not read: no table; `problem` says why when no field does */
+  held?: boolean; problem?: string | null;
   base: string; active: SummaryGroup | "profit"; query: string;
   summary: SalesSummary | null; profit: ItemProfitability | null; profitAllowed: boolean;
 }) {
@@ -23,9 +25,10 @@ export async function SalesReports({ base, active, query, summary, profit, profi
   const money = moneyOn(locale === "en"); // the page's table is the printed one
   const tabs = REPORT_TABS.filter((g) => g !== "profit" || profitAllowed).map((g) => ({ id: g, label: t(`group.${g}`), href: `${base}?group=${g}${query}` }));
   let body;
-  if (active === "profit") {
+  if (held && !problem) body = null; // a refused date is said at its field
+  else if (active === "profit") {
     if (!profitAllowed) body = <Restricted title={t("group.profit")}>{t("profitRestricted")}</Restricted>;
-    else if (!profit) body = <PageState tone="error">{t("failed")}</PageState>;
+    else if (!profit) body = <PageState tone="error">{problem ?? t("failed")}</PageState>;
     else if (profit.rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
     else body = (
       <DataTable label={t("group.profit")} rows={profit.rows} rowKey={(r) => r.key} columns={[
@@ -38,7 +41,7 @@ export async function SalesReports({ base, active, query, summary, profit, profi
       ]} footer={{ item: t("total"), sales: <bdi dir="ltr">{money(profit.totals.sales)}</bdi>, cost: <bdi dir="ltr">{money(profit.totals.cost)}</bdi>,
         margin: <bdi dir="ltr">{money(profit.totals.margin)}</bdi> }} />
     );
-  } else if (!summary) body = <PageState tone="error">{t("failed")}</PageState>;
+  } else if (!summary) body = <PageState tone="error">{problem ?? t("failed")}</PageState>;
   else if (summary.rows.length === 0) body = <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty>;
   else {
     const label = (r: SalesSummary["rows"][number]) =>

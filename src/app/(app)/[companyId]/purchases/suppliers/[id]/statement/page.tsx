@@ -22,11 +22,9 @@ import { day, money as appMoney } from "@/features/purchases/components/format";
 import { moneyOn, paperCurrency } from "@/lib/print/money";
 import { purchasesService } from "@/features/purchases/service";
 import { withReturn } from "@/lib/nav/return-path";
+import { filterPeriod } from "@/lib/inventory/reports";
 import { purchaseShell } from "../../../purchases-ctx";
 import { branchKeep, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
-
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const pick = (v: string | string[] | undefined) => (typeof v === "string" && DAY.test(v) ? v : null);
 
 export default function StatementPage({ params, searchParams }: PageProps<"/[companyId]/purchases/suppliers/[id]/statement">) {
   return (
@@ -45,13 +43,25 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
   const { shell, refusal } = await purchaseShell(companyId, () => true);
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [from, to] = [pick(sp.from), pick(sp.to)];
+  const period = filterPeriod(sp);
+  const [from, to] = [period.from ?? null, period.to ?? null];
   const [t, tp, te, tx, tPrint, supplier, res, letterhead] = await Promise.all([getTranslations("purchases.statement"), getTranslations("purchases.errors"), getTranslations("errors"), getTranslations("exports"),
-    getTranslations("printDoc"), purchasesService.supplier(companyId, id), purchasesService.statement(companyId, id, from, to), companyLetterhead(companyId)]);
+    getTranslations("printDoc"), purchasesService.supplier(companyId, id), period.blocked ? null : purchasesService.statement(companyId, id, from, to), companyLetterhead(companyId)]);
   if (!supplier) notFound();
-  const here = hrefWithBranch(withReturn(`/${companyId}/purchases/suppliers/${id}/statement`, null, { ...(from ? { from } : {}), ...(to ? { to } : {}) }), currentBranchId(sp, shell.branches));
+  const here = hrefWithBranch(withReturn(`/${companyId}/purchases/suppliers/${id}/statement`, null, { ...period.params }), currentBranchId(sp, shell.branches));
   const phoneHref = shell.can.suppliersManage ? hrefWithBranch(withReturn(`/${companyId}/purchases/suppliers/${id}`, here, { focus: "phone" }), currentBranchId(sp, shell.branches)) : null;
-  if (!res.ok) return <PageState tone="error">{purchaseMessage(tp, te, res)}</PageState>;
+  const filter = <RangeFilter action={`/${companyId}/purchases/suppliers/${id}/statement`} period={period} keep={branchKeep(currentBranchId(sp, shell.branches))} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />;
+  // nothing was read, or the database refused it: the filter stays, to correct the dates (a refused date is said at its field)
+  if (!res || !res.ok) {
+    const problem = res ? purchaseMessage(tp, te, res) : period.inverted ? te("form.from.after_to") : null;
+    return (
+      <Stack gap="lg">
+        <PageHeader noPrint title={t("title", { name: supplier.name })} />
+        <NoPrint>{filter}</NoPrint>
+        {problem ? <PageState tone="error">{problem}</PageState> : null}
+      </Stack>
+    );
+  }
   const st = res.data;
   const cur = st.currency;
   const en = (await getLocale()) === "en";
@@ -70,9 +80,7 @@ async function Statement({ params, searchParams }: { params: Promise<{ companyId
             <PrintAction label={t("print")} paper="a4" running={supplier.name} />
           </Actions>
         )} />
-      <NoPrint>
-        <RangeFilter action={`/${companyId}/purchases/suppliers/${id}/statement`} from={from ?? ""} to={to ?? ""} keep={branchKeep(currentBranchId(sp, shell.branches))} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} />
-      </NoPrint>
+      <NoPrint>{filter}</NoPrint>
       <NoPrint>
         <StatementShare phone={supplier.phone} title={t("smsTitle", { name: supplier.name })} lines={last} phoneHref={phoneHref}
           balance={t("smsBalance", { amount: appMoney(st.closing_balance, cur), date: day(st.to ?? "") })} />

@@ -25,10 +25,13 @@ async function Audit({ params, searchParams }: { params: Promise<{ companyId: st
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const [t, ts, shell] = await Promise.all([getTranslations("settings.audit"), getTranslations("settings"), getShell(companyId)]);
   if (!shell?.can.auditView) return <NoPermission />;
-  const { filters, form, invalid } = auditFilters(sp, COMPANY_TZ);
+  const { filters, form, invalid, inverted } = auditFilters(sp, COMPANY_TZ);
   const branch = currentBranchId(sp, shell.branches);
   const base = `/${companyId}/settings/audit`;
-  const [page, people] = await Promise.all([auditService.page(companyId, filters), auditService.people(companyId)]);
+  // a start after the end reads nothing (the field says it)
+  const [page, people] = await Promise.all([
+    inverted ? { ok: true as const, operations: [], next: null } : auditService.page(companyId, filters), auditService.people(companyId),
+  ]);
   const names = page.ok ? await auditService.names(companyId, page.operations) : null;
   if (!page.ok && page.code === "INSUFFICIENT_PERMISSION") return <NoPermission />;
   return (
@@ -36,7 +39,7 @@ async function Audit({ params, searchParams }: { params: Promise<{ companyId: st
       <PageHeader eyebrow={ts("eyebrow")} title={t("title")} intro={t("intro")} />
       {page.ok && names ? (
         <AuditLog base={base} keep={branchKeep(branch)} operations={page.operations} names={names} types={auditTypes(shell.can)}
-          hrefOf={(path) => hrefWithBranch(`/${companyId}/${path}`, branch)} form={form} invalid={invalid} people={people}
+          hrefOf={(path) => hrefWithBranch(`/${companyId}/${path}`, branch)} form={form} invalid={invalid} inverted={inverted} people={people}
           firstHref={filters.cursor ? hrefWithBranch(auditHref(base, form, null), branch) : null} nextHref={page.next ? hrefWithBranch(auditHref(base, form, page.next), branch) : null} />
       ) : <PageState tone="error">{!page.ok && page.code === "VALIDATION_FAILED" ? t("badFilter") : t("failed")}</PageState>}
     </Stack>

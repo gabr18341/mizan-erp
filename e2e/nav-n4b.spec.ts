@@ -161,4 +161,33 @@ test.describe("nav round N4b screens", () => {
     await expect(page).toHaveURL(/\/sales\/customers\/[0-9a-f-]{36}/);
     await expect(page.getByRole("heading", { name: /عميل التدقيق/ }).first()).toBeVisible({ timeout: 20_000 });
   });
+
+  // Owner's test, 27 Dec: the page sends the date field's own text (day/month/year), which the log's filter refused
+  test("the audit log applies two dates typed in the page", async ({ page }) => {
+    const w = await world(page);
+    must(await w.owner.rpc("customer_upsert", { p_company_id: w.companyId, p_customer: { name: "عميل التاريخ", currency: "SDG" } }), "customer");
+    const day = (offset: number) => new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Khartoum", day: "2-digit", month: "2-digit", year: "numeric" })
+      .format(new Date(Date.now() + offset * 86_400_000));
+    await page.goto(`/${w.companyId}/settings/audit`);
+    const from = page.getByRole("textbox", { name: "من تاريخ" }), to = page.getByRole("textbox", { name: "إلى تاريخ" });
+    const lines = page.getByTestId(/^audit-\d+$/);
+    const apply = async (a: string, b: string) => {
+      await from.fill("");
+      await from.pressSequentially(a.replaceAll("/", ""));
+      await to.fill("");
+      await to.pressSequentially(b.replaceAll("/", ""));
+      await page.getByRole("button", { name: "اعرض" }).click();
+      await expect(page).toHaveURL(new RegExp(`from=${encodeURIComponent(a)}&to=${encodeURIComponent(b)}`));
+      await expect(from).toHaveValue(a);
+      await expect(to).toHaveValue(b);
+    };
+    const refused = page.getByText(/اكتب التاريخ بالشكل|تُجوهل عامل تصفية/);
+    await apply(day(-1), day(0));
+    await expect(lines.filter({ hasText: "إضافة العميل عميل التاريخ" })).toHaveCount(1);
+    await expect(refused).toHaveCount(0);
+    // days before the company existed: nothing, so the dates did reach the read
+    await apply("01/01/2020", "02/01/2020");
+    await expect(lines).toHaveCount(0);
+    await expect(refused).toHaveCount(0);
+  });
 });

@@ -346,6 +346,8 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 .mz-date__pick { flex: none; width: 48px; justify-content: center; padding: 0; }
 .mz-date__native { position: absolute; inset-block: 0; inset-inline-end: 0; width: 48px; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; }
 .mz-date__native:disabled { cursor: not-allowed; }
+/* room for day/month/year beside the calendar button (the audit log, owner's test 27 Dec: the year was cut) */
+.mz-date-filters { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
 
 /* ---- shared components added for the stock documents (T003 9b) ---- */
 /* Tabs: views of a list as links; the current one is underlined and bold, not only coloured */

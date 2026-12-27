@@ -7,11 +7,10 @@ import { PageHeader } from "@/components/ui/text";
 import { AttendanceToday } from "@/features/hr/components/AttendanceToday";
 import { hrService } from "@/features/hr/service";
 import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
+import { filterDate } from "@/lib/inventory/reports";
 import { hrShell } from "../hr-ctx";
 import { BranchEmpty, BranchNote } from "@/components/BranchNote";
 import { branchScope } from "@/lib/branch/list-scope";
-
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export default function AttendancePage({ params, searchParams }: PageProps<"/[companyId]/hr/attendance">) {
   return (
@@ -31,7 +30,8 @@ async function Attendance({ params, searchParams }: { params: Promise<{ companyI
   if (refusal || !shell) return refusal;
   const zone = await hrService.companyZone(companyId);
   const today = todayIso(zone);
-  const day = typeof sp.day === "string" && DAY.test(sp.day) && sp.day <= today ? sp.day : today;
+  const asked = filterDate(typeof sp.day === "string" ? sp.day : undefined);
+  const day = asked && asked <= today ? asked : today;
   const branch = currentBranchId(sp, shell.branches);
   const [t, employees, stored, leaveTypes] = await Promise.all([
     getTranslations("hr.attendance"), hrService.employees(companyId, { status: "all", branchId: branch ?? undefined }), hrService.attendanceDay(companyId, day),
