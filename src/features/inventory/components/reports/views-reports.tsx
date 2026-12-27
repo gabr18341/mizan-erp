@@ -285,6 +285,7 @@ function Body({ view, ctx, t, tc, item, warehouses }: { view: ReportView; ctx: R
           )}
           {view.totals.inTransit !== null ? <Note>{tc.rich("inTransitValue", { value: () => <M v={view.totals.inTransit!} /> })}</Note> : null}
           {view.totals.reserved !== null && Number(view.totals.reserved) !== 0 ? <Note>{tc.rich("reservedValue", { value: () => <M v={view.totals.reserved!} /> })}</Note> : null}
+          {view.totals.purchases !== null && Number(view.totals.purchases) !== 0 ? <Note>{tc.rich("purchasesInTransitValue", { value: () => <M v={view.totals.purchases!} /> })}</Note> : null}
         </Stack>
       );
     case "item-card": {

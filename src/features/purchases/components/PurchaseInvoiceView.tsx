@@ -18,6 +18,8 @@ import type { DocumentAttachment } from "@/types/attachments";
 import type { InvoiceOpen, PurchaseInvoiceDetail } from "@/types/purchases";
 import { fractionToPercent, invoiceDueShown, warehouseNames, warehousesDiffer } from "../purchase-model";
 import { InvoiceDocActions } from "./InvoiceDocActions";
+import { ReceiptBadge } from "./ReceiptBadge";
+import { receiveHref } from "@/lib/inventory/receipts";
 import { day, money, qty } from "./format";
 import { PartyIdentityHint } from "@/components/PartyIdentityHint";
 import { hasPartyIdentity } from "@/types/party";
@@ -32,13 +34,13 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
   companyId: string; inv: PurchaseInvoiceDetail; usdRate: string | null;
   /** today in the company's zone: an automatic draft without a date is due from the day of its post (with or without terms) */
   today: string;
-  can: { post: boolean; cancel: boolean; prices: boolean; items: boolean; returns: boolean; pay: boolean };
+  can: { post: boolean; cancel: boolean; prices: boolean; items: boolean; returns: boolean; pay: boolean; /** T013: may receive goods */ receive?: boolean };
   /** T009: the files attached to it, and whether this member may add and remove */
   attachments?: { files: DocumentAttachment[] | null; add: boolean; remove: boolean };
   /** unified printing: the company's letterhead (identity and logo) on the printed invoice */
   letterhead: Letterhead;
 }) {
-  const [t, ts, tp, locale] = await Promise.all([getTranslations("purchases.invoice"), getTranslations("purchases.status"), getTranslations("printDoc"), getLocale()]);
+  const [t, tr, ts, tp, locale] = await Promise.all([getTranslations("purchases.invoice"), getTranslations("purchases.receipt"), getTranslations("purchases.status"), getTranslations("printDoc"), getLocale()]);
   const en = locale === "en";
   const pm = moneyOn(en);
   const cur = inv.currency;
@@ -56,6 +58,9 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
   // T013: the goods went into other warehouses than the invoice's: named above, and on each line
   const split = warehousesDiffer(inv);
   const warehouse = split ? warehouseNames(inv).join(en ? ", " : "، ") : inv.warehouseName;
+  // T013: received by receipt notes, so its goods and its returns are apart from it
+  const later = inv.receiptMode === "later";
+  const waits = posted && later && inv.lines.some((l) => (l.receipt?.open ?? 0) > 0);
   const due = invoiceDueShown(inv, inv.supplierTermsDays, today);
   const words = await amountWords(inv.total, cur);
   // what every sheet says beside its page number: the number, and the status of an invoice that is not in force
@@ -65,7 +70,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
       <NoPrint>
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={inv.number ? t("title", { number: inv.number }) : t("draftTitle")}
-        actions={<><StatusBadge tone={inv.status === "posted" ? "posted" : inv.status === "cancelled" ? "cancelled" : "draft"}>{ts(inv.status)}</StatusBadge><PrintAction label={tp("print")} paper="a4" scope="document" running={running} /></>} />
+        actions={<><StatusBadge tone={inv.status === "posted" ? "posted" : inv.status === "cancelled" ? "cancelled" : "draft"}>{ts(inv.status)}</StatusBadge>{inv.receipt ? <ReceiptBadge state={inv.receipt} /> : null}<PrintAction label={tp("print")} paper="a4" scope="document" running={running} /></>} />
       {inv.status === "cancelled" ? <Alert tone="warning">{t("cancelledNotice", { reason: inv.cancelReason ?? "" })}</Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${inv.supplierId}`, branch)}><bdi>{inv.supplierName}</bdi></Link>,
@@ -78,6 +83,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
         ...(inv.supplierInvoiceDate ? [{ label: t("supplierInvoiceDate"), icon: "calendar" as const, value: <bdi dir="ltr" data-testid="pinv-supplier-date">{day(inv.supplierInvoiceDate)}</bdi> }] : []),
         { label: t("supplierInvoiceNo"), icon: "receipt", value: inv.supplierInvoiceNo ? <bdi dir="ltr">{inv.supplierInvoiceNo}</bdi> : "—" },
         { label: t("warehouse"), icon: "warehouse", value: <bdi>{warehouse}</bdi> },
+        ...(later && inv.status !== "cancelled" ? [{ label: tr("legend"), icon: "truck" as const, value: tr("later"), hint: inv.expectedArrivalDate ? <>{tr("expected")}: <bdi dir="ltr">{day(inv.expectedArrivalDate)}</bdi></> : undefined }] : []),
         { label: t("total"), icon: "wallet", value: <bdi dir="ltr" data-testid="pinv-total">{money(inv.total, cur)}</bdi> },
         { label: t("owed"), icon: "bank", value: owed.state === "unknown" ? <span data-testid="pinv-owed">{t("owedFailed")}</span> : open === null ? <span data-testid="pinv-owed">—</span> : <bdi dir="ltr" data-testid="pinv-owed">{money(open, cur)}</bdi>,
           tone: Number(open) > 0 ? "warn" : undefined, hint: owed.state === "unknown" ? t("owedFailedHint") : posted && open === null ? t("owedUnknown") : returnElsewhere ? t("returnElsewhere") : undefined },
@@ -95,9 +101,22 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
           { key: "discount", header: t("discount"), kind: "num", hidden: !discounted, cell: (l) => (l.discount > 0 ? <bdi dir="ltr">{`${fractionToPercent(l.discount)}%`}</bdi> : "—") },
           { key: "tax", header: t("tax"), kind: "num", hidden: !taxed, cell: (l) => <bdi dir="ltr">{money(l.taxAmount, cur)}</bdi> },
           { key: "total", header: t("lineTotal"), kind: "num", cell: (l) => <bdi dir="ltr">{money(l.lineTotal, cur)}</bdi> },
-          { key: "landed", header: t("landed"), kind: "num", hidden: inv.status !== "posted", cell: (l) => (l.unitCostBase === null ? "—" : <bdi dir="ltr">{money(l.unitCostBase, "SDG")}</bdi>) },
+          { key: "landed", header: later ? tr("costAtPost") : t("landed"), kind: "num", hidden: inv.status !== "posted", cell: (l) => (l.unitCostBase === null ? "—" : <bdi dir="ltr">{money(l.unitCostBase, "SDG")}</bdi>) },
         ]} />
       </Stack>
+      {posted && later ? (
+        <Stack>
+          <Heading>{tr("quantities")}</Heading>
+          <DataTable label={tr("quantities")} rows={inv.lines} rowKey={(l) => l.id} rowAttrs={(l) => ({ "data-testid": `prcv-${l.itemCode}` })} columns={[
+            { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
+            { key: "ordered", header: tr("ordered"), kind: "num", cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
+            { key: "arrived", header: tr("arrived"), kind: "num", cell: (l) => <bdi dir="ltr">{l.receipt ? qty(l.receipt.received) : "—"}</bdi> },
+            { key: "short", header: tr("short"), kind: "num", hidden: !inv.lines.some((l) => l.receipt?.short), cell: (l) => <bdi dir="ltr">{l.receipt ? qty(l.receipt.short) : "—"}</bdi> },
+            { key: "open", header: tr("open"), kind: "num", cell: (l) => <bdi dir="ltr">{l.receipt ? qty(l.receipt.open) : "—"}</bdi> },
+          ]} />
+          {inv.receipt?.status === "none" ? <Text variant="meta">{tr("noneYet")}</Text> : null}
+        </Stack>
+      ) : null}
       {inv.extraCosts.length > 0 ? (
         <Stack>
           <Heading>{t("extras")}</Heading>
@@ -120,14 +139,16 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
       ) : null}
       {inv.notes ? <Text variant="meta">{inv.notes}</Text> : null}
       {attachments ? <DocumentAttachments companyId={companyId} docType="purchase_invoice" docId={inv.id} files={attachments.files} canAdd={attachments.add} canRemove={attachments.remove} /> : null}
+      {posted && later && can.returns ? <Text variant="meta">{tr("noReturns")}</Text> : null}
       <Actions>
+        {waits && can.receive ? <Button variant="primary" icon="truck" href={hrefWithBranch(receiveHref(companyId, inv.id), branch)}>{tr("receive")}</Button> : null}
         {inv.status === "draft" && can.post ? <Button icon="receipt" href={hrefWithBranch(`/${companyId}/purchases/invoices/new?draft=${inv.id}`, branch)}>{t("editDraft")}</Button> : null}
-        {inv.status === "posted" && can.returns ? <Button icon="swap" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}`, branch)}>{t("returnGoods")}</Button> : null}
-        {inv.status === "posted" && can.returns ? <Button icon="percent" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}&kind=price_credit`, branch)}>{t("creditNote")}</Button> : null}
+        {inv.status === "posted" && can.returns && !later ? <Button icon="swap" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}`, branch)}>{t("returnGoods")}</Button> : null}
+        {inv.status === "posted" && can.returns && !later ? <Button icon="percent" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}&kind=price_credit`, branch)}>{t("creditNote")}</Button> : null}
         {/* paid from a box of the invoice's own branch; the shell stays where the person is */}
         {inv.status === "posted" && can.pay && Number(open ?? inv.balanceDue) > 0 ? <Button icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new?supplier=${inv.supplierId}&${AT_PARAM}=${inv.branchId}`, branch)}>{t("pay")}</Button> : null}
       </Actions>
-      <InvoiceDocActions companyId={companyId} number={inv.number} invoiceId={inv.id} status={inv.status} supplierId={inv.supplierId} canPost={can.post} canCancel={can.cancel}
+      <InvoiceDocActions companyId={companyId} number={inv.number} invoiceId={inv.id} status={inv.status} later={later} supplierId={inv.supplierId} canPost={can.post} canCancel={can.cancel}
         canPrices={can.prices} canItems={can.items} names={inv.lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.unitName}`])} usdRate={usdRate} />
     </Stack>
       </NoPrint>

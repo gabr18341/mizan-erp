@@ -16,7 +16,7 @@ import { hasPurchases } from "@/lib/nav/sections";
 //   ap-aging            ?kind=&country=&category=&branch=      (the «علينا للموردين» page)
 //   supplier-statement  ?supplier=<id>&from=&to=               (a supplier's statement page)
 //   suppliers           ?q=&status=&kind=&country=&category=   (the suppliers list: a purchases right, no cost view needed, as the page)
-//   invoices            ?tab=drafts&branch=                    (the purchase invoices list: purchases.invoice.post or purchases.order.create)
+//   invoices            ?tab=drafts|unreceived&branch=         (the purchase invoices list: purchases.invoice.post or purchases.order.create)
 // The same gate as the pages (purchaseShell): a purchases right and inventory.cost.view (every purchase figure is cost), the aging also
 // purchases.payment.post or suppliers.manage; the suppliers list needs a purchases right only (no figure of it is cost). The RPC authorizes again and scopes the branches under the member's session.
 export async function GET(request: NextRequest, ctx: RouteContext<"/api/purchases/export/[kind]">) {
@@ -56,12 +56,12 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/purchase
     if (list.cut) tail.push((await getTranslations("exports"))("capped", { count: SUPPLIERS_EXPORT_CAP }));
     name = "purchases-suppliers";
   } else if (kind === "invoices") {
-    const drafts = sp.get("tab") === "drafts";
-    const list = await purchasesService.invoicesAll(companyId, { branchId: currentBranchId(sp, shell.branches), ...(drafts ? { status: "draft" as const } : {}) });
+    const drafts = sp.get("tab") === "drafts", unreceived = sp.get("tab") === "unreceived";
+    const list = await purchasesService.invoicesAll(companyId, { branchId: currentBranchId(sp, shell.branches), ...(drafts ? { status: "draft" as const } : {}), ...(unreceived ? { unreceived } : {}) });
     const te = await getTranslations("exports");
-    table = purchaseInvoicesTable(list.rows, { invoices: loose(await getTranslations("purchases.invoices")), status: loose(await getTranslations("purchases.status")), exports: loose(te) }, companyToday());
+    table = purchaseInvoicesTable(list.rows, { receipt: loose(await getTranslations("purchases.receipt.state")), invoices: loose(await getTranslations("purchases.invoices")), status: loose(await getTranslations("purchases.status")), exports: loose(te) }, companyToday());
     if (list.cut) tail.push(te("capped", { count: PURCHASE_INVOICES_EXPORT_CAP }));
-    name = drafts ? "purchases-drafts" : "purchases-invoices";
+    name = drafts ? "purchases-drafts" : unreceived ? "purchases-unreceived" : "purchases-invoices";
   } else {
     const supplierId = sp.get("supplier") ?? "";
     if (!UUID.test(supplierId)) errors.supplier = "invalid";

@@ -89,7 +89,10 @@ export function purchaseErrorsOf(tp: ErrorsTranslator, te: ErrorsTranslator, res
     // cost-leak guard of e2e/vouchers-db.spec.ts, the same mapping voucher-model.ts uses for stock vouchers (unit_cost -> cost)
     // T013: a line's own warehouse, apart from the document's
     const key = `${e.field === "unit_cost" ? "price" : e.field === "warehouse_id" && typeof e.line === "number" ? "line_warehouse" : e.field}.${e.code}`;
-    const text = tp.has(key) ? tp(key, values) : fieldMessage(te, e.field, e.code, values);
+    // T013: `reason` says why the lines are refused, where the code alone is the word an older page has for it (`draft`: only a saved invoice stands in the way)
+    const own = typeof e.reason === "string" ? [`${key}_${e.reason}${e.draft === true ? "_draft" : ""}`, `${key}_${e.reason}`].find((k) => tp.has(k)) : undefined;
+    if (own && Array.isArray(e.numbers)) values.numbers = e.numbers.join(", ");
+    const text = own ? tp(own, values) : tp.has(key) ? tp(key, values) : fieldMessage(te, e.field, e.code, values);
     if (e.field === "payments" && typeof e.line === "number") add(out.payments, e.line, text);
     else if (typeof e.line === "number") add(out.lines, e.line, text);
     else if (opts.shown?.includes(e.field)) add(out.fields, e.field, text);

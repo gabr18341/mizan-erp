@@ -5,7 +5,7 @@ import { FieldError } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DateInput } from "@/components/ui/DateInput";
-import { Select, TextInput } from "@/components/ui/inputs";
+import { RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
 import { List, ListItem } from "@/components/ui/List";
 import { Heading, Text } from "@/components/ui/text";
@@ -54,6 +54,23 @@ export function InvoiceHeaderFields({ invoiceNo, supplierDate, invoiceDate, dueD
           disabled={!canRate} error={errors.exchange_rate} hint={canRate ? (usdRate ? t("rateHint", { rate: usdRate }) : t("rateNone")) : t("rateWho")} />
       ) : null}
     </>
+  );
+}
+
+/** T013: the goods come in with the invoice, or later against receipt notes; what the later one cannot do yet is said before it is chosen. */
+export function ReceiptModeFields({ later, arrival, errors, onChange }: {
+  later: boolean; arrival: string; errors: Record<string, string>; onChange: (p: { later?: boolean; arrival?: string }) => void;
+}) {
+  const t = useTranslations("purchases.receipt");
+  const ui = useUiMessages();
+  return (
+    <Stack>
+      <RadioGroup legend={t("legend")} name="receipt-mode" value={later ? "later" : "immediate"} onChange={(v) => onChange({ later: v === "later" })}
+        options={[{ value: "immediate", label: t("immediate") }, { value: "later", label: t("later") }]} errors={[errors.receipt_mode]} />
+      <Text variant="meta">{t("laterHint")}</Text>
+      <Text variant="meta">{t("notYet")}</Text>
+      {later ? <DateInput label={t("expected")} value={arrival} onChange={(v) => onChange({ arrival: v })} messages={ui.date} hint={t("expectedHint")} error={errors.expected_arrival_date} /> : null}
+    </Stack>
   );
 }
 

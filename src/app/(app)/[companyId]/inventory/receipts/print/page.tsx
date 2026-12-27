@@ -24,6 +24,6 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const [slips, letterhead] = await Promise.all([stockService.slips(companyId, { sourceId: invoiceId, lines: true, limit: 100 }), companyLetterhead(companyId)]);
   if (!slips.ok) return refused(slips);
   // by their numbers, as they were given
-  const papers = slips.data.rows.filter((s) => s.sourceType === "purchase_invoice" && s.note && s.direction === "in" && !s.cancelled).sort((a, b) => a.note!.number.localeCompare(b.note!.number, "en"));
+  const papers = slips.data.rows.filter((s) => (s.sourceType === "purchase_invoice" || s.sourceType === "receipt_note") && s.note && s.direction === "in" && !s.cancelled).sort((a, b) => a.note!.number.localeCompare(b.note!.number, "en"));
   return <ReceiptPapersView ctx={loaded.ctx} slips={papers} letterhead={letterhead} invoiceId={invoiceId} />;
 }

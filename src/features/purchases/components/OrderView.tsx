@@ -61,6 +61,8 @@ export async function OrderView({ companyId, branch, order, can, phoneHref, lett
               { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
               { key: "qty", header: t("qty"), kind: "num", cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
               { key: "received", header: t("received"), kind: "num", cell: (l) => <bdi dir="ltr">{qty(l.receivedQty)}</bdi> },
+              // T013: on a posted purchase that is received later: neither to buy again nor in stock
+              { key: "transit", header: t("inTransit"), kind: "num", hidden: !order.lines.some((l) => l.inTransitQty), cell: (l) => <bdi dir="ltr">{qty(l.inTransitQty ?? 0)}</bdi> },
               { key: "price", header: t("expectedPrice"), kind: "num", cell: (l) => (l.unitCost === null ? "—" : <bdi dir="ltr">{money(l.unitCost, order.currency)}</bdi>) },
             ]} />
           </Stack>

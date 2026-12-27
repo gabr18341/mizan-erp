@@ -9,7 +9,7 @@ import {
   barcodeSchema, branchPriceSchema, bulkPriceSchema, categorySchema, importApplySchema, importValidateSchema, itemSchema, priceListSchema, unitSchema, negativeStockSchema, permissionOverrideSchema,
 } from "./schemas";
 import {
-  deliveryNoteSchema, deliveryReverseSchema, adjustmentCancelSchema, adjustmentPostSchema, adjustmentReverseSchema, adjustmentSaveSchema, approvalRequestSchema, countCancelSchema, countIdSchema,
+  deliveryNoteSchema, deliveryReverseSchema, receiptNoteSchema, receiptReverseSchema, adjustmentCancelSchema, adjustmentPostSchema, adjustmentReverseSchema, adjustmentSaveSchema, approvalRequestSchema, countCancelSchema, countIdSchema,
   countRecordSchema, countStartSchema, openingApplySchema, openingUndoSchema, openingValidateSchema, transferCancelSchema, transferSendSchema,
   transferReceiveSchema, transferSaveSchema, voucherCancelSchema, voucherPostSchema, voucherReasonSchema, voucherSaveSchema,
 } from "./schemas";
@@ -61,6 +61,13 @@ export async function postDeliveryAction(input: z.input<typeof deliveryNoteSchem
 }
 export async function reverseDeliveryAction(input: z.input<typeof deliveryReverseSchema>) {
   return run(deliveryReverseSchema, input, stockService.reverseDelivery);
+}
+// ---------------------------------------------------------------- receipts of purchases (T013)
+export async function postReceiptAction(input: z.input<typeof receiptNoteSchema>) {
+  return run(receiptNoteSchema, input, stockService.postReceipt);
+}
+export async function reverseReceiptAction(input: z.input<typeof receiptReverseSchema>) {
+  return run(receiptReverseSchema, input, stockService.reverseReceipt);
 }
 
 // ---------------------------------------------------------------- stock documents (T003 Task 9b)

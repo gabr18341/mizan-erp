@@ -530,6 +530,12 @@ export const stockRepo = {
     });
   },
 
+  // T013: receipts of purchases
+  receiptNotePost: (companyId: string, note: Json) => call((db) => db.rpc("receipt_note_post", { p_company_id: companyId, p_note: note })),
+  receiptNoteReverse: (companyId: string, noteId: string, reason: string, requestId: string) =>
+    call((db) => db.rpc("receipt_note_reverse", { p_company_id: companyId, p_note_id: noteId, p_reason: reason, p_request_id: requestId })),
+  receiptLoad: (companyId: string, invoiceId: string) => call((db) => db.rpc("receipt_load", { p_company_id: companyId, p_invoice_id: invoiceId })),
+  unreceived: (companyId: string, filters: Json) => call((db) => db.rpc("report_unreceived_purchases", { p_company_id: companyId, p_filters: filters })),
   /** One receipt paper of a purchase under RLS: who receives goods in the branch, or reads its purchases (T013). */
   async receiptNote(companyId: string, id: string): Promise<ReceiptNote | null> {
     const db = await createServerClient();

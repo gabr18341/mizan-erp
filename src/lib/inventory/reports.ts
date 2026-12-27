@@ -233,7 +233,7 @@ export type WriteOffRow = { key: string; date: string; number: string; kind: "wr
 
 export type ReportView =
   | { kind: "balances"; rows: BalanceRow[]; truncated: boolean; next: unknown }
-  | { kind: "valuation"; rows: ValuationRow[]; truncated: boolean; next: unknown; exact: boolean; totals: { value: string; items: number; inTransit: string | null; /** T012: sold and not delivered: outside the value */ reserved: string | null } }
+  | { kind: "valuation"; rows: ValuationRow[]; truncated: boolean; next: unknown; exact: boolean; totals: { value: string; items: number; inTransit: string | null; /** T012: sold and not delivered: outside the value */ reserved: string | null; /** T013: bought, not arrived: on an account of its own, outside the value */ purchases: string | null } }
   | { kind: "item-card"; item: { code: string; name: string; baseUnit: string }; from: string; to: string; opening: string; /** T012: the balance of this moment */ now: { physical: string; reserved: string; available: string } | null; rows: CardRow[];
       totals: { in: string; out: string; closing: string }; costVisible: boolean; truncated: boolean; next: unknown }
   | { kind: "low-stock"; itemLevel: boolean; rows: LowRow[]; truncated: boolean }
@@ -262,7 +262,7 @@ export function toView(kind: InventoryReport, raw: unknown, costView: boolean): 
       return { kind, truncated, next: d.next ?? null, exact: d.exact === true,
         rows: costView ? rows.map((r) => ({ key: txt(r.item_id), code: txt(r.code), name: txt(r.name_ar), qty: plainNum(r.qty), reserved: plainNum(r.reserved ?? 0), available: plainNum(r.available ?? r.qty), avgCost: plainNum(r.avg_cost_base), value: plainNum(r.value) })) : [],
         totals: { value: costView ? plainNum(t.value ?? 0) : "", items: Number(t.items ?? 0), inTransit: costView && has(t, "in_transit_value") ? plainNum(t.in_transit_value) : null,
-          reserved: costView && has(t, "reserved_value") ? plainNum(t.reserved_value) : null } };
+          reserved: costView && has(t, "reserved_value") ? plainNum(t.reserved_value) : null, purchases: costView && has(t, "purchases_in_transit_value") ? plainNum(t.purchases_in_transit_value) : null } };
     }
     case "item-card": {
       const it = (d.item ?? {}) as Record<string, unknown>;
