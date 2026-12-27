@@ -191,6 +191,9 @@ describe("fix 3: the invoice a quote became", () => {
     expect(ar.sales.quotes.view.convertedCancelled).not.toContain("مسودة)");
     expect(convertedInvoice("c", null, both)).toBeNull();
   });
+  it("a posted invoice cancelled since (it has its number; a draft never had one) is told from a cancelled draft (T014-4)", () => {
+    expect(convertedInvoice("c", { id: "i", number: "INV-1", status: "cancelled" }, both)).toEqual({ kind: "cancelledInvoice", href: null });
+  });
 });
 
 describe("fix 4: the lines quoted off the list price are named before converting", () => {

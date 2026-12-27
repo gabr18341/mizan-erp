@@ -55,3 +55,7 @@ it("refused, or no answer: said on the page, and the reason he wrote is kept", a
   expect(error()).toBe(ar.errors.network);
   expect([act.refresh.mock.calls.length, dialog().reason.value]).toEqual([0, "خطأ"]);
 });
+
+it("a server that never answers: the dialog can say so and be closed", () => {
+  expect((opened().dialog() as Dialog & { stall?: object }).stall).toEqual({ message: ar.ui.dialog.stalled });
+});

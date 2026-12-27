@@ -58,8 +58,8 @@ export async function QuoteView({ companyId, branch, quote: q, today, canChange,
       ) : inv?.kind === "draft" ? (
         // the draft is continued where drafts are continued (the sale form, or «مسودات»), never on the read-only invoice page
         <Alert tone="info" action={<Button href={hrefWithBranch(inv.href, branch)}>{t("continueInvoice")}</Button>}>{t("convertedToDraft")}</Alert>
-      ) : inv?.kind === "cancelled" ? (
-        <Alert tone="warning" action={canChange ? <Button href={hrefWithBranch(`/${companyId}/sales/quotes/new`, branch)}>{t("newQuote")}</Button> : undefined}>{t("convertedCancelled")}</Alert>
+      ) : inv?.kind === "cancelled" || inv?.kind === "cancelledInvoice" ? (
+        <Alert tone="warning" action={canChange ? <Button href={hrefWithBranch(`/${companyId}/sales/quotes/new`, branch)}>{t("newQuote")}</Button> : undefined}>{t(inv.kind === "cancelled" ? "convertedCancelled" : "convertedInvoiceCancelled")}</Alert>
       ) : null}
       {!q.customerActive && canConvert(q.status) ? (
         // the customer was stopped after the quote was written: it does not convert until he is active again (customer_id/inactive)

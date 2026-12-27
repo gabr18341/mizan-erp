@@ -4829,7 +4829,48 @@
       "deliveredColumn": "Delivered",
       "remainingColumn": "Remaining",
       "warehouseColumn": "Warehouse",
-      "cancelledPart": "{qty} cancelled"
+      "cancelledPart": "{qty} cancelled",
+      "cancel": {
+        "button": "Cancel the invoice",
+        "back": "Go back",
+        "title": "Cancel invoice {number}",
+        "warning": "What was paid goes back out of the box or bank it came into, what the customer still owes is dropped, and the goods return to their warehouse. This cannot be undone.",
+        "detail": "The cancellation is dated today. The invoice stays in the records as cancelled, with the reason.",
+        "reason": "Reason",
+        "done": "The invoice was cancelled.",
+        "because": "This invoice was cancelled: {reason}",
+        "plain": "This invoice was cancelled.",
+        "by": "Cancelled by <who></who> on",
+        "at": "Cancelled on",
+        "reversal": "Reversal entry",
+        "till": "A point of sale invoice: it is not cancelled here, record a return.",
+        "counted": "A stock count of an item of this invoice was posted after the sale. If the goods never left the warehouse, the count already counted them and the cancellation adds them a second time. Count the item again after cancelling.",
+        "block": {
+          "returnedAll": "All of this invoice was returned or cancelled, so nothing is left to cancel.",
+          "returnedLater": "Part of this invoice was cancelled or returned, so it cannot be cancelled whole. For what was not delivered: “Cancel the rest”. For what was delivered: record a return.",
+          "returned": "This invoice has a return or a cancelled rest, so it cannot be cancelled whole. Record a return for what is left of it.",
+          "settled": "Money was collected for this invoice after the sale. Cancel the receipt first in “Vouchers”, then cancel the invoice.",
+          "settledBy": "The owner or the accountant cancels it.",
+          "delivered": "Some of this invoice was delivered. If the goods did not leave, reverse the delivery notes, then cancel the invoice. If they left, use “Cancel the rest” for what was not delivered, and record a return for what comes back."
+        },
+        "refused": {
+          "till": "This is a point of sale invoice and is not cancelled here. Record a return from it.",
+          "balance": "The invoice was not cancelled: the box or bank does not hold enough to give the money back.",
+          "reason": "Write the reason (400 characters at most).",
+          "date": {
+            "no_fiscal_period": "There is no accounting period for today, and the cancellation is dated today. Ask the owner to check the periods."
+          },
+          "warehouse_id": {
+            "inactive": "The warehouse the goods left from is stopped. Activate it, then cancel the invoice."
+          },
+          "branch_id": {
+            "inactive": "The branch of this invoice is stopped. Activate it, then cancel the invoice."
+          },
+          "account_id": {
+            "inactive": "One of the accounts of this invoice is stopped (a box, a bank or another). Activate it, then cancel the invoice."
+          }
+        }
+      }
     },
     "attachmentView": {
       "open": "Open the image",
@@ -5870,6 +5911,7 @@
         "shareTitle": "Send or print the quote",
         "continueInvoice": "Continue the invoice",
         "convertedCancelled": "This quote became an invoice whose draft was then cancelled, so it does not convert again — write a new quote for the customer.",
+        "convertedInvoiceCancelled": "This quote became an invoice that was then cancelled, so it does not convert again — write a new quote for the customer.",
         "newQuote": "New quote",
         "customerInactive": "Customer {name} was stopped after this quote was written, so it does not convert until he is active again.",
         "offList": "{count} line(s) of this quote are not at the list price ({items}). The price is kept on conversion only by a member who may change prices; if you convert it, the invoice is posted at the list price.",
