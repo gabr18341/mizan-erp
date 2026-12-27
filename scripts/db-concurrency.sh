@@ -142,6 +142,10 @@
 #      second waits and is refused, so no saved purchase names a stopped warehouse; (b) two posts of the same two items, each into the warehouse the other one is
 #      not, their lines in opposite orders, twice: all post, no deadlock, the papers' numbers without a gap; (c) the cancel beside a sale from the second
 #      warehouse, both orders: a purchase of which something was sold stands with its papers in force, a cancelled one has all its goods and papers back.
+#  40. (T013) a purchase received later: (a) two receipt notes of 6 of a line of 10 at once: one posts, the other exceeds_remaining; (b) one request id twice: one
+#      note, one answer; (c) a note beside the cancel of its purchase; (d) a note beside the cancel of the note before it, and one note cancelled twice; (e) a note
+#      and its cancel beside a sale of the last units; (f) a note beside the post of a count of the item; (g) a note and the post beside the stop of the warehouse;
+#      (h) an order edited beside the post of a later purchase of it. Every case: account 1144 = what the lines hold on the way, received = the moves, no deadlock.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -3101,3 +3105,116 @@ done
 "${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "39c setting reset"
 rn_ties "39c"
 echo "ok - 39: a purchase into two warehouses from two sessions: a warehouse stopped beside a save that names it on a line (the second one waits and is refused, both orders), two posts of the same items into opposite warehouses (both post, no deadlock, the papers without a gap), a cancel beside a sale from the second warehouse (both orders)"
+
+# ---------------------------------------------------------------- 40. (T013) a purchase received later, from two sessions
+"${P[@]}" <<'SQL' || fail "40 fixture"
+do $$
+declare v_c uuid; v_u uuid; v_i uuid; i int;
+begin
+  select company, u into v_c, v_u from public.zz_tr;
+  for i in 1..9 loop
+    v_i := gen_random_uuid();
+    insert into public.items (id, company_id, code, name_ar, base_unit_id) values (v_i, v_c, 'LT' || i, 'LT' || i, v_u);
+    insert into public.item_units (company_id, item_id, unit_id, factor) values (v_c, v_i, v_u, 1);
+  end loop;
+end $$;
+SQL
+lt_item() { "${P[@]}" -c "select id from public.items where company_id = '$TC' and code = 'LT$1'"; }
+lt_draft_e() { # item qty [warehouse] [order line] -> the save of a later purchase at 7.01
+  echo "public.purchase_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','${3:-$TW}','supplier_id','$PI_SUP','receipt_mode','later','lines',jsonb_build_array(jsonb_build_object('item_id','$(lt_item $1)','qty',$2,'unit_cost',7.01${4:+,'order_line_id','$4'}))))"
+}
+lt_draft() { rn_run "$(lt_draft_e "$@") ->> 'id'" | grep -E '^[0-9a-f-]{36}$'; }
+lt_buy() { local v; v=$(lt_draft "$@") && rn_run "$(pi_post_e $v $(uuid))" >/dev/null && echo "$v"; }
+lt_note_e() { # invoice qty [request id] -> a note of its only line
+  echo "public.receipt_note_post('$TC', (select jsonb_build_object('request_id','${3:-$(uuid)}','invoice_id',l.invoice_id,'warehouse_id',l.warehouse_id,'lines',jsonb_build_array(jsonb_build_object('invoice_line_id',l.id,'qty',$2))) from public.purchase_invoice_lines l where l.invoice_id = '$1'))"
+}
+lt_note() { rn_run "$(lt_note_e "$@") ->> 'id'" | grep -E '^[0-9a-f-]{36}$'; }
+lt_rev_e() { echo "public.receipt_note_reverse('$TC', '$1', 'سبب', '$(uuid)')"; }
+lt_cancel_e() { echo "public.purchase_invoice_cancel('$TC', '$1', 'سبب')"; }
+lt_bal() { "${P[@]}" -c "select trim_scale(coalesce(sum(qty), 0)) from public.stock_balances where company_id = '$TC' and item_id = '$(lt_item $1)'"; }
+lt_state() { # invoice -> status, received/open, its notes in force
+  "${P[@]}" -c "select i.status || ' ' || coalesce((select trim_scale(sum(received_qty)) || '/' || trim_scale(sum(open_qty)) from public.purchase_line_receipts r where r.invoice_id = i.id), '-') || ' ' || (select count(*) from public.receipt_notes n where n.invoice_id = i.id and n.status = 'posted') from public.purchase_invoices i where i.id = '$1'"
+}
+lt_ties() { # 1144 = what the lines hold on the way; received = the moves; the numbers without a gap; and the stock's own ties
+  pi_ties "$1"
+  bad=$("${P[@]}" -c "select round(coalesce((select sum(l.debit - l.credit) from public.journal_lines l join public.accounts a on a.company_id = l.company_id and a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'purchases_in_transit'), 0)
+                             - coalesce((select sum(goods_transit + expense_transit) from public.purchase_line_costs where company_id = '$TC'), 0), 2)")
+  [ "$bad" = "0.00" ] || fail "$1: the account of goods on the way is not what the lines hold ($bad)"
+  bad=$("${P[@]}" -c "select count(*) from public.purchase_line_receipts r where r.company_id = '$TC' and r.received_qty <> coalesce((select sum(m.qty) from public.stock_moves m join public.receipt_note_lines l on l.id = m.source_line_id where m.source_type = 'receipt_note' and l.invoice_line_id = r.line_id), 0)")
+  [ "$bad" = "0" ] || fail "$1: a line's received quantity is not its moves"
+  bad=$("${P[@]}" -c "select count(*) from (select branch_id from public.receipt_notes where company_id = '$TC' group by branch_id having max(right(number, 6)::int) <> count(*)) x")
+  [ "$bad" = "0" ] || fail "$1: the numbers of the notes have a gap"
+}
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "40 setting"
+TGAP5=$(tr_gap)
+# 40a. two notes of 6 of a line of 10: one posts, the other finds 4 left
+V=$(lt_buy 1 10) || fail "40a purchase"
+aj_two "$TO" "$(lt_note_e $V 6)" "$TO" "$(lt_note_e $V 6)"; tr_one_wins exceeds_remaining "40a"
+[ "$(lt_state $V)/$(lt_bal 1)" = "posted 6/4 1/6" ] || fail "40a: six received once ($(lt_state $V), $(lt_bal 1))"
+aj_two "$TO" "$(lt_note_e $V 1)" "$TO" "$(lt_note_e $V 3)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] && [ "$(lt_state $V)" = "posted 10/0 3" ] || fail "40a: the rest in two at once: $(lt_state $V) $(cat "$T"/t*.err)"
+lt_ties "40a"
+# 40b. one request id twice (a lost answer pressed again): one note, the second answer is the first's
+V=$(lt_buy 1 10) || fail "40b purchase"; RQ=$(uuid)
+aj_two "$TO" "$(lt_note_e $V 4 $RQ)" "$TO" "$(lt_note_e $V 4 $RQ)"
+[ $r1 -eq 0 ] && [ $r2 -eq 0 ] && [ "$(lt_state $V)" = "posted 4/6 1" ] || fail "40b: one note ($(lt_state $V)): $(cat "$T"/t*.err)"
+[ "$(grep -o '"number": "[^"]*"' "$T/t1.out")" = "$(grep -o '"number": "[^"]*"' "$T/t2.out")" ] && [ -n "$(grep -o '"number": "[^"]*"' "$T/t2.out")" ] || fail "40b: the same number in both answers"
+lt_ties "40b"
+# 40c. a note beside the cancel of its purchase
+for o in note cancel; do
+  V=$(lt_buy 2 10) || fail "40c purchase"
+  if [ $o = note ]; then aj_two "$TO" "$(lt_note_e $V 10)" "$TO" "$(lt_cancel_e $V)"; tr_one_wins has_receipts "40c note first"; [ $r1 -eq 0 ] && [ "$(lt_state $V)" = "posted 10/0 1" ] || fail "40c: received first, it stands ($(lt_state $V))"
+  else aj_two "$TO" "$(lt_cancel_e $V)" "$TO" "$(lt_note_e $V 10)"; tr_one_wins not_posted "40c cancel first"; [ $r1 -eq 0 ] && [ "$(lt_state $V)" = "cancelled - 0" ] || fail "40c: cancelled first, nothing comes in ($(lt_state $V))"; fi
+  lt_ties "40c $o"
+done
+# 40d. a note beside the cancel of the note before it, both orders: both go; and one note cancelled twice at once: once
+for o in note cancel; do
+  V=$(lt_buy 3 10) || fail "40d purchase"; N=$(lt_note $V 3) || fail "40d note"
+  if [ $o = note ]; then aj_two "$TO" "$(lt_note_e $V 7)" "$TO" "$(lt_rev_e $N)"; else aj_two "$TO" "$(lt_rev_e $N)" "$TO" "$(lt_note_e $V 7)"; fi
+  [ $r1 -eq 0 ] && [ $r2 -eq 0 ] && [ "$(lt_state $V)" = "posted 7/3 1" ] || fail "40d ($o first): seven in ($(lt_state $V)): $(cat "$T"/t*.err)"
+  lt_ties "40d $o"
+done
+N=$("${P[@]}" -c "select id from public.receipt_notes where invoice_id = '$V' and status = 'posted'")
+aj_two "$TO" "$(lt_rev_e $N)" "$TO" "$(lt_rev_e $N)"; tr_one_wins DOCUMENT_NOT_DRAFT "40d twice"; [ "$(lt_state $V)" = "posted 0/10 0" ] || fail "40d: cancelled once ($(lt_state $V))"; lt_ties "40d twice"
+# 40e. a note, and the cancel of one, beside a sale of the last units
+lt_sale() { rn_run "public.sales_invoice_save_draft('$TC', jsonb_build_object('warehouse_id','$TW','lines',jsonb_build_array(jsonb_build_object('item_id','$(lt_item $1)','qty',$2,'unit_price',10)),'payments',jsonb_build_array(jsonb_build_object('method','cash','amount',10*$2,'currency','SDG')))) ->> 'id'" | grep -E '^[0-9a-f-]{36}$'; }
+V=$(lt_buy 4 10) || fail "40e purchase"; S=$(lt_sale 4 5) || fail "40e sale"
+aj_two "$TO" "$(lt_note_e $V 5)" "$TO" "$(si_post_e $S)"; [ $r1 -eq 0 ] && [ $r2 -eq 0 ] && [ "$(lt_bal 4)" = "0" ] || fail "40e: the sale waits for what arrives, then takes it ($(lt_bal 4)): $(cat "$T"/t*.err)"
+S=$(lt_sale 4 5) || fail "40e sale 2"
+aj_two "$TO" "$(si_post_e $S)" "$TO" "$(lt_note_e $V 5)"; [ $r1 -ne 0 ] && [ $r2 -eq 0 ] && grep -q INSUFFICIENT_STOCK "$T/t1.err" && [ "$(lt_bal 4)" = "5" ] || fail "40e: sold before it arrives: refused ($(lt_bal 4))"
+N=$("${P[@]}" -c "select id from public.receipt_notes where invoice_id = '$V' order by number desc limit 1")
+aj_two "$TO" "$(si_post_e $S)" "$TO" "$(lt_rev_e $N)"; tr_one_wins consumed "40e sale first"; [ $r1 -eq 0 ] && [ "$(lt_state $V)" = "posted 10/0 2" ] || fail "40e: sold first, the note stands"
+rn_run "public.sales_invoice_cancel('$TC', '$S', 'سبب')" >/dev/null || fail "40e undo"; S=$(lt_sale 4 5) || fail "40e sale 3"
+aj_two "$TO" "$(lt_rev_e $N)" "$TO" "$(si_post_e $S)"; tr_one_wins INSUFFICIENT_STOCK "40e cancel first"; [ $r1 -eq 0 ] && [ "$(lt_state $V)/$(lt_bal 4)" = "posted 5/5 1/0" ] || fail "40e: cancelled first ($(lt_state $V), $(lt_bal 4))"
+lt_ties "40e"
+# 40f. a note beside the post of a count of the item made before it: in both orders what is counted plus what arrived
+for o in note count; do
+  [ $o = note ] && I=5 || I=6
+  V=$(lt_buy $I 10) || fail "40f purchase"; lt_note $V 6 >/dev/null || fail "40f first note"
+  X=$(cm_run "(public.stock_count_start('$TC', '$TW', jsonb_build_object('item_ids', jsonb_build_array('$(lt_item $I)'))) ->> 'id')" | grep -E '^[0-9a-f-]{36}$') || fail "40f start"
+  cm_run "public.stock_count_record('$TC', '$X', jsonb_build_array(jsonb_build_object('item_id','$(lt_item $I)','counted_qty',5)))" >/dev/null && cm_run "public.stock_count_submit('$TC', '$X')" >/dev/null || fail "40f count"
+  if [ $o = note ]; then aj_two "$TO" "$(lt_note_e $V 4)" "$TO" "public.stock_count_post('$TC', '$X')"; else aj_two "$TO" "public.stock_count_post('$TC', '$X')" "$TO" "$(lt_note_e $V 4)"; fi
+  [ $r1 -eq 0 ] && [ $r2 -eq 0 ] && [ "$(lt_state $V)/$(lt_bal $I)" = "posted 10/0 2/9" ] || fail "40f ($o first): five counted and four arrived ($(lt_state $V), $(lt_bal $I)): $(cat "$T"/t*.err)"
+  lt_ties "40f $o"
+done
+# 40g. a note, and the post of a later purchase, beside the stop of its warehouse: never a stopped warehouse with goods in it or on the way to it
+W40=$(rn_wh LTA) || fail "40g warehouse"; V=$(lt_buy 7 10 $W40) || fail "40g purchase"
+aj_two "$TO" "$(lt_note_e $V 10)" "$TO" "$(rn_stop_e $W40)"; tr_one_wins has_stock "40g note first"; [ $r1 -eq 0 ] && [ "$(rn_active $W40)" = "t" ] || fail "40g: received first, the warehouse stays"
+W40=$(rn_wh LTB) || fail "40g warehouse 2"; V=$(lt_buy 7 10 $W40) || fail "40g purchase 2"
+aj_two "$TO" "$(rn_stop_e $W40)" "$TO" "$(lt_note_e $V 10)"; tr_one_wins purchase_open "40g stop first"; [ $r2 -eq 0 ] && [ "$(rn_active $W40)/$(lt_state $V)" = "t/posted 10/0 1" ] || fail "40g: goods on the way keep the warehouse ($(lt_state $V))"
+W40=$(rn_wh LTC) || fail "40g warehouse 3"; V=$(lt_draft 7 10 $W40) || fail "40g draft"
+aj_two "$TO" "$(pi_post_e $V $(uuid))" "$TO" "$(rn_stop_e $W40)"; tr_one_wins purchase_open "40g post first"; [ $r1 -eq 0 ] && [ "$(rn_active $W40)" = "t" ] || fail "40g: posted first, the warehouse stays"
+lt_ties "40g"
+# 40h. an order edited beside the post of a later purchase of it: never an order's items changed under a posted purchase
+for o in edit post; do
+  I8=$(lt_item 8)
+  O=$(rn_run "public.purchase_order_save('$TC', jsonb_build_object('request_id','$(uuid)','warehouse_id','$TW','supplier_id','$PI_SUP','status','sent','lines',jsonb_build_array(jsonb_build_object('item_id','$I8','unit_id','$TU','qty',10)))) ->> 'id'" | grep -E '^[0-9a-f-]{36}$') || fail "40h order"
+  OL=$("${P[@]}" -c "select id from public.purchase_order_lines where order_id = '$O'")
+  E40="public.purchase_order_save('$TC', jsonb_build_object('id','$O','request_id','$(uuid)','lines',jsonb_build_array(jsonb_build_object('item_id','$I8','unit_id','$TU','qty',99))))"
+  if [ $o = edit ]; then S40="$(lt_draft_e 8 10 $TW $OL)"; aj_two "$TO" "$E40" "$TO" "$S40"; [ $r1 -eq 0 ] && [ $r2 -ne 0 ] || fail "40h edit first: the save finds the old line gone (exit $r1/$r2): $(cat "$T"/t*.err)"
+  else V=$(lt_draft 8 10 $TW $OL) || fail "40h draft"; aj_two "$TO" "$(pi_post_e $V $(uuid))" "$TO" "$E40"; tr_one_wins has_invoices "40h post first"; [ $r1 -eq 0 ] || fail "40h: the post goes"
+    [ "$("${P[@]}" -c "select trim_scale(qty) || ' ' || trim_scale(received_qty) || ' ' || trim_scale(in_transit_qty) from public.purchase_order_lines where id = '$OL'")" = "10 0 10" ] || fail "40h: the order line is as posted"; fi
+done
+lt_ties "40h"
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "40 setting reset"
+echo "ok - 40: a purchase received later from two sessions: two notes of one line (never above what is left), one request id twice (one note, one answer), a note beside the cancel of its purchase and of the note before it (both orders), one note cancelled twice (once), a note and its cancel beside a sale of the last units, beside a count's post (counted plus arrived, both orders), beside the stop of its warehouse, an order edited beside the post of its purchase; no deadlock, 1144 = what the lines hold on the way, received = the moves"
