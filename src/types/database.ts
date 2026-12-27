@@ -2189,7 +2189,7 @@ isOneToOne: false
     },{
       foreignKeyName: "purchase_line_receipts_company_id_line_id_fkey"
       columns: ["company_id","line_id"]
-isOneToOne: true
+isOneToOne: false
       referencedRelation: "purchase_invoice_lines"
       referencedColumns: ["company_id","id"]
     },{
