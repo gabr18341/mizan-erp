@@ -3204,6 +3204,12 @@ W40=$(rn_wh LTB) || fail "40g warehouse 2"; V=$(lt_buy 7 10 $W40) || fail "40g p
 aj_two "$TO" "$(rn_stop_e $W40)" "$TO" "$(lt_note_e $V 10)"; tr_one_wins purchase_open "40g stop first"; [ $r2 -eq 0 ] && [ "$(rn_active $W40)/$(lt_state $V)" = "t/posted 10/0 1" ] || fail "40g: goods on the way keep the warehouse ($(lt_state $V))"
 W40=$(rn_wh LTC) || fail "40g warehouse 3"; V=$(lt_draft 7 10 $W40) || fail "40g draft"
 aj_two "$TO" "$(pi_post_e $V $(uuid))" "$TO" "$(rn_stop_e $W40)"; tr_one_wins purchase_open "40g post first"; [ $r1 -eq 0 ] && [ "$(rn_active $W40)" = "t" ] || fail "40g: posted first, the warehouse stays"
+# ... and beside the stop of its branch
+B40=$(rn_run "public.branch_upsert('$TC', jsonb_build_object('code','LTZ','name_ar','LTZ')) ->> 'id'" | grep -E '^[0-9a-f-]{36}$') || fail "40g branch"
+W40=$(rn_run "public.warehouse_upsert('$TC', jsonb_build_object('branch_id','$B40','code','LTD','name_ar','LTD')) ->> 'id'" | grep -E '^[0-9a-f-]{36}$') || fail "40g branch warehouse"
+V=$(lt_draft 9 10 $W40) || fail "40g branch draft"
+aj_two "$TO" "$(pi_post_e $V $(uuid))" "$TO" "public.branch_upsert('$TC', jsonb_build_object('id','$B40','is_active',false))"; tr_one_wins purchase_open "40g branch"
+[ $r1 -eq 0 ] && [ "$("${P[@]}" -c "select is_active from public.branches where id = '$B40'")" = "t" ] || fail "40g: posted first, the branch stays"
 lt_ties "40g"
 # 40h. an order edited beside the post of a later purchase of it: never an order's items changed under a posted purchase
 for o in edit post; do

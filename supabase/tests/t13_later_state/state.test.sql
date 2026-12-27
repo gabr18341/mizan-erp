@@ -8,6 +8,7 @@
 --   lat_26 a draft saved before a line had a warehouse (before 20270130000001)
 --   lat_27 thirty purchases, each at once and later: the same goods, and a value within the rounding of its lines
 --   lat_28 random histories: every invariant after every document
+--   lat_29 what the mutants of the functions showed untested: another branch's purchase, a line that is done, cartons in the status, an immediate one cancelled
 create or replace function tests.test_lat_20_account()
 returns setof text language plpgsql as $t$
 declare
@@ -368,4 +369,29 @@ begin
     end loop;
     return next is((tests.lat_1144(r), tests.lat_broken(r)), (0.00, null::text), format('history %s: all received, nothing on 1144', h));
   end loop;
+end $$;
+create or replace function tests.test_lat_29_edges()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.rcp_new('lat29@x.test'); c uuid := tests.tr_k(r, 'company'); x uuid := tests.tr_k(r, 'x'); bi uuid := tests.tr_k(r, 'bi'); a jsonb; o jsonb; ol uuid; v uuid; w uuid; d uuid;
+begin
+  -- two cartons of twelve and three pieces: the status counts each line in its own unit, and a line that is done is not offered again
+  v := tests.lat_buy(r, jsonb_build_array(tests.pin_l(bi, 2, 240, jsonb_build_object('unit_id', r ->> 'carton')), tests.pin_l(x, 3, 5)));
+  perform tests.lat_note(r, v, '[[1, 1], [2, 3]]');
+  return next is((select (status, ordered_qty, received_qty)::text from public.purchase_invoice_receipts where invoice_id = v), '(partial,5.000000,4.000000)', '4 of 5: a carton is one');
+  perform tests.as_user(tests.tr_k(r, 'km_u')); a := public.receipt_load(c, v); perform tests.as_postgres();
+  return next is((jsonb_array_length(a #> '{warehouses,0,lines}'), a #>> '{warehouses,0,lines,0,remaining}', a #>> '{warehouses,0,lines,0,remaining_base}'), (1, '1'::text, '12'::text), 'only the carton is awaited');
+  perform tests.as_user(tests.tr_k(r, 'kb_u'));
+  return next is(tests.inv_err(format('select public.receipt_load(%L, %L)', c, v)) ->> 'code', 'BRANCH_OUT_OF_SCOPE', 'the storekeeper of another branch does not read it');
+  perform tests.as_postgres();
+  perform tests.lat_note(r, v, '[[1, 1]]');
+  perform tests.as_user(tests.tr_k(r, 'km_u')); a := public.receipt_load(c, v); perform tests.as_postgres();
+  return next is((a -> 'warehouses', a #>> '{invoice,receipt_status}'), ('[]'::jsonb, 'done'::text), 'all of it here: nothing is offered');
+  -- an order bought in part at once and in part later: the cancel of the first gives back its own part alone
+  o := tests.po_new_order(r, 'user', 'w', 's1', jsonb_build_array(tests.po_l(x, 10)), '{"status": "sent"}'); ol := (o #>> '{lines,0,line_id}')::uuid;
+  w := (tests.pin_posted(r, tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(x, 4, 5, jsonb_build_object('order_line_id', ol))))) ->> 'id')::uuid;
+  d := tests.lat_buy(r, jsonb_build_array(tests.pin_l(x, 6, 5, jsonb_build_object('order_line_id', ol)))); perform tests.lat_note(r, d, '[[1, 2]]');
+  return next is((select (received_qty, in_transit_qty)::text from public.purchase_order_lines where id = ol), '(6.000000,4.000000)', '4 at once and 2 of 6 later');
+  perform tests.pin_cancel(r, 'user', w); perform tests.as_postgres();
+  return next is((select (received_qty, in_transit_qty)::text from public.purchase_order_lines where id = ol), '(2.000000,4.000000)', 'the four are awaited again, the two stay');
+  return next is(tests.lat_broken(r), null, 'the invariants');
 end $$;
