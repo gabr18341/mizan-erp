@@ -1836,7 +1836,7 @@
   "error": {
     "title": "This page could not be shown",
     "retry": "Try again",
-    "part": "This part could not be read. Nothing was changed."
+    "part": "This part could not be read."
   },
   "meta": {
     "title": "Mizan",

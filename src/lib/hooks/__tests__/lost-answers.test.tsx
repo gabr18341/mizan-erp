@@ -713,7 +713,7 @@ describe("what the message says", () => {
 });
 
 describe("two more that the server answers by comparing", () => {
-  it("an extension carries the end the admin saw; one already made is said, the page is read again, and the message stays", async () => {
+  it("an extension carries the end the admin saw; one already made is said and stays, and the page is read again once the dialog is closed", async () => {
     typed.set("months", "3");
     const f = driveForm(<AdminCompanies companies={[{ id: "co", name: "n", status: "active", planCode: "basic", trialEndsAt: null, subscriptionEndsAt: "2027-01-01", maxBranches: 1, maxTerminals: 1, maxUsers: 1 }, { id: "co2", name: "m", status: "active", planCode: "basic", trialEndsAt: null, subscriptionEndsAt: "2027-01-01", maxBranches: 1, maxTerminals: 1, maxUsers: 1 }] as never} plans={[]} credits={[]} now={Date.parse("2026-12-28")} /> as ReactElement);
     (f.elements().find((e) => e.props.children === "extend" && "onClick" in e.props)!.props.onClick as () => void)();
@@ -722,7 +722,10 @@ describe("two more that the server answers by comparing", () => {
     await f.submit();
     expect(act.send.mock.calls[0][0]).toMatchObject({ companyId: "co", months: 3, endsAt: "2027-01-01" });
     expect(said(f)).toEqual([earlier]);
-    expect(act.refresh).toHaveBeenCalled();
+    // not under the dialog: a read that failed would take it, and the refusal, away (PR #81, N1)
+    expect(act.refresh).not.toHaveBeenCalled();
+    (f.elements().find((e) => e.props.open === true)!.props.onClose as () => void)();
+    expect(act.refresh).toHaveBeenCalledTimes(1);
     // another company's form does not say it
     (f.elements().filter((e) => e.props.children === "extend" && "onClick" in e.props)[1].props.onClick as () => void)();
     expect(said(f)).toEqual([]);
@@ -755,6 +758,21 @@ describe("two more that the server answers by comparing", () => {
     (f.elements().find((e) => e.props.open === true)!.props.onClose as () => void)();
     expect(dialog(f)).toBeUndefined();
     expect(act.refresh).toHaveBeenCalledTimes(1); // it may have been done: the page is read once he closes it
+  });
+
+  it.each(["approve", "reject"] as const)("a refused %s is not read again under its dialog, but once it is closed", async (kind) => {
+    const billing = await import("@/features/billing/actions");
+    vi.mocked(kind === "approve" ? billing.approveSubscriptionRequestAction : billing.rejectSubscriptionRequestAction).mockResolvedValueOnce({ ok: false, code: "VALIDATION_FAILED" } as never);
+    const r = { id: "r", number: "SR-1", status: "pending", period: "month", currency: "USD", total: 1, amountPaid: 1, creditBalance: 0, quote: null, approvedQuote: null, quoteNow: null, createdAt: "2026-12-01", companyName: "n", planName: "b" };
+    const f = driveForm(<AdminRequests items={[r] as never} empty="none" /> as ReactElement);
+    press(`admin.${kind}`)(f);
+    await f.submit();
+    expect(dialog(f)).toBe(`admin.${kind}: SR-1`);
+    expect(act.refresh).not.toHaveBeenCalled();
+    act.said.splice(0);
+    (f.elements().find((e) => e.props.open === true)!.props.onClose as () => void)();
+    expect(act.refresh).toHaveBeenCalledTimes(1);
+    expect(dialog(f)).toBeUndefined();
   });
 
   it("M1: after a lost answer the dialog keeps the end it was pressed with, the repeat is the same request, and the note says the server's end", async () => {

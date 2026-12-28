@@ -40,7 +40,10 @@ async function Admin({ searchParams }: Pick<PageProps<"/admin">, "searchParams">
     if (requests.code === "MFA_REQUIRED") redirect(twoStepHref(here));
     // only a refusal is «no permission»: a read that failed says so, with a way to try again
     const refused = requests.code === "INSUFFICIENT_PERMISSION" || requests.code === "NOT_AUTHENTICATED";
-    return <AuthFrame>{refused ? <NoPermission /> : <ReadFailed href={here} />}</AuthFrame>;
+    // a failed read: outside AuthFrame, which forgets the notes: what an operation did just before stays said
+    if (refused) return <AuthFrame><NoPermission /></AuthFrame>;
+    const title = (await getTranslations("admin"))("title");
+    return <Main><Stack gap="lg"><PageHeader title={title} /><ReadFailed href={here} /></Stack></Main>;
   }
   const [t, mine] = await Promise.all([getTranslations("admin"), platformService.myCompanies()]);
   return (

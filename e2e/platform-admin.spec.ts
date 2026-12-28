@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Browser, Locator, Page } from "@playwright/test";
 import { Client } from "pg";
 import { clickHydrated, hydrated } from "./hydration";
-import { expectNotice } from "./notice";
+import { expectNotice, notices } from "./notice";
 import { dbSkipReason, probeSupabase } from "./support";
 import { enrollOnPage } from "./two-step";
 
@@ -139,7 +139,6 @@ test.describe("the panel (database)", () => {
       await dialog.getByRole("button", { name: "مدّد", exact: true }).click();
       await expect(dialog.getByTestId("recorded-before")).toContainText("لم يُمدَّد شيء الآن", { timeout: 20_000 });
       await settled();
-      await expect(admin.getByRole("button", { name: `مدّد: ${co.name}`, includeHidden: true })).toHaveCount(0); // it left the list
       await expect(dialog.getByTestId("recorded-before")).toContainText("لم يُمدَّد شيء الآن");
       expect(await extensions(co.id)).toBe(0);
       const said = await saidEnd(dialog);
@@ -148,6 +147,7 @@ test.describe("the panel (database)", () => {
       await expect(dialog).toBeHidden({ timeout: 20_000 });
       expect(shown(await endOf(co.id))).toBe(said);
       expect(await extensions(co.id)).toBe(1);
+      await expect(admin.getByRole("button", { name: `مدّد: ${co.name}`, includeHidden: true })).toHaveCount(0, { timeout: 20_000 }); // read again: it left the list
     });
 
     test(`a lost answer stays said on ${where}; the repeat adds nothing and says the end the server gave`, async () => {
@@ -167,6 +167,51 @@ test.describe("the panel (database)", () => {
       expect(given).toBe(said);
       expect(await extensions(co.id)).toBe(1);
       await expectNotice(admin, "warning", given);
+    });
+  }
+
+  /** Runs `during` while this read of the page fails on the server, whatever else works. */
+  async function failing(read: string, during: () => Promise<void>) {
+    const [{ def }] = await sql<{ def: string }>("select pg_get_functiondef(p.oid) as def from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1", [read]);
+    await sql(def.replace(/(\$function\$)[\s\S]*\1/, "$function$ begin raise exception 'the read fails'; end $function$").replace(/\b(STABLE|IMMUTABLE)\b/, "VOLATILE"));
+    try {
+      await during();
+    } finally {
+      await sql(def);
+    }
+  }
+  const unread = () => admin.getByText(/تعذّرت قراءة هذا الجزء/);
+
+  // the first read of the page, and one of the section's: N1 of the second review
+  for (const read of ["admin_subscription_requests", "admin_company_list"]) {
+    test(`an extension that was made stays said when the page cannot be read again (${read})`, async () => {
+      const co = await company("-2 days -20 hours");
+      const dialog = await openExtend("/admin", co.name);
+      await failing(read, async () => {
+        await dialog.getByRole("button", { name: "مدّد", exact: true }).click();
+        await expect(unread()).toBeVisible({ timeout: 20_000 });
+        await admin.waitForTimeout(1_000);
+        await expect(notices(admin, "success").filter({ hasText: shown(await endOf(co.id)) })).toBeVisible();
+        await expect(admin.getByText(/لم يتغيّر شيء/)).toHaveCount(0); // it did change
+        expect(await extensions(co.id)).toBe(1);
+      });
+      await admin.getByRole("link", { name: "أعد المحاولة" }).click();
+      await expect(admin.getByTestId("pending-count")).toBeVisible({ timeout: 20_000 });
+    });
+
+    test(`a refused extension stays said when the page cannot be read again (${read})`, async () => {
+      const co = await company("-2 days -20 hours");
+      const dialog = await openExtend("/admin", co.name);
+      await sql("update public.companies set subscription_ends_at = now() + interval '3 months' where id = $1", [co.id]); // a colleague
+      await failing(read, async () => {
+        await dialog.getByRole("button", { name: "مدّد", exact: true }).click();
+        await expect(dialog.getByTestId("recorded-before")).toContainText("لم يُمدَّد شيء الآن", { timeout: 20_000 });
+        await settled();
+        await expect(dialog.getByTestId("recorded-before")).toContainText("لم يُمدَّد شيء الآن");
+        expect(await saidEnd(dialog)).toBe(shown(plusMonths(await endOf(co.id), 1)));
+      });
+      await dialog.getByRole("button", { name: "ألغِ" }).last().click(); // read again now
+      await expect(admin.getByRole("button", { name: `مدّد: ${co.name}`, includeHidden: true })).toHaveCount(0, { timeout: 20_000 });
     });
   }
 

@@ -60,12 +60,14 @@ export function AdminRequests({ items, empty }: { items: AdminRequest[]; /** wha
   const [open, setOpen] = useState<{ r: AdminRequest; kind: "approve" | "reject"; tried: boolean; sent?: boolean } | null>(null);
   const [moved, setMoved] = useState<{ number: string; text: string } | null>(null);
 
-  /** What was sent and not answered may have been done: he is told, and the page is read again now, not under the dialog. */
+  /** Refused (a colleague may have decided it) or not answered: the page is read again now, not under the dialog, since a read that failed would take
+   * it, and what it says, away. What got no answer may have been done: he is told. */
   const close = () => {
-    if (open?.sent) { notify.warning(c("notes.noAnswer"), byName(String(open.r.number)), { op: "before" }); refresh(); }
+    if (open?.sent) notify.warning(c("notes.noAnswer"), byName(String(open.r.number)), { op: "before" });
+    if (open?.tried) refresh();
     setOpen(null);
   };
-  /** Refused: a colleague may have decided it, so the list behind is read again; the dialog keeps what it says. */
+  /** Refused: answered, and the dialog keeps what it says. */
   const refused = (r: AdminRequest) => setOpen((o) => (o?.r.id === r.id ? { ...o, sent: false } : o));
   const form = open?.kind === "reject" ? reject : approve;
 
@@ -77,7 +79,7 @@ export function AdminRequests({ items, empty }: { items: AdminRequest[]; /** wha
     setOpen({ ...open, tried: true, sent: true });
     if (kind === "approve") {
       const res = await approve.submit({ requestId: r.id, note: textOrNull(fd.get("note")) });
-      if (res && !res.ok) { refused(r); refresh(); }
+      if (res && !res.ok) refused(r);
       if (!res?.ok) return;
       const d = res.data as { receipt_number?: string; amount_due?: number; submitted_due?: number };
       // T005 Task 10c: the approval recomputes; say so when the due moved since the owner sent it
@@ -87,7 +89,7 @@ export function AdminRequests({ items, empty }: { items: AdminRequest[]; /** wha
       setMoved(changed ? { number: String(r.number), text: t("admin.dueMoved", { submitted: money(Number(d.submitted_due)), due: money(Number(d.amount_due)), currency: r.currency }) } : null);
     } else {
       const res = await reject.submit({ requestId: r.id, reason: String(fd.get("reason") ?? "") });
-      if (res && !res.ok) { refused(r); refresh(); }
+      if (res && !res.ok) refused(r);
       if (!res?.ok) return;
       notify.success(t("admin.rejected"));
     }

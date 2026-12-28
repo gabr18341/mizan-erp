@@ -85,7 +85,7 @@ function useCompanyActions({ companies, plans, credits = [], now }: Props) {
   const [reason, setReason] = useState("");
   const confirm = open?.confirm;
   const ofThis = open?.kind === "extend" ? once.earlierOf(open.co.id) : null;
-  const company = !open || open.sent || settling ? open?.co : companies.find((x) => x.id === open.co.id) ?? open.co;
+  const company = !open || open.tried || open.sent || settling ? open?.co : companies.find((x) => x.id === open.co.id) ?? open.co;
   const planName = (code: string | null) => (code ? plans.find((p) => p.code === code)?.name ?? code : t("noPlanYet"));
   const stall = { message: ui.stalled };
 
@@ -95,9 +95,11 @@ function useCompanyActions({ companies, plans, credits = [], now }: Props) {
     setReason("");
     setOpen({ co, months: "1", note: "", ...before, kind, tried: !!before && lastExtended.current === co.id, sent: !!before });
   };
-  /** What was sent and not answered may have been done: he is told, and the page is read again now, not under the dialog that repeats the press. */
+  /** After a refusal or a lost answer the page is read again now, not under the dialog: a read that failed would take it, and what it says, away. What
+   * got no answer may have been done: he is told. */
   const close = () => {
-    if (open?.sent) { notify.warning(c("notes.noAnswer"), byName(open.co.name), { op: "before" }); refresh(); }
+    if (open?.sent) notify.warning(c("notes.noAnswer"), byName(open.co.name), { op: "before" });
+    if (open?.tried || open?.sent) refresh();
     setOpen(null);
   };
   /** An answer is for the dialog that asked, not for another opened since (a stalled one can be closed). */
@@ -135,10 +137,9 @@ function useCompanyActions({ companies, plans, credits = [], now }: Props) {
       refresh();
       return;
     }
+    // its end now came with the refusal, so the next press is an extension of its own
     const ends = named ? (res.detail as { endsAt?: string | null }).endsAt : undefined;
     answered(id, "extend", (o) => ({ ...o, sent: !named && waiting, co: ends === undefined ? o.co : toAdminCompany({ ...o.co, subscriptionEndsAt: ends }, now) }));
-    // the page read again carries the end now, so the next press is an extension of its own
-    if (named) refresh();
   }
   async function onActivate(co: AdminCompany, input: Activation) {
     answered(co.id, "activate", (o) => ({ ...o, co, tried: true, sent: true }));
