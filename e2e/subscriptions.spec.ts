@@ -134,8 +134,8 @@ test.describe("subscriptions (database)", () => {
     const card = admin.getByTestId(`request-${number}`);
     await expect(card).toContainText("TX-E2E-1");
     await expect(card.getByRole("button", { name: "افتح الصورة" })).toBeVisible();
-    await card.getByRole("button", { name: "اعتمد وفعّل" }).first().click();
-    await card.getByRole("button", { name: "اعتمد وفعّل" }).last().click();
+    await card.getByRole("button", { name: "اعتمد وفعّل" }).click();
+    await admin.getByRole("dialog").getByRole("button", { name: "اعتمد وفعّل" }).click();
     await expect(admin.getByText(`اعتُمد الطلب ${number}`)).toBeVisible({ timeout: 20_000 });
 
     // ------------------------------------------------------------ the owner: active, no banner, the receipt
@@ -185,8 +185,8 @@ test.describe("subscriptions (database)", () => {
     await admin.goto("/admin?tab=requests");
     const downCard = admin.getByTestId(`request-${down}`);
     await expect(downCard).toContainText("لا تحويل");
-    await downCard.getByRole("button", { name: "اعتمد وفعّل" }).first().click();
-    await downCard.getByRole("button", { name: "اعتمد وفعّل" }).last().click();
+    await downCard.getByRole("button", { name: "اعتمد وفعّل" }).click();
+    await admin.getByRole("dialog").getByRole("button", { name: "اعتمد وفعّل" }).click();
     await expect(admin.getByText(`اعتُمد الطلب ${down}`)).toBeVisible({ timeout: 20_000 });
     await admin.goto("/admin?tab=credits");
     await expect(admin.getByRole("heading", { name: "أرصدة الشركات" })).toBeVisible();
@@ -205,8 +205,8 @@ test.describe("subscriptions (database)", () => {
     const renew = (await sql<{ number: string }>("select number from public.subscription_requests where company_id = $1 and status = 'pending'", [companyId]))[0].number;
     await admin.goto("/admin?tab=requests");
     const renewCard = admin.getByTestId(`request-${renew}`);
-    await renewCard.getByRole("button", { name: "اعتمد وفعّل" }).first().click();
-    await renewCard.getByRole("button", { name: "اعتمد وفعّل" }).last().click();
+    await renewCard.getByRole("button", { name: "اعتمد وفعّل" }).click();
+    await admin.getByRole("dialog").getByRole("button", { name: "اعتمد وفعّل" }).click();
     await expect(admin.getByText(`اعتُمد الطلب ${renew}`)).toBeVisible({ timeout: 20_000 });
     // the receipt shows the credit used
     await owner.goto(`/${companyId}/settings/subscription`);

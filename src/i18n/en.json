@@ -22,6 +22,7 @@
     "dismiss": "Dismiss",
     "notes": {
       "check": "Check now that it is done:",
+      "noAnswer": "The last attempt got no answer: it may or may not have gone through. Check the list before you repeat it.",
       "region": "Notifications",
       "close": "Dismiss",
       "more": "{count, plural, one {# more note} other {# more notes}}",
@@ -1090,13 +1091,6 @@
     "hr": "HR"
   },
   "status": {
-    "company": {
-      "trial": "Trial",
-      "active": "Active",
-      "past_due": "Past due",
-      "read_only": "Read-only",
-      "suspended": "Suspended"
-    },
     "member": {
       "invited": "Invite pending",
       "active": "Active",
@@ -1777,8 +1771,9 @@
     "moreOf": "More actions: {name}",
     "activateOther": "Activate another plan",
     "endsIn": "{days, plural, =0 {today} one {tomorrow} other {in # days}}",
-    "ended": "ended {days, plural, one {yesterday} other {# days ago}}",
+    "ended": "ended {days, plural, =0 {today} one {yesterday} other {# days ago}}",
     "endsAfter": "Ends on {date} after the extension",
+    "extendedTo": "Subscription extended, now ending {date}",
     "extendSuspended": "The extension adds time; the company stays suspended until you activate it.",
     "suspendEffect": "The company cannot record anything until it is activated again. Its data is kept.",
     "reasonHint": "Kept with the company's record on the platform",
@@ -1793,7 +1788,8 @@
     "pages": "List pages",
     "first": "First page",
     "next": "Next page",
-    "truncated": "There may be companies not shown here: the first 50 of each status are read, and the counts and the search cover only those.",
+    "truncated": "There may be more companies than shown here: the first 50 of each status are read, so the list, the search and the status counts cover only those.",
+    "truncatedOverview": "There may be more companies than counted here: the first 50 of each status are read. The company cards (active, on trial, in grace or read-only, suspended, ending within 7 days), “Companies by status” and the “Ending soon” list may fall short.",
     "requestsTruncated": "The first 100 requests with this status are shown.",
     "noPending": "Nothing awaits you. Requests sent by company owners will show here.",
     "kpis": {

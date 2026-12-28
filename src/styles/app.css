@@ -1746,5 +1746,4 @@ a.mz-chart-parts__row:hover { background: var(--ice); }
 .mz-disclosure__title::-webkit-details-marker { display: none; }
 .mz-disclosure__title:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 .mz-disclosure__body { display: flex; flex-direction: column; gap: var(--space-4); }
-.mz-row--end { align-items: flex-end; }
 .mz-more__pair { display: inline-flex; align-items: center; gap: var(--space-2); }

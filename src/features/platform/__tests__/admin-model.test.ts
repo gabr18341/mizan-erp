@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ok } from "@/lib/actions/result";
 import type { AdminCompanyRow } from "@/types/platform";
-import { adminHref, adminOverviewOf, adminView, extendedEnd, mainAction, pageOf, searchCompanies, toAdminCompany } from "../admin-model";
+import { adminHref, adminOverviewOf, adminView, extendedEnd, inFilter, leftOf, mainAction, pageOf, searchCompanies, toAdminCompany } from "../admin-model";
 import { readCompanies } from "../admin-read";
 
 const NOW = Date.parse("2026-12-28T09:00:00Z");
@@ -24,6 +24,21 @@ describe("where a company stands", () => {
     expect(toAdminCompany(co({ subscriptionEndsAt: "2026-12-28T10:00:00Z" }), NOW).daysLeft).toBe(0);
     expect(toAdminCompany(co({ subscriptionEndsAt: "2026-12-26T10:00:00Z" }), NOW).daysLeft).toBe(-2);
     expect(toAdminCompany(co({}), NOW).daysLeft).toBeNull();
+  });
+  it("one that ended earlier today is over, one that ends tonight is not", () => {
+    const at = (iso: string) => leftOf(toAdminCompany(co({ subscriptionEndsAt: iso }), NOW));
+    expect(at("2026-12-28T08:00:00Z")).toEqual({ key: "ended", days: 0, tone: "over" });
+    expect(at("2026-12-28T10:00:00Z")).toEqual({ key: "endsIn", days: 0, tone: "soon" });
+    expect(at("2026-12-26T10:00:00Z")).toEqual({ key: "ended", days: 2, tone: "over" });
+    expect(at("2027-01-04T10:00:00Z")).toEqual({ key: "endsIn", days: 7, tone: "soon" });
+    expect(at("2027-01-05T10:00:00Z")).toEqual({ key: "endsIn", days: 8, tone: undefined });
+    expect(leftOf(toAdminCompany(co({}), NOW))).toBeNull();
+  });
+  it("«late» is the grace and the read-only together, as the overview's card counts them", () => {
+    expect((["active", "trial", "grace", "read_only", "suspended"] as const).filter((state) => inFilter({ state }, "late"))).toEqual(["grace", "read_only"]);
+    expect(inFilter({ state: "active" }, null)).toBe(true);
+    expect(inFilter({ state: "grace" }, "read_only")).toBe(false);
+    expect(adminView({ state: "late" }).state).toBe("late");
   });
   it("leads with the action the server accepts", () => {
     expect(mainAction({ state: "active", planCode: "p" })).toBe("extend");
@@ -86,7 +101,10 @@ describe("reading the companies", () => {
     const all = [co({ name: "Nour" }), co({ name: "بقالة النور" })].map((c) => toAdminCompany(c, NOW));
     expect(searchCompanies(all, "nou")).toHaveLength(1);
     expect(searchCompanies(all, "")).toHaveLength(2);
-    expect(pageOf([1, 2, 3], 1, 2)).toEqual({ items: [1, 2], more: true });
-    expect(pageOf([1, 2, 3], 2, 2)).toEqual({ items: [3], more: false });
+    expect(pageOf([1, 2, 3], 1, 2)).toEqual({ items: [1, 2], page: 1, more: true });
+    expect(pageOf([1, 2, 3], 2, 2)).toEqual({ items: [3], page: 2, more: false });
+    // the last row of page 2 was just decided: page 1, full to the edge; nothing at all stays page 1
+    expect(pageOf([1, 2], 2, 2)).toEqual({ items: [1, 2], page: 1, more: false });
+    expect(pageOf([], 3, 2)).toEqual({ items: [], page: 1, more: false });
   });
 });

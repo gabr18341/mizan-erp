@@ -41,7 +41,7 @@ import { JournalEditor } from "@/features/accounting/components/JournalEditor";
 import { ReverseJournal } from "@/features/accounting/components/ReverseJournal";
 import { TaxesManager } from "@/features/accounting/components/TaxesManager";
 import { VouchersManager } from "@/features/accounting/components/VouchersManager";
-import { AdminMethods, AdminPlans } from "@/features/billing/components/AdminBilling";
+import { AdminMethods, AdminPlans, AdminRequests } from "@/features/billing/components/AdminBilling";
 import { SubscriptionPanel } from "@/features/billing/components/SubscriptionPanel";
 import { AdvanceForm } from "@/features/hr/components/AdvanceForm";
 import { EmployeeForm } from "@/features/hr/components/EmployeeForm";
@@ -58,7 +58,7 @@ import { UnitsManager } from "@/features/inventory/components/UnitsManager";
 import { VoucherReasons } from "@/features/inventory/components/settings/VoucherReasons";
 import { TransferEditor } from "@/features/inventory/components/stock/TransferEditor";
 import { OpeningEntry } from "@/features/inventory/components/stock/OpeningEntry";
-import { AdminCompanies } from "@/features/platform/components/AdminCompanies";
+import { AdminCompanies, AdminEnding } from "@/features/platform/components/AdminCompanies";
 import { BranchesManager } from "@/features/platform/components/BranchesManager";
 import { MembersManager } from "@/features/platform/components/MembersManager";
 import { OnboardingWizard } from "@/features/platform/components/OnboardingWizard";
@@ -715,7 +715,7 @@ describe("what the message says", () => {
 describe("two more that the server answers by comparing", () => {
   it("an extension carries the end the admin saw; one already made is said, the page is read again, and the message stays", async () => {
     typed.set("months", "3");
-    const f = driveForm(<AdminCompanies companies={[{ id: "co", name: "n", status: "active", planCode: "basic", trialEndsAt: null, subscriptionEndsAt: "2027-01-01", maxBranches: 1, maxTerminals: 1, maxUsers: 1 }, { id: "co2", name: "m", status: "active", planCode: "basic", trialEndsAt: null, subscriptionEndsAt: "2027-01-01", maxBranches: 1, maxTerminals: 1, maxUsers: 1 }] as never} plans={[]} credits={[]} /> as ReactElement);
+    const f = driveForm(<AdminCompanies companies={[{ id: "co", name: "n", status: "active", planCode: "basic", trialEndsAt: null, subscriptionEndsAt: "2027-01-01", maxBranches: 1, maxTerminals: 1, maxUsers: 1 }, { id: "co2", name: "m", status: "active", planCode: "basic", trialEndsAt: null, subscriptionEndsAt: "2027-01-01", maxBranches: 1, maxTerminals: 1, maxUsers: 1 }] as never} plans={[]} credits={[]} now={Date.parse("2026-12-28")} /> as ReactElement);
     (f.elements().find((e) => e.props.children === "extend" && "onClick" in e.props)!.props.onClick as () => void)();
     const earlier = { ok: false, code: "DUPLICATE", detail: { field: "ends_at", recorded: { id: "co", label: "2027-04-01", status: "extended" } } };
     act.send.mockResolvedValue(earlier);
@@ -726,6 +726,68 @@ describe("two more that the server answers by comparing", () => {
     // another company's form does not say it
     (f.elements().filter((e) => e.props.children === "extend" && "onClick" in e.props)[1].props.onClick as () => void)();
     expect(said(f)).toEqual([]);
+  });
+
+  // PR #81, H1: whatever was pressed, a page read again without the company (or the request) leaves the dialog as it stands
+  const NOW = Date.parse("2026-12-28T09:00:00Z");
+  const co = { id: "co", name: "n", status: "active", state: "active", planCode: "basic", trialEndsAt: null, subscriptionEndsAt: "2027-01-01T09:00:00Z", endsAt: "2027-01-01T09:00:00Z", daysLeft: 4, ended: false, maxBranches: 1, maxTerminals: 1, maxUsers: 1 };
+  const dialog = (f: Driven) => f.elements().find((e) => e.props.open === true && typeof e.props.title === "string")?.props.title;
+  const ends = (f: Driven) => f.elements().find((e) => e.props.label === "months")?.props.hint;
+  const plans = [{ code: "basic", name: "b", maxBranches: 1, maxTerminals: 1, maxUsers: 1 }];
+  const menu = (key: string) => (f: Driven) => (f.elements().flatMap((e) => (e.props.items ?? []) as { key: string; onSelect?: () => void }[]).find((x) => x.key === key && x.onSelect)!.onSelect!)();
+
+  it.each([["activate", menu("activate")], ["extend", press("extend")], ["suspend", menu("suspend")], ["pins", menu("pins")]] as const)("the %s dialog outlives its company's place on the list", (kind, open) => {
+    const f = driveForm(<AdminCompanies companies={[co] as never} plans={plans} credits={[]} now={NOW} empty="none" /> as ReactElement);
+    open(f);
+    expect(dialog(f)).toBe(`${kind}: n`);
+    f.reprops({ companies: [] });
+    expect(dialog(f)).toBe(`${kind}: n`);
+  });
+
+  it.each(["approve", "reject"])("the %s dialog outlives its request's card, answered or not", async (kind) => {
+    const r = { id: "r", number: "SR-1", status: "pending", period: "month", currency: "USD", total: 1, amountPaid: 1, creditBalance: 0, quote: null, approvedQuote: null, quoteNow: null, createdAt: "2026-12-01", companyName: "n", planName: "b" };
+    const f = driveForm(<AdminRequests items={[r] as never} empty="none" /> as ReactElement);
+    press(`admin.${kind}`)(f);
+    await f.submit(); // the answer is lost
+    f.reprops({ items: [] });
+    expect(dialog(f)).toBe(`admin.${kind}: SR-1`);
+    expect(act.refresh).not.toHaveBeenCalled();
+    (f.elements().find((e) => e.props.open === true)!.props.onClose as () => void)();
+    expect(dialog(f)).toBeUndefined();
+    expect(act.refresh).toHaveBeenCalledTimes(1); // it may have been done: the page is read once he closes it
+  });
+
+  it("M1: after a lost answer the dialog keeps the end it was pressed with, the repeat is the same request, and the note says the server's end", async () => {
+    typed.set("months", "1");
+    const f = driveForm(<AdminEnding companies={[co] as never} plans={plans} credits={[]} now={NOW} empty="none" /> as ReactElement);
+    press("extend")(f);
+    const end = () => { act.said.splice(0); ends(f); return act.said.find((x) => (x as unknown[])[0] === "endsAfter"); };
+    expect(end()).toEqual(["endsAfter", { date: "01/02/2027" }]);
+    act.send.mockResolvedValue(undefined);
+    await f.submit();
+    expect(act.refresh).not.toHaveBeenCalled();
+    f.reprops({ companies: [{ ...co, subscriptionEndsAt: "2027-02-01T09:00:00Z", endsAt: "2027-02-01T09:00:00Z" }] });
+    expect(end()).toEqual(["endsAfter", { date: "01/02/2027" }]);
+    act.said.splice(0);
+    act.send.mockResolvedValue({ ok: true, data: { replayed: true, subscription_ends_at: "2027-02-01T09:00:00Z" }, warnings: [] });
+    await f.submit();
+    expect(sent()[1]).toEqual(sent()[0]);
+    expect(act.said).toContainEqual(["extendedTo", { date: "01/02/2027" }]);
+    expect(dialog(f)).toBeUndefined();
+  });
+
+  it("a refused extension whose company left the list goes on from the end the refusal named", async () => {
+    typed.set("months", "1");
+    const f = driveForm(<AdminEnding companies={[co] as never} plans={plans} credits={[]} now={NOW} empty="none" /> as ReactElement);
+    press("extend")(f);
+    const earlier = { ok: false, code: "DUPLICATE", detail: { field: "ends_at", endsAt: "2027-04-01T09:00:00Z", recorded: { id: "co", label: "2027-04-01", status: "extended" } } };
+    act.send.mockResolvedValue(earlier);
+    await f.submit();
+    f.reprops({ companies: [] });
+    expect(said(f)).toEqual([earlier]);
+    await f.submit();
+    expect(sent()[1]).toMatchObject({ endsAt: "2027-04-01T09:00:00Z" });
+    expect(ids()[1]).not.toBe(ids()[0]);
   });
 
   it("a new company keeps one id for the visit, and an earlier one is named instead of being opened as this one", async () => {

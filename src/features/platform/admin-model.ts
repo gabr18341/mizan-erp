@@ -7,6 +7,11 @@ import type { AdminCompanyRow } from "@/types/platform";
 export const ADMIN_TABS = ["overview", "companies", "requests", "credits", "plans", "settings"] as const;
 export type AdminTab = (typeof ADMIN_TABS)[number];
 export const COMPANY_STATES = ["active", "trial", "grace", "read_only", "suspended"] as const satisfies readonly SubState[];
+/** what the list can be filtered by: one state, or `late` = past its end and not stopped (the overview's card counts the same) */
+export type CompanyFilter = SubState | "late";
+const COMPANY_FILTERS = [...COMPANY_STATES, "late"] as const satisfies readonly CompanyFilter[];
+export const inFilter = (c: Pick<AdminCompany, "state">, f: CompanyFilter | null): boolean =>
+  f === null || (f === "late" ? c.state === "grace" || c.state === "read_only" : c.state === f);
 export const REQUEST_FILTERS = ["pending", "approved", "rejected", "all"] as const;
 export type RequestFilter = (typeof REQUEST_FILTERS)[number];
 export const COMPANIES_PER_PAGE = 50;
@@ -16,7 +21,7 @@ type Params = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined): string => (Array.isArray(v) ? v[0] : v) ?? "";
 const oneOf = <T extends string>(v: string, all: readonly T[]): T | null => (all as readonly string[]).includes(v) ? (v as T) : null;
 
-export type AdminView = { tab: AdminTab; q: string; state: SubState | null; requests: RequestFilter; page: number };
+export type AdminView = { tab: AdminTab; q: string; state: CompanyFilter | null; requests: RequestFilter; page: number };
 
 /** What the address asks for; anything it cannot be is the default, never an error. */
 export function adminView(params: Params): AdminView {
@@ -24,14 +29,14 @@ export function adminView(params: Params): AdminView {
   return {
     tab: oneOf(one(params.tab), ADMIN_TABS) ?? "overview",
     q: one(params.q).trim().slice(0, 100),
-    state: oneOf(one(params.state), COMPANY_STATES),
+    state: oneOf(one(params.state), COMPANY_FILTERS),
     requests: oneOf(one(params.status), REQUEST_FILTERS) ?? "pending",
     page: /^[1-9]\d{0,3}$/.test(page) ? Number(page) : 1,
   };
 }
 
 /** The address of a view: only what is not the default is written. */
-export function adminHref(tab: AdminTab, v: { q?: string; state?: SubState | null; requests?: RequestFilter; page?: number } = {}, base = "/admin"): string {
+export function adminHref(tab: AdminTab, v: { q?: string; state?: CompanyFilter | null; requests?: RequestFilter; page?: number } = {}, base = "/admin"): string {
   const p = new URLSearchParams();
   if (tab !== "overview") p.set("tab", tab);
   if (v.q) p.set("q", v.q);
@@ -48,18 +53,28 @@ export type AdminCompany = AdminCompanyRow & {
   endsAt: string | null;
   /** whole days to the end by the Khartoum calendar: 0 = today, below 0 = it ended */
   daysLeft: number | null;
+  /** the end has passed: one that ended earlier today is 0 days away, as one that ends tonight is */
+  ended: boolean;
 };
 
 const dayNumber = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
 
-export function toAdminCompany(c: AdminCompanyRow, now: number = Date.now()): AdminCompany {
+export function toAdminCompany(c: AdminCompanyRow, now: number): AdminCompany {
   const endsAt = (c.status === "trial" ? c.trialEndsAt : c.subscriptionEndsAt ?? c.trialEndsAt) ?? null;
-  if (!endsAt) return { ...c, state: c.status === "past_due" ? "grace" : c.status, endsAt: null, daysLeft: null };
+  if (!endsAt) return { ...c, state: c.status === "past_due" ? "grace" : c.status, endsAt: null, daysLeft: null, ended: false };
   return {
     ...c, endsAt,
     state: subscriptionState({ status: c.status, trialEndsAt: endsAt, subscriptionEndsAt: c.subscriptionEndsAt }, now).state,
     daysLeft: dayNumber(endDay(endsAt)) - dayNumber(todayIso(COMPANY_TZ, new Date(now))),
+    ended: Date.parse(endsAt) <= now,
   };
+}
+
+/** How far the end is, as a row says it: `ended` or `endsIn` so many days, and the colour. */
+export function leftOf(c: Pick<AdminCompany, "daysLeft" | "ended">): { key: "ended" | "endsIn"; days: number; tone?: "soon" | "over" } | null {
+  if (c.daysLeft === null) return null;
+  if (c.ended) return { key: "ended", days: Math.abs(c.daysLeft), tone: "over" };
+  return { key: "endsIn", days: c.daysLeft, tone: c.daysLeft <= 7 ? "soon" : undefined };
 }
 
 /** The companies whose name holds what was typed. */
@@ -68,9 +83,10 @@ export function searchCompanies(companies: AdminCompany[], q: string): AdminComp
   return want ? companies.filter((c) => c.name.toLocaleLowerCase().includes(want)) : companies;
 }
 
-/** One page of a list already read, and whether another follows. */
-export function pageOf<T>(all: T[], page: number, size: number): { items: T[]; more: boolean } {
-  return { items: all.slice((page - 1) * size, page * size), more: all.length > page * size };
+/** One page of a list already read, and whether another follows. A page past the end (its last row was just decided) is the last one that has rows. */
+export function pageOf<T>(all: T[], asked: number, size: number): { items: T[]; page: number; more: boolean } {
+  const page = Math.min(asked, Math.max(1, Math.ceil(all.length / size)));
+  return { items: all.slice((page - 1) * size, page * size), page, more: all.length > page * size };
 }
 
 /** The one action a row leads with. The RPC refuses to extend a company without a plan, and an extension leaves a suspended one suspended. */
@@ -94,8 +110,8 @@ export function adminOverviewOf(companies: AdminCompany[]): AdminOverview {
   };
 }
 
-/** The end an extension gives: from the end (or now, when it passed), by the calendar month, a short month's last day kept (PostgreSQL). */
-export function extendedEnd(endsAt: string | null, months: number, now: number = Date.now()): string | null {
+/** The end an extension gives: from the end (or `now`, the server's clock as the page was read, when it passed), by the calendar month, a short month's last day kept (PostgreSQL). */
+export function extendedEnd(endsAt: string | null, months: number, now: number): string | null {
   if (!Number.isInteger(months) || months < 1 || months > 36) return null;
   const start = new Date(Math.max(endsAt ? Date.parse(endsAt) : now, now));
   const end = new Date(start);

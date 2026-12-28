@@ -55,16 +55,29 @@ export function AdminRequests({ items, empty }: { items: AdminRequest[]; /** wha
   const notify = useNotify();
   const approve = useActionForm(approveSubscriptionRequestAction);
   const reject = useActionForm(rejectSubscriptionRequestAction);
-  /** `tried`: this dialog was sent, so what the action has to say is about it and not about the request before */
-  const [open, setOpen] = useState<{ id: string; kind: "approve" | "reject"; tried: boolean } | null>(null);
+  /** The dialog on the screen, with its request: a page read again may no longer list it, and the dialog stays with what it says until it is closed.
+   * `tried`: this dialog was sent, so what the action has to say is about it and not about the request before; `sent`: and has no answer */
+  const [open, setOpen] = useState<{ r: AdminRequest; kind: "approve" | "reject"; tried: boolean; sent?: boolean } | null>(null);
   const [moved, setMoved] = useState<{ number: string; text: string } | null>(null);
 
-  async function onDecide(e: FormEvent<HTMLFormElement>, r: AdminRequest) {
+  /** What was sent and not answered may have been done: he is told, and the page is read again now, not under the dialog. */
+  const close = () => {
+    if (open?.sent) { notify.warning(c("notes.noAnswer"), byName(String(open.r.number)), { op: "before" }); refresh(); }
+    setOpen(null);
+  };
+  /** Refused: a colleague may have decided it, so the list behind is read again; the dialog keeps what it says. */
+  const refused = (r: AdminRequest) => setOpen((o) => (o?.r.id === r.id ? { ...o, sent: false } : o));
+  const form = open?.kind === "reject" ? reject : approve;
+
+  async function onDecide(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!open) return;
+    const { r, kind } = open;
     const fd = new FormData(e.currentTarget);
-    setOpen((o) => o && { ...o, tried: true });
-    if (open?.kind === "approve") {
+    setOpen({ ...open, tried: true, sent: true });
+    if (kind === "approve") {
       const res = await approve.submit({ requestId: r.id, note: textOrNull(fd.get("note")) });
+      if (res && !res.ok) { refused(r); refresh(); }
       if (!res?.ok) return;
       const d = res.data as { receipt_number?: string; amount_due?: number; submitted_due?: number };
       // T005 Task 10c: the approval recomputes; say so when the due moved since the owner sent it
@@ -74,10 +87,11 @@ export function AdminRequests({ items, empty }: { items: AdminRequest[]; /** wha
       setMoved(changed ? { number: String(r.number), text: t("admin.dueMoved", { submitted: money(Number(d.submitted_due)), due: money(Number(d.amount_due)), currency: r.currency }) } : null);
     } else {
       const res = await reject.submit({ requestId: r.id, reason: String(fd.get("reason") ?? "") });
+      if (res && !res.ok) { refused(r); refresh(); }
       if (!res?.ok) return;
       notify.success(t("admin.rejected"));
     }
-    setOpen(null);
+    setOpen((o) => (o?.r.id === r.id ? null : o));
     refresh();
   }
 
@@ -90,8 +104,6 @@ export function AdminRequests({ items, empty }: { items: AdminRequest[]; /** wha
         // fix round 1 (m3): a stale request has no meaningful "due now" (approval will be refused): say that instead
         const due = r.staleNow ? null : (r.approvedQuote ?? r.quoteNow)?.amountDue ?? null;
         const differs = !r.staleNow && r.amountPaid < (due ?? r.total);
-        const deciding = open?.id === r.id ? open : null;
-        const form = deciding?.kind === "reject" ? reject : approve;
         return (
           <Card key={r.id} data-testid={`request-${r.number}`}>
             <Stack>
@@ -125,26 +137,26 @@ export function AdminRequests({ items, empty }: { items: AdminRequest[]; /** wha
                 {r.receiptPath ? <ReceiptImageLink path={r.receiptPath} /> : null}
                 {r.status === "pending" ? (
                   <>
-                    <Button variant="primary" disabled={settling} onClick={() => setOpen({ id: r.id, kind: "approve", tried: false })}>{t("admin.approve")}</Button>
-                    <Button variant="danger" disabled={settling} onClick={() => setOpen({ id: r.id, kind: "reject", tried: false })}>{t("admin.reject")}</Button>
+                    <Button variant="primary" disabled={settling} onClick={() => setOpen({ r, kind: "approve", tried: false })}>{t("admin.approve")}</Button>
+                    <Button variant="danger" disabled={settling} onClick={() => setOpen({ r, kind: "reject", tried: false })}>{t("admin.reject")}</Button>
                   </>
                 ) : null}
                 {r.status === "approved" ? <Button href={`/admin/receipts/${r.id}`} icon="receipt">{t("admin.openReceipt")}</Button> : null}
               </Row>
-              {deciding ? (
-                <FormDialog open title={`${t(`admin.${deciding.kind}`)}: ${r.number}`} tone={deciding.kind === "reject" ? "danger" : undefined} onClose={() => setOpen(null)}
-                  onSubmit={(e) => void onDecide(e, r)} pending={form.pending} stall={{ message: ui.stalled }} error={deciding.tried ? form.error : null} refusal={form.refusal}
-                  submitLabel={t(`admin.${deciding.kind}`)} cancelLabel={c("cancel")}>
-                  <Text>{r.companyName} · {r.planName} · {t(r.period)}</Text>
-                  {deciding.kind === "approve"
-                    ? <Field label={t("admin.note")} as="textarea" name="note" maxLength={500} />
-                    : <Field label={t("admin.reason")} as="textarea" name="reason" maxLength={500} required error={deciding.tried ? reject.fields.reason : undefined} />}
-                </FormDialog>
-              ) : null}
             </Stack>
           </Card>
         );
       })}
+      {open ? (
+        <FormDialog key={`${open.r.id}-${open.kind}`} open title={`${t(`admin.${open.kind}`)}: ${open.r.number}`} tone={open.kind === "reject" ? "danger" : undefined} onClose={close}
+          onSubmit={(e) => void onDecide(e)} pending={form.pending} stall={{ message: ui.stalled }} error={open.tried ? form.error : null} refusal={form.refusal}
+          submitLabel={t(`admin.${open.kind}`)} cancelLabel={c("cancel")}>
+          <Text>{open.r.companyName} · {open.r.planName} · {t(open.r.period)}</Text>
+          {open.kind === "approve"
+            ? <Field label={t("admin.note")} as="textarea" name="note" maxLength={500} />
+            : <Field label={t("admin.reason")} as="textarea" name="reason" maxLength={500} required error={open.tried ? reject.fields.reason : undefined} />}
+        </FormDialog>
+      ) : null}
     </Stack>
   );
 }

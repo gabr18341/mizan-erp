@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -30,13 +30,24 @@ import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AdminMemberMatch, PlanRow } from "@/types/platform";
 import { adminActivateAction, adminClearPinsAction, adminExtendAction, adminFindMemberAction, adminSuspendAction } from "../actions";
-import { adminHref, extendedEnd, mainAction } from "../admin-model";
+import { adminHref, extendedEnd, leftOf, mainAction, toAdminCompany } from "../admin-model";
 import type { AdminCompany } from "../admin-model";
 
 type Kind = "activate" | "extend" | "suspend" | "pins";
 type Credit = { companyId: string; currency: string; balance: number };
 /** `credits` (T005 Task 10c, admin_billing_overview): a manual activation keeps them, the confirmation says so */
-type Props = { companies: AdminCompany[]; plans: PlanRow[]; credits?: Credit[] };
+type Props = { companies: AdminCompany[]; plans: PlanRow[]; credits?: Credit[]; /** the server's clock as the page was read (CompaniesRead) */ now: number };
+/** `empty`: what stands when there is none. Drawn in here, so that the list getting empty does not take an open dialog with it. */
+type ListProps = Props & { empty?: ReactNode };
+
+/**
+ * The dialog on the screen. `co`: the company as the dialog shows it, kept here because a page read again may no longer list it: the dialog stays, with
+ * what it says, until the person closes it. `tried`: it was sent, so what the action has to say is about it and not about the company before.
+ * `sent`: a press has no answer yet (or never got one), so the dialog goes on showing what that press sent. `confirm`: fix round 1 (I1), a manual
+ * activation that would drop paid add-ons or paid days waits for this blocking confirmation.
+ */
+type Open = { co: AdminCompany; kind: Kind; tried: boolean; sent: boolean; months: string; note: string; confirm?: { input: Activation; loss: ActivationLoss | null } };
+type Activation = { companyId: string; planCode: string; months: number; paymentNote?: string };
 
 const day = (iso: string) => isoToDisplay(endDay(iso));
 const TONE = { active: "posted", trial: "draft", grace: "draft", read_only: "cancelled", suspended: "cancelled" } as const;
@@ -45,9 +56,8 @@ const TONE = { active: "posted", trial: "draft", grace: "draft", read_only: "can
 function useLeft() {
   const t = useTranslations("admin");
   return (co: AdminCompany): { note?: string; tone?: "soon" | "over" } => {
-    if (co.daysLeft === null) return {};
-    if (co.daysLeft < 0) return { note: t("ended", { days: -co.daysLeft }), tone: "over" };
-    return { note: t("endsIn", { days: co.daysLeft }), tone: co.daysLeft <= 7 ? "soon" : undefined };
+    const left = leftOf(co);
+    return left ? { note: t(left.key, { days: left.days }), tone: left.tone } : {};
   };
 }
 
@@ -55,7 +65,7 @@ function useLeft() {
  * What the platform team does to one company: the row's buttons and the dialogs they open. Each dialog names the company, its plan and its end,
  * so nothing is applied to the row above it by mistake. The RPCs check platform_admins.
  */
-function useCompanyActions({ companies, plans, credits = [] }: Props) {
+function useCompanyActions({ companies, plans, credits = [], now }: Props) {
   const t = useTranslations("admin");
   const states = useTranslations("billing.states");
   const c = useTranslations("common");
@@ -67,65 +77,93 @@ function useCompanyActions({ companies, plans, credits = [] }: Props) {
   const suspend = useActionForm(adminSuspendAction);
   /** one id per company's extension: a press repeated after a lost answer never adds months twice */
   const once = useCreateOnce();
-  /** `tried`: this dialog was sent, so what the action has to say is about it and not about the company before */
-  const [open, setOpen] = useState<{ id: string; kind: Kind; tried: boolean } | null>(null);
+  /** the extensions sent and not answered: opened again, the dialog shows that press, and pressing repeats it (same id, same end) */
+  const unanswered = useRef(new Map<string, Pick<Open, "co" | "months" | "note">>());
+  const lastExtended = useRef<string | null>(null);
+  const [open, setOpen] = useState<Open | null>(null);
   const [months, setMonths] = useState("1");
   const [reason, setReason] = useState("");
-  // fix round 1 (I1): a manual activation that would drop paid add-ons or paid days waits for this blocking confirmation
-  const [confirm, setConfirm] = useState<{ input: { companyId: string; planCode: string; months: number; paymentNote?: string }; loss: ActivationLoss | null } | null>(null);
-  const ofThis = open?.kind === "extend" ? once.earlierOf(open.id) : null;
-  const company = open ? companies.find((x) => x.id === open.id) : undefined;
+  const confirm = open?.confirm;
+  const ofThis = open?.kind === "extend" ? once.earlierOf(open.co.id) : null;
+  const company = !open || open.sent || settling ? open?.co : companies.find((x) => x.id === open.co.id) ?? open.co;
   const planName = (code: string | null) => (code ? plans.find((p) => p.code === code)?.name ?? code : t("noPlanYet"));
   const stall = { message: ui.stalled };
 
-  const show = (id: string, kind: Kind) => { setMonths("1"); setReason(""); setOpen({ id, kind, tried: false }); };
-  const close = () => { setConfirm(null); setOpen(null); };
-  const tried = () => setOpen((o) => o && { ...o, tried: true });
+  const show = (co: AdminCompany, kind: Kind) => {
+    const before = kind === "extend" ? unanswered.current.get(co.id) : undefined;
+    setMonths(before?.months ?? "1");
+    setReason("");
+    setOpen({ co, months: "1", note: "", ...before, kind, tried: !!before && lastExtended.current === co.id, sent: !!before });
+  };
+  /** What was sent and not answered may have been done: he is told, and the page is read again now, not under the dialog that repeats the press. */
+  const close = () => {
+    if (open?.sent) { notify.warning(c("notes.noAnswer"), byName(open.co.name), { op: "before" }); refresh(); }
+    setOpen(null);
+  };
+  /** An answer is for the dialog that asked, not for another opened since (a stalled one can be closed). */
+  const answered = (id: string, kind: Kind, next: (o: Open) => Open | null) => setOpen((o) => (o && o.co.id === id && o.kind === kind ? next(o) : o));
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!open) return;
+    if (!open || !company) return;
     const data = new FormData(e.currentTarget);
     const count = Number(data.get("months"));
     const paymentNote = String(data.get("paymentNote") ?? "").trim() || undefined;
     if (open.kind === "activate") {
-      const input = { companyId: open.id, planCode: String(data.get("planCode")), months: count, paymentNote };
+      const input = { companyId: company.id, planCode: String(data.get("planCode")), months: count, paymentNote };
       const plan = plans.find((p) => p.code === input.planCode);
-      const loss = company && plan ? activationLoss(company, plan) : null;
+      const loss = plan ? activationLoss(company, plan) : null;
       // fix round 1 (m6): a company holding a credit is told it is kept, even when nothing else would be lost
-      if (loss || credits.some((x) => x.companyId === open.id && x.balance > 0)) { setConfirm({ input, loss }); return; }
-      await onActivate(input);
+      if (loss || credits.some((x) => x.companyId === company.id && x.balance > 0)) { setOpen({ ...open, confirm: { input, loss } }); return; }
+      await onActivate(company, input);
       return;
     }
-    tried();
-    const res = await extend.submit(once.send({ companyId: open.id, months: count, paymentNote, endsAt: company?.subscriptionEndsAt ?? null }, open.id));
-    // its end moved since this page was read (or no answer came): the page read again carries the end now, so the next press is an extension of its own
-    if (once.refused(res, open.id) || !res) refresh();
-    if (res?.ok) { notify.saved(t("done"), replayed(res), byName(company?.name ?? "")); close(); refresh(); }
+    const id = company.id, waiting = unanswered.current.has(id);
+    unanswered.current.set(id, { co: company, months: String(count), note: paymentNote ?? "" });
+    lastExtended.current = id;
+    setOpen({ ...open, co: company, tried: true, sent: true });
+    const res = await extend.submit(once.send({ companyId: id, months: count, paymentNote, endsAt: company.subscriptionEndsAt ?? null }, id));
+    const named = once.refused(res, id);
+    if (!res) return; // no answer: the dialog stays as it was pressed, and the next press repeats it
+    // settled: extended, or its end moved since. Any other refusal answers this press alone, not one before it whose answer was lost
+    if (res.ok || named || !waiting) unanswered.current.delete(id);
+    if (res.ok) {
+      const ends = (res.data as { subscription_ends_at?: string } | null)?.subscription_ends_at;
+      const text = ends ? t("extendedTo", { date: day(ends) }) : t("done"); // the end the server gave, not the one reckoned here
+      notify.saved(text, replayed(res), byName(company.name), replayed(res) && ends ? { list: [text] } : {});
+      answered(id, "extend", () => null);
+      refresh();
+      return;
+    }
+    const ends = named ? (res.detail as { endsAt?: string | null }).endsAt : undefined;
+    answered(id, "extend", (o) => ({ ...o, sent: !named && waiting, co: ends === undefined ? o.co : toAdminCompany({ ...o.co, subscriptionEndsAt: ends }, now) }));
+    // the page read again carries the end now, so the next press is an extension of its own
+    if (named) refresh();
   }
-  async function onActivate(input: NonNullable<typeof confirm>["input"]) {
-    tried();
+  async function onActivate(co: AdminCompany, input: Activation) {
+    answered(co.id, "activate", (o) => ({ ...o, co, tried: true, sent: true }));
     const res = await activate.submit(input);
-    if (res?.ok) { notify.saved(t("done"), replayed(res), byName(company?.name ?? "")); close(); refresh(); }
+    if (res) answered(co.id, "activate", (o) => (res.ok ? null : { ...o, sent: false }));
+    if (res?.ok) { notify.saved(t("done"), replayed(res), byName(co.name)); refresh(); }
   }
-  async function onSuspend() {
-    if (!open) return;
-    tried();
-    const res = await suspend.submit({ companyId: open.id, reason });
-    if (res?.ok) { notify.saved(t("done"), replayed(res), byName(company?.name ?? "")); close(); refresh(); }
+  async function onSuspend(co: AdminCompany) {
+    answered(co.id, "suspend", (o) => ({ ...o, co, tried: true, sent: true }));
+    const res = await suspend.submit({ companyId: co.id, reason });
+    if (res) answered(co.id, "suspend", (o) => (res.ok ? null : { ...o, sent: false }));
+    if (res?.ok) { notify.saved(t("done"), replayed(res), byName(co.name)); refresh(); }
   }
 
   const main = (co: AdminCompany): ReactNode => {
     const kind = mainAction(co);
-    return <Button aria-label={`${t(kind)}: ${co.name}`} disabled={settling} onClick={() => show(co.id, kind)}>{t(kind)}</Button>;
+    return <Button aria-label={`${t(kind)}: ${co.name}`} disabled={settling} onClick={() => show(co, kind)}>{t(kind)}</Button>;
   };
   /** the main action and, beside it, the others */
   const all = (co: AdminCompany): ReactNode => (
     <MoreMenu label={t("moreOf", { name: co.name })} disabled={settling} items={[
-      ...(mainAction(co) === "extend" ? [{ key: "activate", label: t("activateOther"), icon: "swap" as const, onSelect: () => show(co.id, "activate") }]
-        : co.planCode ? [{ key: "extend", label: t("extend"), icon: "calendar" as const, onSelect: () => show(co.id, "extend") }] : []),
-      { key: "pins", label: t("pins"), icon: "lock" as const, onSelect: () => show(co.id, "pins") },
-      ...(co.state === "suspended" ? [] : [{ key: "suspend", label: t("suspend"), icon: "octagon" as const, danger: true, onSelect: () => show(co.id, "suspend") }]),
+      ...(mainAction(co) === "extend" ? [{ key: "activate", label: t("activateOther"), icon: "swap" as const, onSelect: () => show(co, "activate") }]
+        : co.planCode ? [{ key: "extend", label: t("extend"), icon: "calendar" as const, onSelect: () => show(co, "extend") }] : []),
+      { key: "pins", label: t("pins"), icon: "lock" as const, onSelect: () => show(co, "pins") },
+      ...(co.state === "suspended" ? [] : [{ key: "suspend", label: t("suspend"), icon: "octagon" as const, danger: true, onSelect: () => show(co, "suspend") }]),
     ]}>{main(co)}</MoreMenu>
   );
 
@@ -136,13 +174,13 @@ function useCompanyActions({ companies, plans, credits = [] }: Props) {
       { label: t("columns.ends"), value: company.endsAt ? <bdi dir="ltr">{day(company.endsAt)}</bdi> : "—" },
     ]} />
   ) : null;
-  const ends = company && open?.kind === "extend" ? extendedEnd(company.subscriptionEndsAt, Number(months)) : null;
+  const ends = company && open?.kind === "extend" ? extendedEnd(company.subscriptionEndsAt, Number(months), now) : null;
   const active = open?.kind === "activate" ? activate : extend;
 
   const dialogs = company && open ? (
     <>
       {open.kind === "activate" || open.kind === "extend" ? (
-        <FormDialog key={`${open.id}-${open.kind}`} open title={`${t(open.kind)}: ${company.name}`} onClose={close} onSubmit={(e) => void onSubmit(e)} pending={active.pending} stall={stall}
+        <FormDialog key={`${company.id}-${open.kind}`} open title={`${t(open.kind)}: ${company.name}`} onClose={close} onSubmit={(e) => void onSubmit(e)} pending={active.pending} stall={stall}
           error={!open.tried || ofThis || confirm ? null : active.error} refusal={active.refusal} submitLabel={t(open.kind)} cancelLabel={c("cancel")}>
           <RecordedBefore answer={ofThis} />
           {about}
@@ -151,15 +189,15 @@ function useCompanyActions({ companies, plans, credits = [] }: Props) {
               {plans.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
             </Field>
           ) : null}
-          <Field label={t("months")} name="months" type="number" min={1} max={36} defaultValue={1} dir="ltr" required onChange={(e) => setMonths(e.target.value)}
+          <Field label={t("months")} name="months" type="number" min={1} max={36} defaultValue={open.months} dir="ltr" required onChange={(e) => setMonths(e.target.value)}
             hint={ends ? t("endsAfter", { date: day(ends) }) : undefined} error={open.tried ? active.fields.months : undefined} />
           {open.kind === "extend" && company.state === "suspended" ? <Text>{t("extendSuspended")}</Text> : null}
-          <Field label={t("paymentNote")} as="textarea" name="paymentNote" maxLength={500} rows={2} error={open.tried ? active.fields.paymentNote : undefined} />
+          <Field label={t("paymentNote")} as="textarea" name="paymentNote" maxLength={500} rows={2} defaultValue={open.note} error={open.tried ? active.fields.paymentNote : undefined} />
         </FormDialog>
       ) : null}
       {open.kind === "suspend" ? (
         <ConfirmDialog open tone="danger" title={`${t("suspend")}: ${company.name}`} pending={suspend.pending} stall={stall} confirmLabel={t("suspend")} cancelLabel={c("cancel")}
-          onClose={close} onConfirm={() => void onSuspend()} notices={<ErrorAlert error={open.tried ? suspend.error : null} refusal={suspend.refusal} />}
+          onClose={close} onConfirm={() => void onSuspend(company)} notices={<ErrorAlert error={open.tried ? suspend.error : null} refusal={suspend.refusal} />}
           reason={{ label: t("reason"), value: reason, onChange: setReason, required: true, maxLength: 500, hint: t("reasonHint"), error: open.tried ? suspend.fields.reason : undefined }}>
           <Text>{t("suspendEffect")}</Text>
           {about}
@@ -167,13 +205,13 @@ function useCompanyActions({ companies, plans, credits = [] }: Props) {
       ) : null}
       {open.kind === "pins" ? (
         <Dialog open wide title={`${t("pins")}: ${company.name}`} closeLabel={c("cancel")} onClose={close}>
-          <ClearPins key={open.id} companyId={open.id} onDone={() => { notify.success(t("done")); close(); }} />
+          <ClearPins key={company.id} companyId={company.id} onDone={() => { notify.success(t("done")); close(); }} />
         </Dialog>
       ) : null}
       {confirm ? (
         <ConfirmDialog open title={`${t("activate")}: ${company.name}`} tone={confirm.loss ? "danger" : "default"} pending={activate.pending} stall={stall}
-          confirmLabel={confirm.loss ? t("activateAnyway") : t("activate")} cancelLabel={c("cancel")} onClose={() => setConfirm(null)}
-          notices={<ErrorAlert error={open.tried ? activate.error : null} refusal={activate.refusal} />} onConfirm={() => void onActivate(confirm.input)}>
+          confirmLabel={confirm.loss ? t("activateAnyway") : t("activate")} cancelLabel={c("cancel")} onClose={() => setOpen({ ...open, confirm: undefined })}
+          notices={<ErrorAlert error={open.tried ? activate.error : null} refusal={activate.refusal} />} onConfirm={() => void onActivate(company, confirm.input)}>
           {confirm.loss ? <Text>{t("activateLoss", {
             branches: confirm.loss.branches,
             users: confirm.loss.users === "unlimited" ? t("unlimitedUsers") : confirm.loss.users,
@@ -193,11 +231,11 @@ function useCompanyActions({ companies, plans, credits = [] }: Props) {
 }
 
 /** The companies of one page of the list. It shows what the RPC returns and nothing of a company's own figures. */
-export function AdminCompanies({ companies, plans, credits = [] }: Props) {
+export function AdminCompanies({ companies, plans, credits = [], now, empty }: ListProps) {
   const t = useTranslations("admin");
   const states = useTranslations("billing.states");
   const left = useLeft();
-  const { all, dialogs, planName } = useCompanyActions({ companies, plans, credits });
+  const { all, dialogs, planName } = useCompanyActions({ companies, plans, credits, now });
   const limits = (co: AdminCompany) => [t("limitBranches", { count: co.maxBranches }), co.maxUsers === null ? t("limitUsersNone") : t("limitUsers", { count: co.maxUsers }),
     co.maxTerminals === null ? t("limitTerminalsNone") : t("limitTerminals", { count: co.maxTerminals })].join(" · ");
   const columns: Column<AdminCompany>[] = [
@@ -214,25 +252,25 @@ export function AdminCompanies({ companies, plans, credits = [] }: Props) {
   ];
   return (
     <>
-      <DataTable label={t("companies")} rows={companies} rowKey={(co) => co.id} rowAttrs={() => ({ "data-testid": "admin-company" })} columns={columns} />
+      {companies.length === 0 ? empty : <DataTable label={t("companies")} rows={companies} rowKey={(co) => co.id} rowAttrs={() => ({ "data-testid": "admin-company" })} columns={columns} />}
       {dialogs}
     </>
   );
 }
 
 /** What ends within 30 days, or ended and is in its grace: each with the one action it needs. */
-export function AdminEnding({ companies, plans, credits = [] }: Props) {
+export function AdminEnding({ companies, plans, credits = [], now, empty }: ListProps) {
   const t = useTranslations("admin");
   const states = useTranslations("billing.states");
   const left = useLeft();
-  const { main, dialogs, planName } = useCompanyActions({ companies, plans, credits });
+  const { main, dialogs, planName } = useCompanyActions({ companies, plans, credits, now });
   return (
     <>
-      <DataTable label={t("ending")} rows={companies} rowKey={(co) => co.id} columns={[
+      {companies.length === 0 ? empty : <DataTable label={t("ending")} rows={companies} rowKey={(co) => co.id} columns={[
         { key: "name", header: t("columns.name"), kind: "name", cell: (co) => <DueDay note={`${states(co.state)} · ${planName(co.planCode)}`} name={co.name} /> },
         { key: "ends", header: t("columns.ends"), cell: (co) => <DueDay {...left(co)} /> },
         { key: "actions", header: t("columns.actions"), kind: "actions", cell: main },
-      ]} />
+      ]} />}
       {dialogs}
     </>
   );

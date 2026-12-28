@@ -55,14 +55,17 @@ export default function PlatformAdminPreview({ searchParams }: PageProps<"/desig
   );
 }
 
+/** What the panel reads, made up; the clock is read with it, as the real read does (admin-read.ts). */
+async function readSample(sp: Awaited<PageProps<"/design/platform-admin">["searchParams"]>) {
+  const now = Date.now(), none = sp.empty === "1", many = sp.many === "1";
+  return { companies: { items: none ? [] : sampleCompanies(now, many).map((c) => toAdminCompany(c, now)), truncated: many, now }, all: none ? [] : sampleRequests(now) };
+}
+
 async function Body({ searchParams }: Pick<PageProps<"/design/platform-admin">, "searchParams">) {
   const sp = await searchParams;
   const t = await getTranslations("admin");
   const view = adminView(sp), none = sp.empty === "1";
-  // eslint-disable-next-line react-hooks/purity -- read once per request, on the server: the sample follows today
-  const now = Date.now();
-  const companies = { items: none ? [] : sampleCompanies(now, sp.many === "1").map((c) => toAdminCompany(c, now)), truncated: sp.many === "1" };
-  const all = none ? [] : sampleRequests(now);
+  const { companies, all } = await readSample(sp);
   const shown = view.tab === "requests" ? view.requests : "pending";
   const requests = { items: shown === "all" ? all : all.filter((r) => r.status === shown), pendingCount: all.filter((r) => r.status === "pending").length };
   const price = { nameEn: null, priceYearly: null, extraBranchMonthly: 5, extraUserMonthly: null, currency: "USD", isActive: true };

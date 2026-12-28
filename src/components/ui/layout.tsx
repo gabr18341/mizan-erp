@@ -15,7 +15,7 @@ export function Stack({ gap = "md", noPrint, children, ...rest }: { gap?: "md" |
 
 /** Horizontal group that wraps on a narrow screen (buttons, a field next to its button). */
 export function Row({ noPrint, end, children, ...rest }: { noPrint?: boolean; /** on one bottom line (a labelled field and its button) */ end?: boolean; children: ReactNode } & Plain) {
-  return <div className={["mz-row", end ? "mz-row--end" : "", noPrint ? "mz-no-print" : ""].filter(Boolean).join(" ")} {...rest}>{children}</div>;
+  return <div className={noPrint ? "mz-row mz-no-print" : "mz-row"} style={end ? { alignItems: "flex-end" } : undefined} {...rest}>{children}</div>;
 }
 
 /** Row actions, aligned to the end. */

@@ -77,7 +77,6 @@ const WHEN = new Set<string>([
   "inventory/components/stock/WriteOffActions.tsx: approval",
   "parties/components/PartyCategories.tsx: editing",
   "platform/components/AdminCompanies.tsx: open",
-  "platform/components/AdminCompanies.tsx: confirm",
   "platform/components/ApprovalPinSettings.tsx: confirmClear",
   "platform/components/BranchesManager.tsx: editing",
   "platform/components/MembersManager.tsx: asked",

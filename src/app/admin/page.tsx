@@ -9,7 +9,7 @@ import { Main, Row, Stack } from "@/components/ui/layout";
 import { Link } from "@/components/ui/Link";
 import { PageHeader, Text } from "@/components/ui/text";
 import { billingService } from "@/features/billing/service";
-import { adminHref, adminView, toAdminCompany } from "@/features/platform/admin-model";
+import { adminHref, adminView } from "@/features/platform/admin-model";
 import type { AdminView } from "@/features/platform/admin-model";
 import { readCompanies } from "@/features/platform/admin-read";
 import { AdminTabs, BillingSection, CompaniesSection, OverviewSection, REQUESTS_READ, RequestsSection, SectionSkeleton } from "@/features/platform/components/AdminPanel";
@@ -74,7 +74,6 @@ async function Section({ view, requests, here }: { view: AdminView; requests: Re
   const [read, plans, billing] = await Promise.all([readCompanies((status) => platformService.adminCompanies(status)), platformService.listPlans(), billingService.adminOverview()]);
   // the credits too: activating asks about a credit that is kept, so it is never offered without knowing them
   if (!read.ok || !billing.ok) return <ReadFailed href={here} />;
-  const companies = { items: read.data.items.map((c) => toAdminCompany(c)), truncated: read.data.truncated };
-  const shared = { companies, plans, credits: billing.data.credits };
+  const shared = { companies: read.data, plans, credits: billing.data.credits };
   return view.tab === "overview" ? <OverviewSection {...shared} requests={requests} /> : <CompaniesSection {...shared} view={view} />;
 }
