@@ -121,7 +121,11 @@ test.describe("the panel (database)", () => {
     if (!skipReason && !process.env.LOCAL_DB_URL) skipReason = "LOCAL_DB_URL is not set (the platform admin fixture needs the local stack)";
     if (!skipReason) admin = await platformAdmin(browser);
   });
-  test.beforeEach(() => test.skip(skipReason !== null, skipReason ?? ""));
+  test.beforeEach(async () => {
+    test.skip(skipReason !== null, skipReason ?? "");
+    // each load of the panel is seven calls and one admin runs every test: together they pass the 120 calls a minute a member has (private.check_request)
+    await sql("delete from private.rate_hits where key in (select 'u:' || user_id from public.platform_admins)");
+  });
   test.afterEach(async () => {
     if (skipReason) return;
     await admin.unrouteAll({ behavior: "ignoreErrors" });
