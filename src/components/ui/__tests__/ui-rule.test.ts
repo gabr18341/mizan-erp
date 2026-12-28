@@ -35,7 +35,6 @@ const PINNED = new Set([
   "src/app/(auth)/login/page.tsx",
   "src/app/(auth)/reset-password/page.tsx",
   "src/app/(auth)/signup/page.tsx",
-  "src/app/admin/page.tsx",
   "src/app/auth/verify/page.tsx",
   "src/app/design/JournalPreview.tsx",
   "src/app/design/ReportPreview.tsx",
@@ -84,7 +83,6 @@ const PINNED = new Set([
   "src/features/inventory/components/LookupResults.tsx",
   "src/features/inventory/components/PriceListsManager.tsx",
   "src/features/inventory/components/UnitsManager.tsx",
-  "src/features/platform/components/AdminCompanies.tsx",
   "src/features/platform/components/BranchesManager.tsx",
   "src/features/platform/components/CheckEmailPanel.tsx",
   "src/features/platform/components/DashboardEmpty.tsx",
@@ -96,8 +94,8 @@ const PINNED = new Set([
   "src/features/platform/components/SignupForm.tsx",
   "src/features/platform/components/TerminalsList.tsx",
 ]);
-const PINNED_COUNT = 87;
-const PINNED_SHA256 = "8acbf4bb880f4875b0106fc71c106c5ecfb6f8fbfdd9568f0c5445240cbcb0dc";
+const PINNED_COUNT = 85;
+const PINNED_SHA256 = "7d366290d3ae01ad55a26caf2f9e719847bbcbdc0b0b9b743001210942f7a46f";
 const allowlist: string[] = JSON.parse(readFileSync("eslint-legacy-ui-files.json", "utf8"));
 
 describe("shared-component lint rule: legacy allowlist", () => {
@@ -106,7 +104,7 @@ describe("shared-component lint rule: legacy allowlist", () => {
     expect(allowlist.length).toBeLessThanOrEqual(PINNED_COUNT);
     expect(new Set(allowlist).size).toBe(allowlist.length);
   });
-  it("the pinned list itself is the exact sorted PINNED_COUNT entries (94 when the rule was introduced, 90 after the hub pages moved onto NavCard, 89 after PrintButton gave way to PrintAction, 87 after the invitation page was made anew, T010) (editing it means changing the count and the hash too)", () => {
+  it("the pinned list itself is the exact sorted PINNED_COUNT entries (94 when the rule was introduced, 90 after the hub pages moved onto NavCard, 89 after PrintButton gave way to PrintAction, 87 after the invitation page was made anew, T010, 85 after the platform panel) (editing it means changing the count and the hash too)", () => {
     const sorted = [...PINNED].sort();
     expect(PINNED.size).toBe(PINNED_COUNT);
     expect(createHash("sha256").update(sorted.join("\n")).digest("hex")).toBe(PINNED_SHA256);

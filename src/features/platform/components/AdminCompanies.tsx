@@ -1,189 +1,240 @@
 "use client";
 
-import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { endDay } from "@/lib/date/dates";
 import { useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
+import { DataTable } from "@/components/ui/DataTable";
+import type { Column } from "@/components/ui/DataTable";
+import { Dialog } from "@/components/ui/Dialog";
+import { ConfirmDialog, FormDialog } from "@/components/ui/dialogs";
+import { DueDay } from "@/components/ui/DueDay";
+import { FactGrid } from "@/components/ui/FactGrid";
 import { Field } from "@/components/ui/Field";
+import { Form } from "@/components/ui/Form";
+import { RadioGroup } from "@/components/ui/inputs";
+import { Row, Stack } from "@/components/ui/layout";
+import { Link } from "@/components/ui/Link";
+import { MoreMenu } from "@/components/ui/MoreMenu";
+import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { useActionForm } from "@/lib/hooks/useActionForm";
-import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
-import { ConfirmDialog } from "@/components/ui/dialogs";
+import { Heading, Text } from "@/components/ui/text";
 import { activationLoss } from "@/features/billing/activation-loss";
 import type { ActivationLoss } from "@/features/billing/activation-loss";
-import type { AdminCompanyRow, AdminMemberMatch, PlanRow } from "@/types/platform";
+import { endDay, isoToDisplay } from "@/lib/date/dates";
+import { useActionForm } from "@/lib/hooks/useActionForm";
+import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { byName, useNotify } from "@/lib/hooks/useNotify";
-import { Form } from "@/components/ui/Form";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
+import type { AdminMemberMatch, PlanRow } from "@/types/platform";
 import { adminActivateAction, adminClearPinsAction, adminExtendAction, adminFindMemberAction, adminSuspendAction } from "../actions";
+import { adminHref, extendedEnd, mainAction } from "../admin-model";
+import type { AdminCompany } from "../admin-model";
 
 type Kind = "activate" | "extend" | "suspend" | "pins";
-const day = (iso: string | null) => (iso ? endDay(iso) : "—");
+type Credit = { companyId: string; currency: string; balance: number };
+/** `credits` (T005 Task 10c, admin_billing_overview): a manual activation keeps them, the confirmation says so */
+type Props = { companies: AdminCompany[]; plans: PlanRow[]; credits?: Credit[] };
 
-/** Platform team only. The RPCs check platform_admins; this page shows what they return and nothing financial. */
-export function AdminCompanies({ companies, plans, credits = [] }: {
-  companies: AdminCompanyRow[]; plans: PlanRow[];
-  /** T005 Task 10c: the company credits (admin_billing_overview); a manual activation keeps them, the confirmation says so */
-  credits?: { companyId: string; currency: string; balance: number }[];
-}) {
+const day = (iso: string) => isoToDisplay(endDay(iso));
+const TONE = { active: "posted", trial: "draft", grace: "draft", read_only: "cancelled", suspended: "cancelled" } as const;
+
+/** «بعد 4 أيام», «انتهى قبل يومين»: a week or less in orange, ended in red. */
+function useLeft() {
   const t = useTranslations("admin");
-  const st = useTranslations("status.company");
+  return (co: AdminCompany): { note?: string; tone?: "soon" | "over" } => {
+    if (co.daysLeft === null) return {};
+    if (co.daysLeft < 0) return { note: t("ended", { days: -co.daysLeft }), tone: "over" };
+    return { note: t("endsIn", { days: co.daysLeft }), tone: co.daysLeft <= 7 ? "soon" : undefined };
+  };
+}
+
+/**
+ * What the platform team does to one company: the row's buttons and the dialogs they open. Each dialog names the company, its plan and its end,
+ * so nothing is applied to the row above it by mistake. The RPCs check platform_admins.
+ */
+function useCompanyActions({ companies, plans, credits = [] }: Props) {
+  const t = useTranslations("admin");
+  const states = useTranslations("billing.states");
   const c = useTranslations("common");
-  const router = useRouter();
+  const ui = useUiMessages();
   const notify = useNotify();
+  const { refresh, settling } = useSettledRefresh();
   const activate = useActionForm(adminActivateAction);
   const extend = useActionForm(adminExtendAction);
   const suspend = useActionForm(adminSuspendAction);
   /** one id per company's extension: a press repeated after a lost answer never adds months twice */
   const once = useCreateOnce();
-  const [open, setOpen] = useState<{ id: string; kind: Kind } | null>(null);
-  const ofThis = open?.kind === "extend" ? once.earlierOf(open.id) : null;
+  /** `tried`: this dialog was sent, so what the action has to say is about it and not about the company before */
+  const [open, setOpen] = useState<{ id: string; kind: Kind; tried: boolean } | null>(null);
+  const [months, setMonths] = useState("1");
+  const [reason, setReason] = useState("");
   // fix round 1 (I1): a manual activation that would drop paid add-ons or paid days waits for this blocking confirmation
   const [confirm, setConfirm] = useState<{ input: { companyId: string; planCode: string; months: number; paymentNote?: string }; loss: ActivationLoss | null } | null>(null);
-  const active = open?.kind === "activate" ? activate : open?.kind === "extend" ? extend : suspend;
+  const ofThis = open?.kind === "extend" ? once.earlierOf(open.id) : null;
+  const company = open ? companies.find((x) => x.id === open.id) : undefined;
+  const planName = (code: string | null) => (code ? plans.find((p) => p.code === code)?.name ?? code : t("noPlanYet"));
+  const stall = { message: ui.stalled };
+
+  const show = (id: string, kind: Kind) => { setMonths("1"); setReason(""); setOpen({ id, kind, tried: false }); };
+  const close = () => { setConfirm(null); setOpen(null); };
+  const tried = () => setOpen((o) => o && { ...o, tried: true });
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!open) return;
     const data = new FormData(e.currentTarget);
-    const months = Number(data.get("months"));
+    const count = Number(data.get("months"));
     const paymentNote = String(data.get("paymentNote") ?? "").trim() || undefined;
-   
     if (open.kind === "activate") {
-      const co = companies.find((x) => x.id === open.id);
-      const plan = plans.find((p) => p.code === String(data.get("planCode")));
-      const loss = co && plan ? activationLoss(co, plan) : null;
+      const input = { companyId: open.id, planCode: String(data.get("planCode")), months: count, paymentNote };
+      const plan = plans.find((p) => p.code === input.planCode);
+      const loss = company && plan ? activationLoss(company, plan) : null;
       // fix round 1 (m6): a company holding a credit is told it is kept, even when nothing else would be lost
-      const hasCredit = credits.some((x) => x.companyId === open.id && x.balance > 0);
-      if (loss || hasCredit) {
-        setConfirm({ input: { companyId: open.id, planCode: String(data.get("planCode")), months, paymentNote }, loss });
-        return;
-      }
+      if (loss || credits.some((x) => x.companyId === open.id && x.balance > 0)) { setConfirm({ input, loss }); return; }
+      await onActivate(input);
+      return;
     }
-    const res =
-      open.kind === "activate"
-        ? await activate.submit({ companyId: open.id, planCode: String(data.get("planCode")), months, paymentNote })
-        : open.kind === "extend"
-          ? await extend.submit(once.send({ companyId: open.id, months, paymentNote, endsAt: companies.find((x) => x.id === open.id)?.subscriptionEndsAt ?? null }, open.id))
-          : await suspend.submit({ companyId: open.id, reason: String(data.get("reason")) });
+    tried();
+    const res = await extend.submit(once.send({ companyId: open.id, months: count, paymentNote, endsAt: company?.subscriptionEndsAt ?? null }, open.id));
     // its end moved since this page was read (or no answer came): the page read again carries the end now, so the next press is an extension of its own
-    if (open.kind === "extend" && (once.refused(res, open.id) || !res)) router.refresh();
-    if (res?.ok) {
-      notify.saved(t("done"), replayed(res), byName(companies.find((x) => x.id === open.id)?.name ?? ""));
-      setOpen(null);
-      router.refresh();
-    }
+    if (once.refused(res, open.id) || !res) refresh();
+    if (res?.ok) { notify.saved(t("done"), replayed(res), byName(company?.name ?? "")); close(); refresh(); }
+  }
+  async function onActivate(input: NonNullable<typeof confirm>["input"]) {
+    tried();
+    const res = await activate.submit(input);
+    if (res?.ok) { notify.saved(t("done"), replayed(res), byName(company?.name ?? "")); close(); refresh(); }
+  }
+  async function onSuspend() {
+    if (!open) return;
+    tried();
+    const res = await suspend.submit({ companyId: open.id, reason });
+    if (res?.ok) { notify.saved(t("done"), replayed(res), byName(company?.name ?? "")); close(); refresh(); }
   }
 
-  return (
-    <div className="mz-stack mz-stack--lg">
-      <Card>
-        {companies.length === 0 ? (
-          <p className="mz-body">{t("empty")}</p>
-        ) : (
-          <div className="mz-table-wrap">
-            <table className="mz-table">
-              <thead>
-                <tr>
-                  <th scope="col">{t("columns.name")}</th>
-                  <th scope="col">{t("columns.status")}</th>
-                  <th scope="col">{t("columns.plan")}</th>
-                  <th scope="col">{t("columns.ends")}</th>
-                  <th scope="col">{t("columns.branches")}</th>
-                  <th scope="col">
-                    <span className="mz-sr">{c("edit")}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {companies.map((co) => (
-                  <tr key={co.id} className={open?.id === co.id ? "is-selected" : undefined}>
-                    <td>{co.name}</td>
-                    <td>
-                      <StatusBadge tone={co.status === "active" ? "posted" : co.status === "trial" ? "draft" : co.status === "suspended" ? "cancelled" : "neutral"}>
-                        {st(co.status)}
-                      </StatusBadge>
-                    </td>
-                    <td>{co.planCode ?? t("noPlan")}</td>
-                    <td className="mz-num">{day(co.subscriptionEndsAt ?? co.trialEndsAt)}</td>
-                    <td className="mz-num">{co.maxBranches}</td>
-                    <td>
-                      <div className="mz-row">
-                        {(["activate", "extend", "pins", "suspend"] as const).map((kind) => (
-                          <Button key={kind} variant={kind === "suspend" ? "danger" : "secondary"} onClick={() => { setOpen({ id: co.id, kind }); }}>
-                            {t(kind)}
-                          </Button>
-                        ))}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+  const main = (co: AdminCompany): ReactNode => {
+    const kind = mainAction(co);
+    return <Button aria-label={`${t(kind)}: ${co.name}`} disabled={settling} onClick={() => show(co.id, kind)}>{t(kind)}</Button>;
+  };
+  /** the main action and, beside it, the others */
+  const all = (co: AdminCompany): ReactNode => (
+    <MoreMenu label={t("moreOf", { name: co.name })} disabled={settling} items={[
+      ...(mainAction(co) === "extend" ? [{ key: "activate", label: t("activateOther"), icon: "swap" as const, onSelect: () => show(co.id, "activate") }]
+        : co.planCode ? [{ key: "extend", label: t("extend"), icon: "calendar" as const, onSelect: () => show(co.id, "extend") }] : []),
+      { key: "pins", label: t("pins"), icon: "lock" as const, onSelect: () => show(co.id, "pins") },
+      ...(co.state === "suspended" ? [] : [{ key: "suspend", label: t("suspend"), icon: "octagon" as const, danger: true, onSelect: () => show(co.id, "suspend") }]),
+    ]}>{main(co)}</MoreMenu>
+  );
 
+  const about = company ? (
+    <FactGrid columns={3} items={[
+      { label: t("columns.status"), value: states(company.state) },
+      { label: t("columns.plan"), value: planName(company.planCode) },
+      { label: t("columns.ends"), value: company.endsAt ? <bdi dir="ltr">{day(company.endsAt)}</bdi> : "—" },
+    ]} />
+  ) : null;
+  const ends = company && open?.kind === "extend" ? extendedEnd(company.subscriptionEndsAt, Number(months)) : null;
+  const active = open?.kind === "activate" ? activate : extend;
+
+  const dialogs = company && open ? (
+    <>
+      {open.kind === "activate" || open.kind === "extend" ? (
+        <FormDialog key={`${open.id}-${open.kind}`} open title={`${t(open.kind)}: ${company.name}`} onClose={close} onSubmit={(e) => void onSubmit(e)} pending={active.pending} stall={stall}
+          error={!open.tried || ofThis || confirm ? null : active.error} refusal={active.refusal} submitLabel={t(open.kind)} cancelLabel={c("cancel")}>
+          <RecordedBefore answer={ofThis} />
+          {about}
+          {open.kind === "activate" ? (
+            <Field label={t("plan")} as="select" name="planCode" required defaultValue={company.planCode ?? undefined} error={open.tried ? active.fields.planCode : undefined}>
+              {plans.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
+            </Field>
+          ) : null}
+          <Field label={t("months")} name="months" type="number" min={1} max={36} defaultValue={1} dir="ltr" required onChange={(e) => setMonths(e.target.value)}
+            hint={ends ? t("endsAfter", { date: day(ends) }) : undefined} error={open.tried ? active.fields.months : undefined} />
+          {open.kind === "extend" && company.state === "suspended" ? <Text>{t("extendSuspended")}</Text> : null}
+          <Field label={t("paymentNote")} as="textarea" name="paymentNote" maxLength={500} rows={2} error={open.tried ? active.fields.paymentNote : undefined} />
+        </FormDialog>
+      ) : null}
+      {open.kind === "suspend" ? (
+        <ConfirmDialog open tone="danger" title={`${t("suspend")}: ${company.name}`} pending={suspend.pending} stall={stall} confirmLabel={t("suspend")} cancelLabel={c("cancel")}
+          onClose={close} onConfirm={() => void onSuspend()} notices={<ErrorAlert error={open.tried ? suspend.error : null} refusal={suspend.refusal} />}
+          reason={{ label: t("reason"), value: reason, onChange: setReason, required: true, maxLength: 500, hint: t("reasonHint"), error: open.tried ? suspend.fields.reason : undefined }}>
+          <Text>{t("suspendEffect")}</Text>
+          {about}
+        </ConfirmDialog>
+      ) : null}
+      {open.kind === "pins" ? (
+        <Dialog open wide title={`${t("pins")}: ${company.name}`} closeLabel={c("cancel")} onClose={close}>
+          <ClearPins key={open.id} companyId={open.id} onDone={() => { notify.success(t("done")); close(); }} />
+        </Dialog>
+      ) : null}
       {confirm ? (
-        <ConfirmDialog open title={t("activate")} tone={confirm.loss ? "danger" : "default"} pending={activate.pending}
+        <ConfirmDialog open title={`${t("activate")}: ${company.name}`} tone={confirm.loss ? "danger" : "default"} pending={activate.pending} stall={stall}
           confirmLabel={confirm.loss ? t("activateAnyway") : t("activate")} cancelLabel={c("cancel")} onClose={() => setConfirm(null)}
-          notices={activate.error ? <ErrorAlert error={activate.error} refusal={activate.refusal} /> : null}
-          onConfirm={async () => {
-            const res = await activate.submit(confirm.input);
-            if (res?.ok) { setConfirm(null); notify.success(t("done")); setOpen(null); router.refresh(); }
-          }}>
-          {confirm.loss ? <p className="mz-body">{t("activateLoss", {
+          notices={<ErrorAlert error={open.tried ? activate.error : null} refusal={activate.refusal} />} onConfirm={() => void onActivate(confirm.input)}>
+          {confirm.loss ? <Text>{t("activateLoss", {
             branches: confirm.loss.branches,
             users: confirm.loss.users === "unlimited" ? t("unlimitedUsers") : confirm.loss.users,
             terminals: confirm.loss.terminals === "unlimited" ? t("unlimitedUsers") : confirm.loss.terminals,
             days: confirm.loss.daysLeft,
-          })}</p> : null}
+          })}</Text> : null}
           {credits.filter((x) => x.companyId === confirm.input.companyId && x.balance > 0).map((x) => (
-            <p key={x.currency} className="mz-body" data-testid="activate-credit-kept">{t("activateCreditKept", { amount: x.balance.toFixed(2), currency: x.currency })}</p>
+            <Text key={x.currency} testId="activate-credit-kept">{t("activateCreditKept", { amount: x.balance.toFixed(2), currency: x.currency })}</Text>
           ))}
-          <p className="mz-body"><a className="mz-link" href="#requests">{t("activateUseQueue")}</a></p>
+          <Link tap href={adminHref("requests")}>{t("activateUseQueue")}</Link>
         </ConfirmDialog>
       ) : null}
+    </>
+  ) : null;
 
-      {open?.kind === "pins" ? (
-        <ClearPins key={open.id} companyId={open.id} onCancel={() => setOpen(null)} onDone={() => { notify.success(t("done")); setOpen(null); }} />
-      ) : open ? (
-        <Card>
-          <Form key={`${open.id}-${open.kind}`} onSubmit={onSubmit} native>
-            <h2 className="mz-h-feature">{t(open.kind)}</h2>
-            <RecordedBefore answer={ofThis} />
-            <ErrorAlert error={ofThis ? null : active.error} refusal={active.refusal} />
-            {open.kind === "activate" ? (
-              <Field label={t("plan")} as="select" name="planCode" required error={active.fields.planCode}>
-                {plans.map((p) => (
-                  <option key={p.code} value={p.code}>
-                    {p.name}
-                  </option>
-                ))}
-              </Field>
-            ) : null}
-            {open.kind !== "suspend" ? (
-              <>
-                <Field label={t("months")} name="months" type="number" min={1} max={36} defaultValue={1} dir="ltr" required error={active.fields.months} />
-                <Field label={t("paymentNote")} as="textarea" name="paymentNote" maxLength={500} error={active.fields.paymentNote} />
-              </>
-            ) : (
-              <Field label={t("reason")} as="textarea" name="reason" maxLength={500} required error={active.fields.reason} />
-            )}
-            <div className="mz-row">
-              <Button variant={open.kind === "suspend" ? "danger" : "primary"} type="submit" disabled={active.pending}>
-                {t("apply")}
-              </Button>
-              <Button onClick={() => setOpen(null)}>{c("cancel")}</Button>
-            </div>
-          </Form>
-        </Card>
-      ) : null}
-    </div>
+  return { main, all, dialogs, planName };
+}
+
+/** The companies of one page of the list. It shows what the RPC returns and nothing of a company's own figures. */
+export function AdminCompanies({ companies, plans, credits = [] }: Props) {
+  const t = useTranslations("admin");
+  const states = useTranslations("billing.states");
+  const left = useLeft();
+  const { all, dialogs, planName } = useCompanyActions({ companies, plans, credits });
+  const limits = (co: AdminCompany) => [t("limitBranches", { count: co.maxBranches }), co.maxUsers === null ? t("limitUsersNone") : t("limitUsers", { count: co.maxUsers }),
+    co.maxTerminals === null ? t("limitTerminalsNone") : t("limitTerminals", { count: co.maxTerminals })].join(" · ");
+  const columns: Column<AdminCompany>[] = [
+    { key: "name", header: t("columns.name"), kind: "name", cell: (co) => co.name },
+    { key: "status", header: t("columns.status"), cell: (co) => <StatusBadge tone={TONE[co.state]}>{states(co.state)}</StatusBadge> },
+    { key: "plan", header: t("columns.plan"), cell: (co) => planName(co.planCode) },
+    { key: "ends", header: t("columns.ends"), cell: (co) => (co.endsAt ? <DueDay day={day(co.endsAt)} {...(co.state === "suspended" ? {} : left(co))} /> : "—") },
+    { key: "limits", header: t("columns.limits"), cell: limits },
+    { key: "credit", header: t("columns.credit"), hidden: !credits.some((x) => x.balance > 0), cell: (co) => {
+      const mine = credits.filter((x) => x.companyId === co.id && x.balance > 0);
+      return mine.length ? <bdi dir="ltr">{mine.map((x) => `${x.balance.toFixed(2)} ${x.currency}`).join(" · ")}</bdi> : "—";
+    } },
+    { key: "actions", header: t("columns.actions"), kind: "actions", cell: all },
+  ];
+  return (
+    <>
+      <DataTable label={t("companies")} rows={companies} rowKey={(co) => co.id} rowAttrs={() => ({ "data-testid": "admin-company" })} columns={columns} />
+      {dialogs}
+    </>
+  );
+}
+
+/** What ends within 30 days, or ended and is in its grace: each with the one action it needs. */
+export function AdminEnding({ companies, plans, credits = [] }: Props) {
+  const t = useTranslations("admin");
+  const states = useTranslations("billing.states");
+  const left = useLeft();
+  const { main, dialogs, planName } = useCompanyActions({ companies, plans, credits });
+  return (
+    <>
+      <DataTable label={t("ending")} rows={companies} rowKey={(co) => co.id} columns={[
+        { key: "name", header: t("columns.name"), kind: "name", cell: (co) => <DueDay note={`${states(co.state)} · ${planName(co.planCode)}`} name={co.name} /> },
+        { key: "ends", header: t("columns.ends"), cell: (co) => <DueDay {...left(co)} /> },
+        { key: "actions", header: t("columns.actions"), kind: "actions", cell: main },
+      ]} />
+      {dialogs}
+    </>
   );
 }
 
@@ -192,10 +243,9 @@ export function AdminCompanies({ companies, plans, credits = [] }: {
  * or phone (admin_member_find: platform admins only, an audited read; no page shows member ids), picked from the matches, and cleared with a
  * reason kept in the company's audit log (admin_member_clear_pins).
  */
-function ClearPins({ companyId, onCancel, onDone }: { companyId: string; onCancel: () => void; onDone: () => void }) {
+function ClearPins({ companyId, onDone }: { companyId: string; onDone: () => void }) {
   const t = useTranslations("admin");
   const roles = useTranslations("roles");
-  const c = useTranslations("common");
   const find = useActionForm(adminFindMemberAction);
   const clear = useActionForm(adminClearPinsAction);
   const [matches, setMatches] = useState<AdminMemberMatch[] | null>(null);
@@ -223,40 +273,23 @@ function ClearPins({ companyId, onCancel, onDone }: { companyId: string; onCance
 
   const state = (on: boolean) => (on ? t("pinSet") : t("pinNone"));
   return (
-    <Card>
-      <div className="mz-stack">
-        <h2 className="mz-h-feature">{t("pins")}</h2>
-        <Form onSubmit={onFind} native>
-          <ErrorAlert error={find.error} refusal={find.refusal} />
-          <Field label={t("memberQuery")} name="query" dir="ltr" required maxLength={254} hint={t("memberQueryHint")} error={find.fields.query} />
-          <div className="mz-row">
-            <Button type="submit" disabled={find.pending}>{t("find")}</Button>
-            <Button onClick={onCancel}>{c("cancel")}</Button>
-          </div>
+    <Stack>
+      <Form onSubmit={(e) => void onFind(e)} native>
+        <ErrorAlert error={find.error} refusal={find.refusal} />
+        <Field label={t("memberQuery")} name="query" dir="ltr" required maxLength={254} hint={t("memberQueryHint")} error={find.fields.query} />
+        <Row><Button type="submit" pending={find.pending}>{t("find")}</Button></Row>
+      </Form>
+      {matches && matches.length === 0 ? <Text>{t("noMatch")}</Text> : null}
+      {matches && matches.length > 0 ? (
+        <Form onSubmit={(e) => void onClear(e)} native>
+          <Heading>{t("pickMember")}</Heading>
+          <ErrorAlert error={clear.error} refusal={clear.refusal} />
+          <RadioGroup name="member" legend={t("pickMember")} value={picked ?? ""} onChange={setPicked} options={matches.map((m) => ({ value: m.member_id,
+            label: `${m.full_name ?? "—"} · ${m.email ?? "—"} · ${roles.has(m.role) ? roles(m.role) : m.role} · ${t("pinState", { pin: state(m.has_pin), pos: state(m.has_pos_pin) })}` }))} />
+          <Field label={t("pinsReason")} as="textarea" name="reason" maxLength={400} required error={clear.fields.reason} />
+          <Row><Button variant="danger" type="submit" disabled={!picked} pending={clear.pending}>{t("clear")}</Button></Row>
         </Form>
-        {matches && matches.length === 0 ? <p className="mz-body">{t("noMatch")}</p> : null}
-        {matches && matches.length > 0 ? (
-          <Form onSubmit={onClear} native>
-            <ErrorAlert error={clear.error} refusal={clear.refusal} />
-            <fieldset className="mz-stack">
-              <legend className="mz-body">{t("pickMember")}</legend>
-              {matches.map((m) => (
-                <label key={m.member_id} className="mz-row">
-                  <input type="radio" name="member" value={m.member_id} checked={picked === m.member_id} onChange={() => setPicked(m.member_id)} />
-                  <span className="mz-body">
-                    {`${m.full_name ?? "—"} · ${m.email ?? "—"} · ${roles.has(m.role) ? roles(m.role) : m.role} · `}
-                    {t("pinState", { pin: state(m.has_pin), pos: state(m.has_pos_pin) })}
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-            <Field label={t("pinsReason")} as="textarea" name="reason" maxLength={400} required error={clear.fields.reason} />
-            <div className="mz-row">
-              <Button variant="danger" type="submit" disabled={!picked || clear.pending}>{t("clear")}</Button>
-            </div>
-          </Form>
-        ) : null}
-      </div>
-    </Card>
+      ) : null}
+    </Stack>
   );
 }

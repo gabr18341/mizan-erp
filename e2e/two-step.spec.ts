@@ -75,14 +75,14 @@ test.describe("two-step verification (database)", () => {
     await page.getByLabel("الرمز المكوّن من ستة أرقام").fill(await freshCode(secret));
     await page.getByRole("button", { name: "تحقّق", exact: true }).click();
     await expect(page).toHaveURL(/\/admin$/, { timeout: 20_000 });
-    await expect(page.getByRole("heading", { name: "الشركات والاشتراكات" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "إدارة المنصة" })).toBeVisible();
 
     // a new sign-in (another device): the code comes before /admin
     const again = await signIn(browser, email, "/admin");
     await expect(again).toHaveURL(/\/two-step\?next=%2Fadmin$/, { timeout: 20_000 });
     await challengeOnPage(again, secret);
     await expect(again).toHaveURL(/\/admin$/, { timeout: 20_000 });
-    await expect(again.getByRole("heading", { name: "الشركات والاشتراكات" })).toBeVisible();
+    await expect(again.getByRole("heading", { name: "إدارة المنصة" })).toBeVisible();
   });
 
   test("a member turns two-step on from the side menu; the next sign-in asks for the code; turning it off takes a fresh code", async ({ browser }) => {
@@ -152,7 +152,7 @@ test.describe("two-step verification (database)", () => {
     await expect(first).toHaveURL(/\/two-step\?next=%2Fadmin$/, { timeout: 20_000 });
     const secret = await enrollOnPage(first);
     await expect(first).toHaveURL(/\/admin$/, { timeout: 20_000 });
-    await expect(first.getByRole("heading", { name: "الشركات والاشتراكات" })).toBeVisible();
+    await expect(first.getByRole("heading", { name: "إدارة المنصة" })).toBeVisible();
     // the merchant system: a visible link, not a typed address
     await first.getByRole("navigation", { name: "نظام شركتك" }).getByRole("link", { name: "شركة مدير المنصة" }).click();
     await expect(first).toHaveURL(new RegExp(`${home}$`), { timeout: 20_000 });

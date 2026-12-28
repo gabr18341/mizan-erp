@@ -28,7 +28,7 @@ async function Body({ params }: { params: Promise<{ requestId: string }> }) {
   const r = res.data.items.find((x) => x.id === requestId && x.status === "approved");
   return (
     <Stack gap="lg">
-      {r ? <SubscriptionReceipt request={r} companyName={r.companyName} planName={r.planName} back="/admin#requests" /> : <Alert tone="warning">{t("doc.notFound")}</Alert>}
+      {r ? <SubscriptionReceipt request={r} companyName={r.companyName} planName={r.planName} back="/admin?tab=requests&status=approved" /> : <Alert tone="warning">{t("doc.notFound")}</Alert>}
     </Stack>
   );
 }

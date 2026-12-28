@@ -36,7 +36,7 @@ async function TwoStep({ searchParams }: { searchParams: Promise<Record<string, 
     <Card>
       <Stack>
         <Heading level="page">{t("title")}</Heading>
-        <TwoStepGate next={next} admin={next === "/admin" || next.startsWith("/admin/")} />
+        <TwoStepGate next={next} admin={/^\/admin(?:[/?]|$)/.test(next)} />
       </Stack>
     </Card>
   );

@@ -88,6 +88,32 @@ export function SplitBar({ parts, label, note }: { label: string; note?: string;
   );
 }
 
+/**
+ * One bar split into its parts (the companies by where they stand), each part written out below with its figure and, with `href`, a link to what
+ * it counts. The tones follow the meaning and stay apart from their neighbours; the words carry it without them.
+ */
+export function PartsBar({ parts, label }: { label: string; parts: { key: string; label: string; value: number; tone: "main" | "calm" | "warn" | "off" | "bad"; href?: string }[] }) {
+  return (
+    <div className="mz-chart-parts">
+      <div className="mz-chart-parts__bar" aria-hidden="true">
+        {parts.filter((p) => p.value > 0).map((p) => <span key={p.key} className={`mz-chart-parts__part mz-chart-parts__part--${p.tone}`} style={{ flexGrow: p.value }} />)}
+      </div>
+      <ul className="mz-chart-parts__list" aria-label={label}>
+        {parts.map((p) => {
+          const body = (
+            <>
+              <span className={`mz-chart-parts__key mz-chart-parts__part--${p.tone}`} aria-hidden="true" />
+              <span>{p.label}</span>
+              <span className="mz-chart-parts__value">{p.value}</span>
+            </>
+          );
+          return <li key={p.key}>{p.href ? <NextLink className="mz-chart-parts__row" href={p.href}>{body}</NextLink> : <span className="mz-chart-parts__row">{body}</span>}</li>;
+        })}
+      </ul>
+    </div>
+  );
+}
+
 /** The dashboard's cards of charts: one column on a phone, three from 900 px (a `wide` card takes two). */
 export function ChartGrid({ label, children }: { label: string; children: ReactNode }) {
   return <section className="mz-dash-charts" aria-label={label}>{children}</section>;
