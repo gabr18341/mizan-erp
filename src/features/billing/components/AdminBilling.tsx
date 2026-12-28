@@ -6,7 +6,7 @@ import { replayed, useCreateOnce } from "@/lib/hooks/useCreateOnce";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Amount } from "@/components/ui/Amount";
 import { Button } from "@/components/ui/Button";
@@ -14,6 +14,8 @@ import { Card } from "@/components/ui/Card";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Field } from "@/components/ui/Field";
 import { DataTable } from "@/components/ui/DataTable";
+import { FormDialog } from "@/components/ui/dialogs";
+import { Disclosure } from "@/components/ui/Disclosure";
 import { Form } from "@/components/ui/Form";
 import { Checkbox } from "@/components/ui/inputs";
 import { Row, Stack } from "@/components/ui/layout";
@@ -23,6 +25,8 @@ import { useActionForm } from "@/lib/hooks/useActionForm";
 import { isoToDisplay } from "@/lib/date/dates";
 import { parseAmountInput } from "@/lib/money/parse";
 import { byName, useNotify } from "@/lib/hooks/useNotify";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
+import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import {
   approveSubscriptionRequestAction, rejectSubscriptionRequestAction, setPlatformSettingsAction, upsertPaymentMethodAction, upsertPlanAction,
 } from "../actions";
@@ -39,110 +43,122 @@ const numOf = (v: FormDataEntryValue | null) => { const p = parseAmountInput(Str
 const numOrNull = (v: FormDataEntryValue | null) => (v === null || String(v).trim() === "" ? null : numOf(v));
 const textOrNull = (v: FormDataEntryValue | null) => (v === null || String(v).trim() === "" ? null : String(v).trim());
 
-/** The requests queue (owner decision 5): pending first; approve activates the period and issues the receipt, reject asks for a reason. */
-export function AdminRequests({ items, pendingCount }: { items: AdminRequest[]; pendingCount: number }) {
+/**
+ * The requests queue (owner decision 5): what decides first (the plan, what is due now, what was paid and its transaction), the whole calculation
+ * behind «details». Approve activates the period and issues the receipt, reject asks for a reason; each asks in a dialog that names the request.
+ */
+export function AdminRequests({ items, empty }: { items: AdminRequest[]; /** what stands when there is none */ empty: ReactNode }) {
   const t = useTranslations("billing");
   const c = useTranslations("common");
-  const router = useRouter();
+  const ui = useUiMessages();
+  const { refresh, settling } = useSettledRefresh();
   const notify = useNotify();
   const approve = useActionForm(approveSubscriptionRequestAction);
   const reject = useActionForm(rejectSubscriptionRequestAction);
-  const [open, setOpen] = useState<{ id: string; kind: "approve" | "reject" } | null>(null);
-
+  /** The dialog on the screen, with its request: a page read again may no longer list it, and the dialog stays with what it says until it is closed.
+   * `tried`: this dialog was sent, so what the action has to say is about it and not about the request before; `sent`: and has no answer */
+  const [open, setOpen] = useState<{ r: AdminRequest; kind: "approve" | "reject"; tried: boolean; sent?: boolean } | null>(null);
   const [moved, setMoved] = useState<{ number: string; text: string } | null>(null);
 
-  async function onDecide(e: FormEvent<HTMLFormElement>, r: AdminRequest) {
+  /** Refused (a colleague may have decided it) or not answered: the page is read again now, not under the dialog, since a read that failed would take
+   * it, and what it says, away. What got no answer may have been done: he is told. */
+  const close = () => {
+    if (open?.sent) notify.warning(c("notes.noAnswer"), byName(String(open.r.number)), { op: "before" });
+    if (open?.tried) refresh();
+    setOpen(null);
+  };
+  /** Refused: answered, and the dialog keeps what it says. */
+  const refused = (r: AdminRequest) => setOpen((o) => (o?.r.id === r.id ? { ...o, sent: false } : o));
+  const form = open?.kind === "reject" ? reject : approve;
+
+  async function onDecide(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!open) return;
+    const { r, kind } = open;
     const fd = new FormData(e.currentTarget);
-    if (open?.kind === "approve") {
+    setOpen({ ...open, tried: true, sent: true });
+    if (kind === "approve") {
       const res = await approve.submit({ requestId: r.id, note: textOrNull(fd.get("note")) });
-      if (res?.ok) {
-        const d = res.data as { receipt_number?: string; amount_due?: number; submitted_due?: number };
-        // T005 Task 10c: the approval recomputes; say so when the due moved since the owner sent it
-        const moved = d.amount_due !== undefined && d.submitted_due !== undefined && Number(d.amount_due) !== Number(d.submitted_due);
-        notify.success(t("admin.approved", { number: r.number, receipt: String(d.receipt_number ?? "") }));
-        // to be checked with what was paid, so it stays on the page and not only in a note that goes
-        setMoved(moved ? { number: String(r.number), text: t("admin.dueMoved", { submitted: money(Number(d.submitted_due)), due: money(Number(d.amount_due)), currency: r.currency }) } : null);
-      }
+      if (res && !res.ok) refused(r);
       if (!res?.ok) return;
+      const d = res.data as { receipt_number?: string; amount_due?: number; submitted_due?: number };
+      // T005 Task 10c: the approval recomputes; say so when the due moved since the owner sent it
+      const changed = d.amount_due !== undefined && d.submitted_due !== undefined && Number(d.amount_due) !== Number(d.submitted_due);
+      notify.success(t("admin.approved", { number: r.number, receipt: String(d.receipt_number ?? "") }));
+      // to be checked with what was paid, so it stays on the page and not only in a note that goes
+      setMoved(changed ? { number: String(r.number), text: t("admin.dueMoved", { submitted: money(Number(d.submitted_due)), due: money(Number(d.amount_due)), currency: r.currency }) } : null);
     } else {
       const res = await reject.submit({ requestId: r.id, reason: String(fd.get("reason") ?? "") });
+      if (res && !res.ok) refused(r);
       if (!res?.ok) return;
       notify.success(t("admin.rejected"));
     }
-    setOpen(null);
-    router.refresh();
+    setOpen((o) => (o?.r.id === r.id ? null : o));
+    refresh();
   }
 
   return (
-    <Stack id="requests" aria-labelledby="requests-title">
-      <Row>
-        <Heading id="requests-title">{t("admin.requests")}</Heading>
-        {pendingCount > 0 ? <StatusBadge tone="draft"><span data-testid="pending-count">{t("admin.pendingBadge", { count: pendingCount })}</span></StatusBadge> : null}
-      </Row>
+    <Stack>
       {moved ? <Alert tone="warning"><span data-testid="due-moved"><bdi>{moved.number}</bdi>: {moved.text}</span></Alert> : null}
-      {items.length === 0 ? <Text>{t("admin.noRequests")}</Text> : items.map((r) => {
+      {items.length === 0 ? empty : items.map((r) => {
         // T005 Task 10c: the calculation the admin acts on - the approved one, or what approving now gives, else the submitted one
         const shownQuote = r.approvedQuote ?? r.quoteNow ?? r.quote;
         // fix round 1 (m3): a stale request has no meaningful "due now" (approval will be refused): say that instead
         const due = r.staleNow ? null : (r.approvedQuote ?? r.quoteNow)?.amountDue ?? null;
+        const differs = !r.staleNow && r.amountPaid < (due ?? r.total);
         return (
-        <Card key={r.id} data-testid={`request-${r.number}`}>
-          <Stack>
-            <Row>
-              <strong><bdi dir="ltr">{r.number}</bdi></strong>
-              <StatusBadge tone={TONE[r.status]}>{t(`status.${r.status}`)}</StatusBadge>
-              <Text as="span">{r.companyName} · <bdi dir="ltr">{r.referenceCode}</bdi></Text>
-            </Row>
-            <FactGrid columns={4} items={[
-              { label: t("plan"), value: `${r.planName} · ${t(r.period)}` },
-              { label: t("addOns"), value: t("doc.addOnsText", { branches: r.extraBranches, users: r.extraUsers }) },
-              { label: t("calc.mode"), value: r.mode === "change" ? t("calc.changeOf", { base: r.baseNumber ?? "—" }) : t("calc.renew") },
-              { label: t("admin.computed"), value: <Amount value={money(r.total)} currency={r.currency} /> },
-              ...(due !== null && due !== r.total ? [{ label: r.status === "approved" ? t("admin.dueApproved") : t("admin.dueNow"),
-                value: <span data-testid="due-now"><Amount value={money(due)} currency={r.currency} /></span>, tone: "warn" as const, hint: t("admin.dueMovedHint") }] : []),
-              { label: t("admin.paid"), value: <Amount value={money(r.amountPaid)} currency={r.currency} />,
-                tone: !r.staleNow && r.amountPaid < (due ?? r.total) ? "warn" : undefined,
-                hint: !r.staleNow && r.amountPaid < (due ?? r.total) ? t("admin.mismatch") : undefined },
-              { label: t("credit.balance"), value: <Amount value={money(r.creditBalance)} currency={r.currency} /> },
-              { label: t("method"), value: r.methodName ?? t("admin.noTransfer") },
-              { label: t("transactionNo"), value: <bdi dir="ltr">{r.transactionNo ?? "—"}</bdi> },
-              { label: t("transferDate"), value: day(r.transferDate) },
-              { label: t("columns.date"), value: day(r.createdAt) },
-            ]} />
-            {r.staleNow ? <Alert tone="warning"><span data-testid="request-stale">{t("admin.staleNow")}</span></Alert> : null}
-            {shownQuote ? <QuoteFacts quote={shownQuote} currency={r.currency} /> : null}
-            {r.rejectReason ? <Text>{t("rejectedBecause", { reason: r.rejectReason })}</Text> : null}
-            <Row>
-              {r.receiptPath ? <ReceiptImageLink path={r.receiptPath} /> : null}
-              {r.status === "pending" ? (
-                <>
-                  <Button variant="primary" onClick={() => setOpen({ id: r.id, kind: "approve" })}>{t("admin.approve")}</Button>
-                  <Button variant="danger" onClick={() => setOpen({ id: r.id, kind: "reject" })}>{t("admin.reject")}</Button>
-                </>
-              ) : null}
-              {r.status === "approved" ? <Button href={`/admin/receipts/${r.id}`} icon="receipt">{t("admin.openReceipt")}</Button> : null}
-            </Row>
-            {open?.id === r.id ? (
-              <Form onSubmit={(e) => void onDecide(e, r)}>
-                <ErrorAlert error={open.kind === "approve" ? approve.error : reject.error} refusal={open.kind === "approve" ? approve.refusal : reject.refusal} />
-                {open.kind === "approve" ? (
-                  <Field label={t("admin.note")} as="textarea" name="note" maxLength={500} />
-                ) : (
-                  <Field label={t("admin.reason")} as="textarea" name="reason" maxLength={500} required error={reject.fields.reason} />
-                )}
-                <Row>
-                  <Button type="submit" variant={open.kind === "approve" ? "primary" : "danger"} pending={approve.pending || reject.pending}>
-                    {open.kind === "approve" ? t("admin.approve") : t("admin.reject")}
-                  </Button>
-                  <Button type="button" onClick={() => setOpen(null)}>{c("cancel")}</Button>
-                </Row>
-              </Form>
-            ) : null}
-          </Stack>
-        </Card>
+          <Card key={r.id} data-testid={`request-${r.number}`}>
+            <Stack>
+              <Row>
+                <strong><bdi dir="ltr">{r.number}</bdi></strong>
+                <StatusBadge tone={TONE[r.status]}>{t(`status.${r.status}`)}</StatusBadge>
+                <Text as="span">{r.companyName} · <bdi dir="ltr">{r.referenceCode}</bdi></Text>
+                <Text as="span" variant="meta"><bdi dir="ltr">{day(r.createdAt)}</bdi></Text>
+              </Row>
+              <FactGrid columns={4} items={[
+                { label: t("plan"), value: `${r.planName} · ${t(r.period)}` },
+                due !== null && due !== r.total
+                  ? { label: r.status === "approved" ? t("admin.dueApproved") : t("admin.dueNow"), value: <span data-testid="due-now"><Amount value={money(due)} currency={r.currency} /></span>, tone: "warn", hint: t("admin.dueMovedHint") }
+                  : { label: t("admin.computed"), value: <Amount value={money(r.total)} currency={r.currency} /> },
+                { label: t("admin.paid"), value: <Amount value={money(r.amountPaid)} currency={r.currency} />, tone: differs ? "warn" : undefined, hint: differs ? t("admin.mismatch") : undefined },
+                { label: t("method"), value: r.methodName ?? t("admin.noTransfer"), hint: r.transactionNo ? <bdi dir="ltr">{r.transactionNo}</bdi> : undefined },
+              ]} />
+              {r.staleNow ? <Alert tone="warning"><span data-testid="request-stale">{t("admin.staleNow")}</span></Alert> : null}
+              {r.rejectReason ? <Text>{t("rejectedBecause", { reason: r.rejectReason })}</Text> : null}
+              <Disclosure title={t("admin.details")}>
+                <FactGrid columns={3} items={[
+                  { label: t("addOns"), value: t("doc.addOnsText", { branches: r.extraBranches, users: r.extraUsers }) },
+                  { label: t("calc.mode"), value: r.mode === "change" ? t("calc.changeOf", { base: r.baseNumber ?? "—" }) : t("calc.renew") },
+                  { label: t("admin.computed"), value: <Amount value={money(r.total)} currency={r.currency} /> },
+                  { label: t("credit.balance"), value: <Amount value={money(r.creditBalance)} currency={r.currency} /> },
+                  { label: t("transferDate"), value: day(r.transferDate) },
+                ]} />
+                {shownQuote ? <QuoteFacts quote={shownQuote} currency={r.currency} /> : null}
+              </Disclosure>
+              <Row>
+                {r.receiptPath ? <ReceiptImageLink path={r.receiptPath} /> : null}
+                {r.status === "pending" ? (
+                  <>
+                    <Button variant="primary" disabled={settling} onClick={() => setOpen({ r, kind: "approve", tried: false })}>{t("admin.approve")}</Button>
+                    <Button variant="danger" disabled={settling} onClick={() => setOpen({ r, kind: "reject", tried: false })}>{t("admin.reject")}</Button>
+                  </>
+                ) : null}
+                {r.status === "approved" ? <Button href={`/admin/receipts/${r.id}`} icon="receipt">{t("admin.openReceipt")}</Button> : null}
+              </Row>
+            </Stack>
+          </Card>
         );
       })}
+      {open ? (
+        <FormDialog key={`${open.r.id}-${open.kind}`} open title={`${t(`admin.${open.kind}`)}: ${open.r.number}`} tone={open.kind === "reject" ? "danger" : undefined} onClose={close}
+          onSubmit={(e) => void onDecide(e)} pending={form.pending} stall={{ message: ui.stalled }} error={open.tried ? form.error : null} refusal={form.refusal}
+          submitLabel={t(`admin.${open.kind}`)} cancelLabel={c("cancel")}>
+          <Text>{open.r.companyName} · {open.r.planName} · {t(open.r.period)}</Text>
+          {open.kind === "approve"
+            ? <Field label={t("admin.note")} as="textarea" name="note" maxLength={500} />
+            : <Field label={t("admin.reason")} as="textarea" name="reason" maxLength={500} required error={open.tried ? reject.fields.reason : undefined} />}
+        </FormDialog>
+      ) : null}
     </Stack>
   );
 }
@@ -174,6 +190,7 @@ export function AdminCredits({ credits, truncated = false }: { credits: CompanyC
 export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
   const t = useTranslations("billing.admin");
   const c = useTranslations("common");
+  const ui = useUiMessages();
   const router = useRouter();
   const notify = useNotify();
   const once = useCreateOnce();
@@ -209,37 +226,31 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
       ]} />
       <div><Button icon="plus" onClick={() => setEditing("new")}>{t("newPlan")}</Button></div>
       {editing ? (
-        <Card>
-          <Form key={editing} onSubmit={(e) => void onSubmit(e)}>
-            <RecordedBefore answer={editing === "new" ? once.earlierOf() : null} />
-            <ErrorAlert error={editing === "new" && once.earlierOf() ? null : save.error} refusal={save.refusal} />
-            <Field label={t("planCode")} name="code" defaultValue={p?.code ?? ""} readOnly={!!p} required dir="ltr" pattern="[a-z][a-z0-9_]{1,29}" error={save.fields.code} />
-            <Field label={t("planName")} name="name" defaultValue={p?.name ?? ""} required maxLength={120} error={save.fields.name} />
-            <Field label={t("planNameEn")} name="nameEn" defaultValue={p?.nameEn ?? ""} maxLength={120} dir="ltr" />
-            <Row>
-              <Field label={t("maxBranches")} name="maxBranches" inputMode="numeric" defaultValue={p?.maxBranches ?? 1} required dir="ltr" error={save.fields.maxBranches} />
-              <Field label={t("maxUsers")} name="maxUsers" inputMode="numeric" defaultValue={p?.maxUsers ?? ""} dir="ltr" error={save.fields.maxUsers} />
-              <Field label={t("maxTerminals")} name="maxTerminals" inputMode="numeric" defaultValue={p?.maxTerminals ?? ""} dir="ltr" error={save.fields.maxTerminals} />
-            </Row>
-            <Row>
-              <Field label={t("priceMonthly")} name="priceMonthly" inputMode="decimal" defaultValue={p?.priceMonthly ?? 0} required dir="ltr" error={save.fields.priceMonthly} />
-              <Field label={t("priceYearly")} name="priceYearly" inputMode="decimal" defaultValue={p?.priceYearly ?? ""} dir="ltr" error={save.fields.priceYearly} />
-              <Field label={t("currency")} as="select" name="currency" defaultValue={p?.currency ?? "USD"}>
-                <option value="USD">USD</option><option value="SDG">SDG</option>
-              </Field>
-            </Row>
-            <Row>
-              <Field label={t("extraBranchMonthly")} name="extraBranchMonthly" inputMode="decimal" defaultValue={p?.extraBranchMonthly ?? ""} dir="ltr" error={save.fields.extraBranchMonthly} />
-              <Field label={t("extraUserMonthly")} name="extraUserMonthly" inputMode="decimal" defaultValue={p?.extraUserMonthly ?? ""} dir="ltr" error={save.fields.extraUserMonthly} />
-              <Field label={t("sort")} name="sort" inputMode="numeric" defaultValue={p?.sort ?? 0} dir="ltr" />
-            </Row>
-            <Checkbox label={t("isActive")} name="isActive" defaultChecked={p?.isActive ?? true} />
-            <Row>
-              <Button variant="primary" type="submit" pending={save.pending}>{t("save")}</Button>
-              <Button type="button" onClick={() => setEditing(null)}>{c("cancel")}</Button>
-            </Row>
-          </Form>
-        </Card>
+        <FormDialog key={editing} open wide title={p ? `${t("edit")}: ${p.name}` : t("newPlan")} onClose={() => setEditing(null)} onSubmit={(e) => void onSubmit(e)} pending={save.pending}
+          stall={{ message: ui.stalled }} error={editing === "new" && once.earlierOf() ? null : save.error} refusal={save.refusal} submitLabel={t("save")} cancelLabel={c("cancel")}>
+          <RecordedBefore answer={editing === "new" ? once.earlierOf() : null} />
+          <Field label={t("planCode")} name="code" defaultValue={p?.code ?? ""} readOnly={!!p} required dir="ltr" pattern="[a-z][a-z0-9_]{1,29}" error={save.fields.code} />
+          <Field label={t("planName")} name="name" defaultValue={p?.name ?? ""} required maxLength={120} error={save.fields.name} />
+          <Field label={t("planNameEn")} name="nameEn" defaultValue={p?.nameEn ?? ""} maxLength={120} dir="ltr" />
+          <Row>
+            <Field label={t("maxBranches")} name="maxBranches" inputMode="numeric" defaultValue={p?.maxBranches ?? 1} required dir="ltr" error={save.fields.maxBranches} />
+            <Field label={t("maxUsers")} name="maxUsers" inputMode="numeric" defaultValue={p?.maxUsers ?? ""} dir="ltr" error={save.fields.maxUsers} />
+            <Field label={t("maxTerminals")} name="maxTerminals" inputMode="numeric" defaultValue={p?.maxTerminals ?? ""} dir="ltr" error={save.fields.maxTerminals} />
+          </Row>
+          <Row>
+            <Field label={t("priceMonthly")} name="priceMonthly" inputMode="decimal" defaultValue={p?.priceMonthly ?? 0} required dir="ltr" error={save.fields.priceMonthly} />
+            <Field label={t("priceYearly")} name="priceYearly" inputMode="decimal" defaultValue={p?.priceYearly ?? ""} dir="ltr" error={save.fields.priceYearly} />
+            <Field label={t("currency")} as="select" name="currency" defaultValue={p?.currency ?? "USD"}>
+              <option value="USD">USD</option><option value="SDG">SDG</option>
+            </Field>
+          </Row>
+          <Row>
+            <Field label={t("extraBranchMonthly")} name="extraBranchMonthly" inputMode="decimal" defaultValue={p?.extraBranchMonthly ?? ""} dir="ltr" error={save.fields.extraBranchMonthly} />
+            <Field label={t("extraUserMonthly")} name="extraUserMonthly" inputMode="decimal" defaultValue={p?.extraUserMonthly ?? ""} dir="ltr" error={save.fields.extraUserMonthly} />
+            <Field label={t("sort")} name="sort" inputMode="numeric" defaultValue={p?.sort ?? 0} dir="ltr" />
+          </Row>
+          <Checkbox label={t("isActive")} name="isActive" defaultChecked={p?.isActive ?? true} />
+        </FormDialog>
       ) : null}
     </Stack>
   );
@@ -248,6 +259,8 @@ export function AdminPlans({ plans }: { plans: AdminPlan[] }) {
 /** Payment methods (owner decision 1): account numbers are typed here by the owner, never in code. */
 export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
   const t = useTranslations("billing.admin");
+  const c = useTranslations("common");
+  const ui = useUiMessages();
   const router = useRouter();
   const notify = useNotify();
   const once = useCreateOnce();
@@ -281,22 +294,19 @@ export function AdminMethods({ methods }: { methods: AdminMethod[] }) {
       ))}
       <div><Button icon="plus" onClick={() => setEditing("new")}>{t("newMethod")}</Button></div>
       {editing ? (
-        <Card>
-          <Form key={editing} onSubmit={(e) => void onSubmit(e)}>
-            <RecordedBefore answer={editing === "new" ? once.earlierOf() : null} />
-            <ErrorAlert error={editing === "new" && once.earlierOf() ? null : save.error} refusal={save.refusal} />
-            <Field label={t("methodNameAr")} name="nameAr" defaultValue={m?.nameAr ?? ""} required maxLength={120} error={save.fields.nameAr} />
-            <Field label={t("methodNameEn")} name="nameEn" defaultValue={m?.nameEn ?? ""} maxLength={120} dir="ltr" />
-            <Field label={t("bankName")} name="bankName" defaultValue={m?.bankName ?? ""} maxLength={120} />
-            <Field label={t("accountHolder")} name="accountHolder" defaultValue={m?.accountHolder ?? ""} maxLength={120} />
-            <Field label={t("accountNumber")} name="accountNumber" defaultValue={m?.accountNumber ?? ""} maxLength={60} dir="ltr" error={save.fields.accountNumber} />
-            <Field label={t("instructionsAr")} as="textarea" name="instructionsAr" defaultValue={m?.instructionsAr ?? ""} maxLength={1000} />
-            <Field label={t("instructionsEn")} as="textarea" name="instructionsEn" defaultValue={m?.instructionsEn ?? ""} maxLength={1000} dir="ltr" />
-            <Field label={t("sort")} name="sort" inputMode="numeric" defaultValue={m?.sort ?? 0} dir="ltr" />
-            <Checkbox label={t("isActive")} name="isActive" defaultChecked={m?.isActive ?? true} />
-            <Row><Button variant="primary" type="submit" pending={save.pending}>{t("save")}</Button></Row>
-          </Form>
-        </Card>
+        <FormDialog key={editing} open wide title={m ? `${t("edit")}: ${m.nameAr}` : t("newMethod")} onClose={() => setEditing(null)} onSubmit={(e) => void onSubmit(e)} pending={save.pending}
+          stall={{ message: ui.stalled }} error={editing === "new" && once.earlierOf() ? null : save.error} refusal={save.refusal} submitLabel={t("save")} cancelLabel={c("cancel")}>
+          <RecordedBefore answer={editing === "new" ? once.earlierOf() : null} />
+          <Field label={t("methodNameAr")} name="nameAr" defaultValue={m?.nameAr ?? ""} required maxLength={120} error={save.fields.nameAr} />
+          <Field label={t("methodNameEn")} name="nameEn" defaultValue={m?.nameEn ?? ""} maxLength={120} dir="ltr" />
+          <Field label={t("bankName")} name="bankName" defaultValue={m?.bankName ?? ""} maxLength={120} />
+          <Field label={t("accountHolder")} name="accountHolder" defaultValue={m?.accountHolder ?? ""} maxLength={120} />
+          <Field label={t("accountNumber")} name="accountNumber" defaultValue={m?.accountNumber ?? ""} maxLength={60} dir="ltr" error={save.fields.accountNumber} />
+          <Field label={t("instructionsAr")} as="textarea" name="instructionsAr" defaultValue={m?.instructionsAr ?? ""} maxLength={1000} />
+          <Field label={t("instructionsEn")} as="textarea" name="instructionsEn" defaultValue={m?.instructionsEn ?? ""} maxLength={1000} dir="ltr" />
+          <Field label={t("sort")} name="sort" inputMode="numeric" defaultValue={m?.sort ?? 0} dir="ltr" />
+          <Checkbox label={t("isActive")} name="isActive" defaultChecked={m?.isActive ?? true} />
+        </FormDialog>
       ) : null}
     </Stack>
   );

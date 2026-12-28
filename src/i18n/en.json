@@ -22,6 +22,7 @@
     "dismiss": "Dismiss",
     "notes": {
       "check": "Check now that it is done:",
+      "noAnswer": "The last attempt got no answer: it may or may not have gone through. Check the list before you repeat it.",
       "region": "Notifications",
       "close": "Dismiss",
       "more": "{count, plural, one {# more note} other {# more notes}}",
@@ -1090,13 +1091,6 @@
     "hr": "HR"
   },
   "status": {
-    "company": {
-      "trial": "Trial",
-      "active": "Active",
-      "past_due": "Past due",
-      "read_only": "Read-only",
-      "suspended": "Suspended"
-    },
     "member": {
       "invited": "Invite pending",
       "active": "Active",
@@ -1723,17 +1717,20 @@
     }
   },
   "admin": {
-    "eyebrow": "Platform admin",
-    "title": "Companies and subscriptions",
+    "eyebrow": "Platform team",
+    "title": "Platform administration",
     "filterStatus": "Status",
     "all": "All statuses",
-    "empty": "No companies",
     "columns": {
       "name": "Company",
       "status": "Status",
       "plan": "Plan",
       "ends": "Ends",
-      "branches": "Branches"
+      "limits": "Limits",
+      "credit": "Credit",
+      "actions": "Actions",
+      "request": "Request",
+      "amount": "Amount"
     },
     "activate": "Activate subscription",
     "extend": "Extend",
@@ -1742,9 +1739,7 @@
     "plan": "Plan",
     "paymentNote": "Payment note",
     "reason": "Reason for suspension",
-    "apply": "Apply",
     "done": "Done",
-    "noPlan": "—",
     "pins": "Clear a member's PINs",
     "pinsReason": "Reason (kept in the company's audit log)",
     "memberQuery": "E-mail or phone number",
@@ -1761,7 +1756,74 @@
     "unlimitedUsers": "unlimited",
     "activateUseQueue": "Go to subscription requests",
     "activateCreditKept": "The company's credit ({amount} {currency}) is kept and deducted from its next request.",
-    "myCompanies": "Your company system"
+    "myCompanies": "Your company system",
+    "tabs": {
+      "label": "Panel sections",
+      "overview": "Overview",
+      "companies": "Companies",
+      "requests": "Subscription requests",
+      "credits": "Credits",
+      "plans": "Plans and payment methods",
+      "settings": "Settings"
+    },
+    "companies": "Companies",
+    "noPlanYet": "No plan",
+    "moreOf": "More actions: {name}",
+    "activateOther": "Activate another plan",
+    "endsIn": "{days, plural, =0 {today} one {tomorrow} other {in # days}}",
+    "ended": "ended {days, plural, =0 {today} one {yesterday} other {# days ago}}",
+    "endsAfter": "Ends on {date} after the extension",
+    "extendedTo": "Subscription extended, now ending {date}",
+    "extendSuspended": "The extension adds time; the company stays suspended until you activate it.",
+    "suspendEffect": "The company cannot record anything until it is activated again. Its data is kept.",
+    "reasonHint": "Kept with the company's record on the platform",
+    "limitBranches": "{count, plural, one {# branch} other {# branches}}",
+    "limitUsers": "{count, plural, one {# user} other {# users}}",
+    "limitUsersNone": "unlimited users",
+    "limitTerminals": "{count, plural, =0 {no terminals} one {# terminal} other {# terminals}}",
+    "limitTerminalsNone": "unlimited terminals",
+    "search": "Search by company name",
+    "clearSearch": "Clear the search",
+    "noResults": "No company matches the search or the chosen status.",
+    "pages": "List pages",
+    "first": "First page",
+    "next": "Next page",
+    "truncated": "There may be more companies than shown here: the first 50 of each status are read, so the list, the search and the status counts cover only those.",
+    "truncatedOverview": "There may be more companies than counted here: the first 50 of each status are read. The company cards (active, on trial, in grace or read-only, suspended, ending within 7 days), “Companies by status” and the “Ending soon” list may fall short.",
+    "requestsTruncated": "The first 100 requests with this status are shown.",
+    "noPending": "Nothing awaits you. Requests sent by company owners will show here.",
+    "kpis": {
+      "label": "Platform figures",
+      "active": "Active companies",
+      "ofTotal": "of {count}",
+      "trial": "On trial",
+      "trialWeek": "{count, plural, =0 {none ends this week} one {one ends within 7 days} other {# end within 7 days}}",
+      "late": "In grace or read-only",
+      "lateHint": "Needs follow-up",
+      "lateNone": "Nothing overdue",
+      "suspended": "Suspended",
+      "suspendedHint": "Cannot record",
+      "pending": "Requests awaiting you",
+      "oldest": "Oldest <date></date>",
+      "noPending": "No requests",
+      "week": "Ending within 7 days",
+      "weekHint": "Subscription or trial"
+    },
+    "byState": "Companies by status",
+    "allCompanies": "All companies",
+    "ending": "Ending soon",
+    "endingNote": "Within 30 days or in the renewal grace: {shown} of {count}",
+    "endingNone": "No company ends within 30 days.",
+    "pendingTitle": "Requests awaiting review",
+    "allRequests": "All requests",
+    "review": "Review",
+    "requestFilter": {
+      "pending": "Awaiting review",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "all": "All"
+    },
+    "noRequests": "No requests with this status."
   },
   "design": {
     "title": "Design system",
@@ -1773,7 +1835,8 @@
   },
   "error": {
     "title": "This page could not be shown",
-    "retry": "Try again"
+    "retry": "Try again",
+    "part": "This part could not be read."
   },
   "meta": {
     "title": "Mizan",
@@ -6326,9 +6389,6 @@
       "askOwner": "Ask the company owner to renew the subscription"
     },
     "admin": {
-      "requests": "Subscription requests",
-      "pendingBadge": "{count} awaiting review",
-      "noRequests": "No requests",
       "reference": "Code",
       "computed": "Computed",
       "paid": "Paid",
@@ -6375,7 +6435,8 @@
       "dueMovedHint": "Changed since sending: the days left or the credit changed",
       "dueMoved": "The amount due changed from {submitted} to {due} {currency} since sending.",
       "noTransfer": "No transfer — nothing due",
-      "staleNow": "The company's period changed since sending — approval will be refused; reject and ask for a new request"
+      "staleNow": "The company's period changed since sending — approval will be refused; reject and ask for a new request",
+      "details": "Calculation, add-ons and credit"
     },
     "noPlanEnded": "No plan — the trial has ended",
     "calc": {

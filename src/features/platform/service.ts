@@ -167,7 +167,8 @@ export function makePlatformService(repo: PlatformRepo, send: typeof sendMail = 
       const moved = Array.isArray(d.errors) ? d.errors.find((x) => x.field === "expected_ends_at" && x.code === "changed") : undefined;
       if (!moved && !requestConflict(res)) return res;
       const now = moved ? moved.ends_at : d.kept?.subscription_ends_at;
-      return fail("DUPLICATE", { field: "ends_at", recorded: { id: i.companyId, label: now ? endDay(now) : "—", status: "extended" } satisfies Recorded });
+      // `endsAt`: the whole moment, for the next press of a dialog whose company has left the list
+      return fail("DUPLICATE", { field: "ends_at", endsAt: now ?? null, recorded: { id: i.companyId, label: now ? endDay(now) : "—", status: "extended" } satisfies Recorded });
     },
     adminSuspend: (i: AdminSuspendInput): Res => repo.adminCompanySuspend(i.companyId, i.reason),
     adminClearPins: (i: AdminClearPinsInput): Res => repo.adminMemberClearPins(i.companyId, i.memberId, i.reason),

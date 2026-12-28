@@ -2,6 +2,11 @@ import type { HTMLAttributes, ReactNode, Ref } from "react";
 
 type Plain<T extends HTMLElement = HTMLDivElement> = Omit<HTMLAttributes<T>, "className" | "style">;
 
+/** The page of a screen that has no app shell around it (the platform panel): centred, with the shell's own margins. */
+export function Main({ children }: { children: ReactNode }) {
+  return <main className="mz-main" style={{ marginInline: "auto" }}>{children}</main>;
+}
+
 /** Vertical rhythm: children stacked with the standard gap. `lg` separates the sections of a page. */
 export function Stack({ gap = "md", noPrint, children, ...rest }: { gap?: "md" | "lg"; noPrint?: boolean; children: ReactNode; ref?: Ref<HTMLDivElement> } & Plain) {
   const cls = ["mz-stack", gap === "lg" ? "mz-stack--lg" : "", noPrint ? "mz-no-print" : ""].filter(Boolean).join(" ");
@@ -9,8 +14,8 @@ export function Stack({ gap = "md", noPrint, children, ...rest }: { gap?: "md" |
 }
 
 /** Horizontal group that wraps on a narrow screen (buttons, a field next to its button). */
-export function Row({ noPrint, children, ...rest }: { noPrint?: boolean; children: ReactNode } & Plain) {
-  return <div className={noPrint ? "mz-row mz-no-print" : "mz-row"} {...rest}>{children}</div>;
+export function Row({ noPrint, end, children, ...rest }: { noPrint?: boolean; /** on one bottom line (a labelled field and its button) */ end?: boolean; children: ReactNode } & Plain) {
+  return <div className={noPrint ? "mz-row mz-no-print" : "mz-row"} style={end ? { alignItems: "flex-end" } : undefined} {...rest}>{children}</div>;
 }
 
 /** Row actions, aligned to the end. */

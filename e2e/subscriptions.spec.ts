@@ -72,7 +72,7 @@ test.describe("subscriptions (database)", () => {
     if (signed.error) throw new Error(`admin sign-in: ${signed.error.message}`);
     await verifyClient(adminDb, totpSecret);
     // through /admin's own screen: the plan's add-on price and the payment method (account numbers are typed by the owner, never seeded)
-    await admin.goto("/admin");
+    await admin.goto("/admin?tab=plans");
     await admin.getByRole("button", { name: "طريقة دفع جديدة" }).click();
     await admin.getByLabel("الاسم", { exact: true }).fill("بنكك");
     await admin.getByLabel("البنك").fill("بنك الخرطوم");
@@ -82,6 +82,7 @@ test.describe("subscriptions (database)", () => {
     await expect(admin.getByText("1234567")).toBeVisible({ timeout: 20_000 });
     // the platform WhatsApp number (production-deploy E3): without it the owner is offered no «أبلغ ميزان» button (fix round 1, m2);
     // final fix wave: the spec never set it, so the button it checks below was never there
+    await admin.goto("/admin?tab=settings");
     const settings = admin.locator("form").filter({ has: admin.getByLabel(/رقم واتساب المنصة/) });
     await settings.getByLabel(/رقم واتساب المنصة/).fill("0912345678");
     await closeNotices(admin); // the payment method's «حُفظ» is not this one's
@@ -126,13 +127,15 @@ test.describe("subscriptions (database)", () => {
     const number = (await sql<{ number: string }>("select number from public.subscription_requests where company_id = $1", [companyId]))[0].number;
 
     // ------------------------------------------------------------ the platform approves it in /admin
-    await admin.goto("/admin");
-    await expect(admin.getByTestId("pending-count")).toBeVisible();
+    await admin.goto("/admin"); // the overview counts what waits, and leads to it
+    await expect(admin.getByTestId("pending-count")).not.toHaveText("0");
+    await admin.getByRole("link", { name: "كل الطلبات" }).click();
+    await expect(admin).toHaveURL(/\/admin\?tab=requests$/);
     const card = admin.getByTestId(`request-${number}`);
     await expect(card).toContainText("TX-E2E-1");
     await expect(card.getByRole("button", { name: "افتح الصورة" })).toBeVisible();
-    await card.getByRole("button", { name: "اعتمد وفعّل" }).first().click();
-    await card.getByRole("button", { name: "اعتمد وفعّل" }).last().click();
+    await card.getByRole("button", { name: "اعتمد وفعّل" }).click();
+    await admin.getByRole("dialog").getByRole("button", { name: "اعتمد وفعّل" }).click();
     await expect(admin.getByText(`اعتُمد الطلب ${number}`)).toBeVisible({ timeout: 20_000 });
 
     // ------------------------------------------------------------ the owner: active, no banner, the receipt
@@ -179,13 +182,15 @@ test.describe("subscriptions (database)", () => {
     await owner.getByRole("button", { name: "أرسل طلب الاشتراك" }).click();
     await expect(owner.getByTestId("pending-request")).toContainText("قيد المراجعة", { timeout: 20_000 });
     const down = (await sql<{ number: string }>("select number from public.subscription_requests where company_id = $1 and status = 'pending'", [companyId]))[0].number;
-    await admin.goto("/admin");
+    await admin.goto("/admin?tab=requests");
     const downCard = admin.getByTestId(`request-${down}`);
     await expect(downCard).toContainText("لا تحويل");
-    await downCard.getByRole("button", { name: "اعتمد وفعّل" }).first().click();
-    await downCard.getByRole("button", { name: "اعتمد وفعّل" }).last().click();
+    await downCard.getByRole("button", { name: "اعتمد وفعّل" }).click();
+    await admin.getByRole("dialog").getByRole("button", { name: "اعتمد وفعّل" }).click();
     await expect(admin.getByText(`اعتُمد الطلب ${down}`)).toBeVisible({ timeout: 20_000 });
+    await admin.goto("/admin?tab=credits");
     await expect(admin.getByRole("heading", { name: "أرصدة الشركات" })).toBeVisible();
+    await expect(admin.getByText("بقالة الاشتراك").first()).toBeVisible();
 
     // the lower limit applies now; the credit is on the page and pays part of the renewal: 12 - 5 = 7.00
     expect((await sql<{ max_branches: number }>("select max_branches from public.companies where id = $1", [companyId]))[0].max_branches).toBe(1);
@@ -198,10 +203,10 @@ test.describe("subscriptions (database)", () => {
     await owner.getByRole("button", { name: "أرسل طلب الاشتراك" }).click();
     await expect(owner.getByTestId("pending-request")).toContainText("قيد المراجعة", { timeout: 20_000 });
     const renew = (await sql<{ number: string }>("select number from public.subscription_requests where company_id = $1 and status = 'pending'", [companyId]))[0].number;
-    await admin.goto("/admin");
+    await admin.goto("/admin?tab=requests");
     const renewCard = admin.getByTestId(`request-${renew}`);
-    await renewCard.getByRole("button", { name: "اعتمد وفعّل" }).first().click();
-    await renewCard.getByRole("button", { name: "اعتمد وفعّل" }).last().click();
+    await renewCard.getByRole("button", { name: "اعتمد وفعّل" }).click();
+    await admin.getByRole("dialog").getByRole("button", { name: "اعتمد وفعّل" }).click();
     await expect(admin.getByText(`اعتُمد الطلب ${renew}`)).toBeVisible({ timeout: 20_000 });
     // the receipt shows the credit used
     await owner.goto(`/${companyId}/settings/subscription`);
@@ -209,5 +214,38 @@ test.describe("subscriptions (database)", () => {
     await expect(owner.getByTestId("receipt-credit-used")).toContainText("5.00");
     expect((await sql<{ balance: string }>("select coalesce(sum(amount), 0)::numeric(20,2)::text as balance from public.company_credit_movements where company_id = $1",
       [companyId]))[0].balance).toBe("0.00");
+
+    // ------------------------------------------------------------ the companies tab: found by a part of its name, extended, then suspended
+    await admin.goto("/admin?tab=companies");
+    await admin.getByLabel("ابحث باسم الشركة").fill("لا شركة بهذا الاسم");
+    await admin.getByRole("button", { name: "ابحث", exact: true }).click();
+    await expect(admin.getByText("لا شركة تطابق البحث أو الحالة المختارة.")).toBeVisible();
+    // one of its own name: this stack keeps the companies of earlier runs
+    const name = `بقالة ${companyId.slice(0, 8)}`;
+    await sql("update public.companies set name = $2 where id = $1", [companyId, name]);
+    await admin.goto("/admin?tab=companies");
+    await admin.getByLabel("ابحث باسم الشركة").fill(companyId.slice(0, 8));
+    await admin.getByRole("button", { name: "ابحث", exact: true }).click();
+    const line = admin.getByTestId("admin-company");
+    await expect(line).toHaveCount(1);
+    await expect(line).toContainText("نشط");
+    const endOf = async () => (await sql<{ ends: string }>("select subscription_ends_at::text as ends from public.companies where id = $1", [companyId]))[0].ends;
+    const before = await endOf();
+    await line.getByRole("button", { name: `مدّد: ${name}` }).click();
+    const extend = admin.getByRole("dialog", { name: `مدّد: ${name}` });
+    await extend.getByLabel("عدد الأشهر").fill("2");
+    const said = (await extend.getByText(/تنتهي بعد التمديد في/).innerText()).match(/\d{2}\/\d{2}\/\d{4}/)![0];
+    await extend.getByRole("button", { name: "مدّد", exact: true }).click();
+    await expect(extend).toBeHidden({ timeout: 20_000 });
+    await expect(line).toContainText(said, { timeout: 20_000 }); // the end the dialog said is the end the server gave
+    expect(await endOf()).not.toBe(before);
+    await line.getByRole("button", { name: `إجراءات أخرى: ${name}` }).click();
+    await admin.getByRole("button", { name: "أوقف الشركة" }).click();
+    const stop = admin.getByRole("dialog", { name: `أوقف الشركة: ${name}` });
+    await expect(stop.getByRole("button", { name: "أوقف الشركة" })).toBeDisabled(); // not without a reason
+    await stop.getByLabel("سبب الإيقاف").fill("تجربة");
+    await stop.getByRole("button", { name: "أوقف الشركة" }).click();
+    await expect(line).toContainText("موقوف", { timeout: 20_000 });
+    expect((await sql<{ status: string }>("select status from public.companies where id = $1", [companyId]))[0].status).toBe("suspended");
   });
 });
