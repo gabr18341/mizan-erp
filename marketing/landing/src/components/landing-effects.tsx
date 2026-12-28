@@ -197,11 +197,9 @@ export function LandingEffects({ s }: { s: EffectStrings }) {
         const heroWords = splits.get($("#h1")!)!;
         gsap.set(heroWords, { yPercent: hidePct });
         gsap.set(".hero .fade", { opacity: 0, y: 24 });
-        const loader = $(".loader")!, p = $<SVGPathElement>(".ld")!, len = p.getTotalLength();
-        gsap.set(p, { strokeDasharray: len, strokeDashoffset: len });
+        // The loader's scale rocks by CSS from the first paint; it is left on the screen for one second more.
         intro
-          .to(p, { strokeDashoffset: 0, duration: 0.9, ease: "power2.inOut" })
-          .to(loader, { clipPath: "inset(0 0 100% 0)", duration: 0.8, ease: "expo.inOut", onComplete: killLoader }, "+=.1")
+          .to($(".loader")!, { clipPath: "inset(0 0 100% 0)", duration: 0.8, ease: "expo.inOut", onComplete: killLoader }, 1)
           .to(heroWords, { yPercent: 0, duration: 1.1, stagger: 0.07, ease: "expo.out" }, "-=.35")
           .to(".hero .fade", { opacity: 1, y: 0, duration: 0.9, stagger: 0.1 }, "-=.7");
       }
