@@ -1689,9 +1689,21 @@ a.mz-note__doc { text-decoration: underline; }
 .mz-note--error .mz-note__icon { background: var(--danger-tint); color: var(--danger); }
 .mz-note--warning { border-inline-start-color: var(--gold); }
 .mz-note--warning .mz-note__icon { background: var(--sand); color: var(--gold-ink); }
+/* Coming and going (only where motion is allowed; opacity and transform only): from the side the stack stands on and back out that way — the end
+   side on a desktop (left in Arabic, right in English), from above under the phone's bar. What leaves is a picture of the note (Notifications.tsx):
+   the note itself is off the page already; its words are drawn from data-words. */
+.mz-note { --mz-note-x: 0px; --mz-note-y: -8px; }
+@media (min-width: 1024px) {
+  .mz-note { --mz-note-x: 16px; --mz-note-y: 0px; }
+  [dir="rtl"] .mz-note { --mz-note-x: -16px; }
+}
+.mz-notes .mz-note--gone { pointer-events: none; }
+.mz-note--gone [data-words]::before { content: attr(data-words); }
 @media (prefers-reduced-motion: no-preference) {
-  .mz-note { animation: mz-note-in 180ms ease-out; }
-  @keyframes mz-note-in { from { opacity: 0; } }
+  .mz-note { animation: mz-note-in 200ms cubic-bezier(0.2, 0, 0, 1); }
+  .mz-note.mz-note--gone { animation: mz-note-out 140ms ease-in forwards; }
+  @keyframes mz-note-in { from { opacity: 0; transform: translate(var(--mz-note-x), var(--mz-note-y)); } }
+  @keyframes mz-note-out { to { opacity: 0; transform: translate(var(--mz-note-x), var(--mz-note-y)); } }
 }
 /* what is wrong with a group of controls: it takes the focus as a field does */
 .mz-field-error:focus { outline: none; }
