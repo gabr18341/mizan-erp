@@ -1697,6 +1697,8 @@ a.mz-note__doc { text-decoration: underline; }
   .mz-note { --mz-note-x: 16px; --mz-note-y: 0px; }
   [dir="rtl"] .mz-note { --mz-note-x: -16px; }
 }
+/* the slide moves a card past the side of the box, which scrolls up and down: without this it shows a scrollbar while a note comes or goes */
+.mz-notes { overflow-x: hidden; }
 .mz-notes .mz-note--gone { pointer-events: none; }
 .mz-note--gone [data-words]::before { content: attr(data-words); }
 @media (prefers-reduced-motion: no-preference) {
