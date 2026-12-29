@@ -65,6 +65,33 @@ export function Notifications() {
   );
 }
 
+/** how long the picture of a note that left fades (a little over its 140 ms in app.css) */
+const GONE_MS = 160;
+
+/**
+ * Leaving: the note is taken off the page at the moment it always was (the store and the timers are as they were). When motion is allowed, a picture
+ * of it fades for a moment where it stood: outside the live regions, hidden from screen readers and the keyboard (aria-hidden, inert), with no
+ * test id, and its words drawn by CSS from an attribute, so no text search finds a note that has gone. A note that arrives takes the pictures away
+ * at once (a note said again in place, or the one folded under «more»), so two of the same never stand together.
+ */
+function goes(card: HTMLElement | null) {
+  const box = card?.closest(".mz-notes");
+  box?.querySelectorAll(".mz-note--gone").forEach((g) => g.remove());
+  return () => {
+    if (!box || !window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches) return;
+    const ghost = card!.cloneNode(true) as HTMLElement;
+    for (const e of [ghost, ...ghost.querySelectorAll("*")]) {
+      for (const { name } of [...e.attributes]) if (name === "id" || name.startsWith("data-")) e.removeAttribute(name);
+      for (const t of [...e.childNodes]) if (t.nodeType === Node.TEXT_NODE) { const s = document.createElement("span"); s.dataset.words = t.textContent!; t.replaceWith(s); }
+    }
+    ghost.classList.add("mz-note--gone");
+    ghost.ariaHidden = "true";
+    ghost.inert = true;
+    box.prepend(ghost); // first in the box: in the column it keeps its place (its order) above the note that moves up into it
+    window.setTimeout(() => ghost.remove(), GONE_MS);
+  };
+}
+
 function NoteCard({ note, place, closeLabel }: { note: Note; place: number; closeLabel: string }) {
   const { kind, link, doc, key } = note;
   // pointed at and focused are two holds: the pointer passing over it does not end the other
@@ -77,7 +104,7 @@ function NoteCard({ note, place, closeLabel }: { note: Note; place: number; clos
     return () => window.clearTimeout(timer);
   }, [kind, link, doc?.href, key, held]);
   return (
-    <div className={`mz-note mz-note--${kind}`} data-note={key} data-kind={kind} data-testid="note" data-newest={place ? undefined : ""} style={{ order: place }}
+    <div ref={goes} className={`mz-note mz-note--${kind}`} data-note={key} data-kind={kind} data-testid="note" data-newest={place ? undefined : ""} style={{ order: place }}
       onPointerEnter={() => setPointed(true)} onPointerLeave={() => setPointed(false)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
       <span className="mz-note__icon"><Icon name={ICON[kind]} /></span>
       <div className="mz-note__body">
