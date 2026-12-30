@@ -3,20 +3,19 @@
 import { Icon } from "./Icon";
 
 /**
- * The shell's bell button (T7-D): a 44px icon button with a small count on it (none: no count). `place` "side" is the copy at the
- * head of the side menu, shown from 1024px only (the phone bar holds the other one), so one bell is visible at a time.
+ * The shell's bell button (T7-D): a 44px icon button with a small count on it (none: no count). The shell has two, one visible at a
+ * time: in the phone bar, and in the desktop top bar (feat/topbar-context).
  */
-export function BellButton({ label, count, onClick, onWarm, place = "bar" }: {
+export function BellButton({ label, count, onClick, onWarm }: {
   label: string;
   count: number;
   onClick: () => void;
   onWarm?: () => void;
-  place?: "bar" | "side";
 }) {
   return (
     <button
       type="button"
-      className={place === "side" ? "mz-bell mz-bell--side" : "mz-bell"}
+      className="mz-bell"
       aria-label={label}
       aria-haspopup="dialog"
       data-testid="alerts-bell"
