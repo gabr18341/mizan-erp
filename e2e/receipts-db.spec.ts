@@ -789,3 +789,288 @@ test("the person comes back to the page after the session ended, before any pres
   await expect.poll(() => stock(w), { timeout: 20_000 }).toEqual([4, 0]);
   expect(await noteCount(w)).toBe(1);
 });
+
+// ---------------------------------------------------------------- P2-20, 21, 22: one intention, one note, also when the request never arrived, in two tabs, and for the member who signs in since
+/** The first press never reaches the server; the bodies as the page sent them. */
+async function neverArrives(page: Page, w: World): Promise<SentNote[]> {
+  const sent: SentNote[] = [];
+  await page.route(`**/${w.id}/inventory/receipts/new**`, async (route) => {
+    const r = route.request(), body = r.method() === "POST" ? r.postData() : null;
+    if (!body?.includes('"requestId"')) return route.continue();
+    sent.push((JSON.parse(body) as SentNote[])[0]);
+    return sent.length > 1 ? route.continue() : route.abort();
+  });
+  return sent;
+}
+
+test("a request that never arrived, and the goods received by another note: it can be let go, also after a reload; what is left is shown, and the old request adds nothing should it still arrive", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  page.on("dialog", (d) => void d.accept());
+  const sent = await neverArrives(page, w);
+  const { qty, send } = receiving(page), drop = page.getByRole("button", { name: "تجاهل الطلب المحفوظ" });
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("4");
+  await send.click();
+  await expect(drop).toBeVisible({ timeout: 20_000 });
+  expect(await noteCount(w)).toBe(0);
+  await colleague(w, invoice, 4);
+  await page.reload();
+  await expect(qty).toHaveValue("4", { timeout: 20_000 });
+  await expect(qty).toBeDisabled();
+  await expect(drop).toBeVisible({ timeout: 20_000 });
+  await clickHydrated(drop);
+  await expect(qty).toHaveValue("6", { timeout: 20_000 }); // what is truly left
+  await expect(qty).toBeEnabled();
+  await expect(drop).toHaveCount(0);
+  await qty.fill("5");
+  await send.click();
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(2);
+  expect(await stock(w)).toEqual([9, 0]);
+  // the one that was let go comes at last, as it was: its id is taken
+  const old = sent[0] as SentNote & { noteDate?: string };
+  expect(sent[1].requestId).toBe(old.requestId);
+  const line = must(await w.db.from("purchase_invoice_lines").select("id").eq("invoice_id", invoice).eq("warehouse_id", w.main).single(), "line") as { id: string };
+  const late = await w.db.rpc("receipt_note_post", { p_company_id: w.id, p_note: { request_id: old.requestId, invoice_id: invoice, warehouse_id: w.main, lines: [{ invoice_line_id: line.id, qty: 1 }] } });
+  expect(late.error?.message).toBe("VALIDATION_FAILED");
+  expect([await noteCount(w), await stock(w)]).toEqual([2, [9, 0]]);
+});
+
+test("a request that was recorded cannot be let go, and a second tab makes no second note: it names the first; then what it sends is a request of its own", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  await sentAndLost(page, w, invoice, "4");
+  await expect(page.getByText("لهذا الطلب إذناً مسجَّلاً: GRN-", { exact: false })).toContainText("أرز النيل: 4 حبة", { timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "تجاهل الطلب المحفوظ" })).toHaveCount(0);
+  const tab = await page.context().newPage(), b = receiving(tab);
+  const sent = await sentNotes(tab, w);
+  await tab.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(b.qty).toHaveValue("6", { timeout: 20_000 });
+  await expect(tab.getByTestId("receipt-held")).toBeVisible();
+  await hydrated(b.send);
+  await b.qty.fill("4");
+  await b.send.click();
+  await expect(tab.getByTestId("receipt-kept-recorded")).toContainText("GRN-", { timeout: 20_000 });
+  expect([sent.length, await noteCount(w), await stock(w)]).toEqual([0, 1, [4, 0]]);
+  await expect(b.qty).toHaveValue("4");
+  await b.send.click();
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(2);
+  // the first tab's request is judged at last, and adds nothing
+  await page.bringToFront();
+  await receiving(page).send.click();
+  await noteOpened(page);
+  expect([await noteCount(w), await stock(w)]).toEqual([2, [8, 0]]);
+});
+
+test("another member signs in, nothing was lost: it is said until the next request goes, and that one is recorded in their name", async ({ page, browser }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(240_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  const theirs = await storekeeper(page, browser, w);
+  const { qty, send } = receiving(page), told = page.getByTestId("receipt-switched");
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("4");
+  await page.context().clearCookies({ name: /^sb-/ });
+  await page.context().addCookies(theirs);
+  await send.click();
+  await expect(told).toContainText("دخل عضو آخر على هذا الجهاز", { timeout: 20_000 });
+  await page.waitForTimeout(3000); // the page was read again for the new member by now
+  await expect(told).toBeVisible();
+  await expect(qty).toHaveValue("4");
+  expect(await noteCount(w)).toBe(0);
+  await send.click();
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(1);
+  const [note] = must(await w.db.from("receipt_notes").select("created_by").eq("company_id", w.id), "note") as { created_by: string }[];
+  expect(note.created_by).not.toBe((await w.db.auth.getUser()).data.user!.id);
+});
+
+// ---------------------------------------------------------------- fix round 1 of the follow-up
+/** The first tab's request of 4 never arrives; a second tab receives `other` under the same id. */
+async function twoTabs(page: Page, w: World, invoice: string, other: string) {
+  page.on("dialog", (d) => void d.accept());
+  const sent = await neverArrives(page, w), here = `/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`;
+  const { qty, send } = receiving(page);
+  await page.goto(here);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("4");
+  await send.click();
+  await expect(page.getByText("لم يصل جواب الخادم", { exact: false })).toBeVisible({ timeout: 20_000 });
+  const tab = await page.context().newPage(), b = receiving(tab);
+  await tab.goto(here);
+  await expect(tab.getByTestId("receipt-held")).toBeVisible({ timeout: 20_000 });
+  await hydrated(b.send);
+  await b.qty.fill(other);
+  await b.send.click();
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(1);
+  await tab.close();
+  return sent;
+}
+
+test("the server says that the request made a note of other content, and nothing more of the page arrives: the form locks and names the note at once; one note, until the person starts a new receipt", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  await page.route("**/api/inventory/receipts/request?**", (r) => r.fulfill({ status: 500, json: { ok: false, code: "UNKNOWN" } })); // nothing is known before the press
+  const sent = await twoTabs(page, w, invoice, "3");
+  await page.route("**/_next/static/chunks/**", () => {}); // a slow line: no part of the app arrives any more
+  const { qty, send } = receiving(page), told = page.getByTestId("receipt-conflict");
+  await send.click();
+  await expect(told).toContainText("GRN-", { timeout: 20_000 });
+  await expect(told).toContainText("لم يُسجَّل شيء بضغطتك");
+  await expect(send).toBeDisabled();
+  await expect(qty).toBeDisabled();
+  await page.locator("form").filter({ has: send }).evaluate((f: HTMLFormElement) => f.requestSubmit()); // Enter in a field
+  await page.waitForTimeout(2000);
+  expect([sent.length, await noteCount(w), await stock(w)]).toEqual([2, 1, [3, 0]]);
+  await page.getByRole("button", { name: "ابدأ استلاماً جديداً بالباقي" }).click();
+  await expect(qty).toHaveValue("7", { timeout: 20_000 });
+  await expect(qty).toBeEnabled();
+  await qty.fill("2");
+  await send.click();
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(2);
+  expect(sent[2].requestId).not.toBe(sent[0].requestId);
+  expect(await stock(w)).toEqual([5, 0]);
+});
+
+test("another tab's quantities were recorded under the request: the first tab says which note and what is in it, not that its own were; the press opens that note", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  await twoTabs(page, w, invoice, "6");
+  const said = page.getByText("لهذا الطلب إذناً مسجَّلاً: GRN-", { exact: false });
+  await expect(said).toContainText("أرز النيل: 6 حبة", { timeout: 20_000 }); // the tab that stood open is told too
+  await page.reload();
+  await expect(said).toContainText("أرز النيل: 6 حبة", { timeout: 20_000 });
+  await expect(page.getByText("طلبك هذا سُجّل", { exact: false })).toHaveCount(0);
+  await expect(receiving(page).qty).toHaveValue("4");
+  await clickHydrated(receiving(page).send);
+  await noteOpened(page);
+  await expect(page.getByText("يختلف عمّا في هذا الإذن", { exact: false })).toBeVisible();
+  expect([await noteCount(w), await stock(w)]).toEqual([1, [6, 0]]);
+});
+
+test("a request let go in one warehouse lends its id to no other: each warehouse's note goes under its own, and neither is named for the other", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  page.on("dialog", (d) => void d.accept());
+  const sent = await neverArrives(page, w), here = `/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`;
+  const { qty, send } = receiving(page);
+  await page.goto(here);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("4");
+  await send.click();
+  await page.getByRole("button", { name: "تجاهل الطلب المحفوظ" }).click({ timeout: 20_000 });
+  await expect(qty).toBeEnabled({ timeout: 20_000 });
+  await (await openOptions(selectField(page.locator("#main"), "المخزن الذي يُستلم فيه"))).getByRole("option", { name: "مخزن الخلف" }).click();
+  await expect(qty).toHaveValue("6");
+  await send.click();
+  await expect.poll(() => stock(w), { timeout: 20_000 }).toEqual([0, 6]);
+  expect(sent[1].requestId).not.toBe(sent[0].requestId);
+  // the first warehouse still holds its own id, and nothing was recorded under it
+  await page.goto(here);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("4");
+  await send.click();
+  await expect.poll(() => stock(w), { timeout: 20_000 }).toEqual([4, 6]);
+  expect([sent[2].requestId, sent[2].warehouseId]).toEqual([sent[0].requestId, w.main]);
+  await expect(page.getByTestId("receipt-kept-recorded")).toHaveCount(0);
+});
+
+/** No part of the app arrives but those the page's own HTML names. */
+async function onlyItsOwnParts(page: Page, url: string) {
+  const html = await (await page.request.get(url)).text();
+  await page.route("**/_next/static/chunks/**", (r) => (html.includes(r.request().url().split("/").pop()!.split("?")[0]) ? r.continue() : undefined));
+}
+
+test("on a phone over a slow line, over a held request too: the warehouse is named and can be chosen whenever the button can be pressed", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w), here = `/${w.id}/inventory/receipts/new?invoice=${invoice}`;
+  await page.setViewportSize({ width: 360, height: 760 });
+  await neverArrives(page, w);
+  await page.goto(`${here}&warehouse=${w.main}`);
+  await clickHydrated(receiving(page).send);
+  await expect(page.getByText("لم يصل جواب الخادم", { exact: false })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/المخزن الذي يُستلم فيه: .*الرئيسي/)).toBeVisible();
+  const tab = await page.context().newPage(), b = receiving(tab);
+  await tab.setViewportSize({ width: 360, height: 760 });
+  await onlyItsOwnParts(tab, `${here}&warehouse=${w.main}`);
+  await tab.goto(`${here}&warehouse=${w.main}`);
+  await expect(tab.getByTestId("receipt-held")).toBeVisible({ timeout: 20_000 });
+  await expect(b.send).toBeEnabled();
+  const picker = tab.getByRole("combobox", { name: "المخزن الذي يُستلم فيه" });
+  await expect(picker).toHaveValue(/الرئيسي/, { timeout: 3_000 });
+  expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await tab.goto(here); // none named: the first choice is there too
+  await expect(tab.getByTestId("receive-nothing")).toContainText("اختر المخزن", { timeout: 20_000 });
+  await expect(picker).toBeVisible({ timeout: 3_000 });
+});
+
+test("the server's refusal is said at once, whatever has not arrived of the page", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w), here = `/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`;
+  await onlyItsOwnParts(page, here);
+  const { qty, send } = receiving(page);
+  await page.goto(here);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await colleague(w, invoice, 3);
+  await send.click();
+  await expect(page.getByTestId("receipt-refusal")).toContainText("أرز النيل", { timeout: 5_000 });
+  await expect(send).toBeEnabled();
+  expect(await noteCount(w)).toBe(1);
+});
+
+test("reloaded over a slow line with a kept request: until it is back the form says so and the button is off; when its part cannot be had it says that, and the button tries again", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w), here = `/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`;
+  const sent = await sentAndLost(page, w, invoice, "4");
+  const html = await (await page.request.get(here)).text();
+  const late: (() => Promise<void>)[] = [];
+  let mode: "hold" | "fail" | "go" = "hold";
+  await page.route("**/_next/static/chunks/**", (r) => {
+    if (mode === "go" || html.includes(r.request().url().split("/").pop()!.split("?")[0])) return r.continue();
+    if (mode === "fail") return r.abort();
+    late.push(() => r.continue().catch(() => {}));
+  });
+  const { qty, send } = receiving(page), said = page.getByTestId("receipt-restoring");
+  await page.reload();
+  await expect(said).toContainText("جارٍ استعادته", { timeout: 20_000 });
+  await expect(send).toBeDisabled();
+  await expect(qty).toBeDisabled();
+  mode = "go";
+  for (const go of late) await go();
+  await comesBackLocked(page, "4");
+  await expect(said).toHaveCount(0);
+  await expect(send).toBeEnabled();
+  mode = "fail";
+  await page.reload();
+  await expect(said).toContainText("لم نستطع استعادته", { timeout: 20_000 });
+  await expect(qty).toBeDisabled();
+  await expect(send).toBeEnabled();
+  mode = "go";
+  await send.click();
+  await comesBackLocked(page, "4");
+  expect([sent.length, await noteCount(w)]).toEqual([1, 1]);
+});

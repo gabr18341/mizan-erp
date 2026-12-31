@@ -37,7 +37,7 @@ const storeShell: ShellData = { ...sampleShell, role: "storekeeper", can: { ...N
 
 /**
  * A purchase into two warehouses on sample data (T013): form (?quick=1: «اشتريت بضاعة»), invoice (?state=one, cancelled, draft), return, note (?cancelled=1), papers.
- * Received later: later (its form), later-invoice (?state=none, draft, cancelled), invoices, report (?empty=1), receive (?error=1, &warehouse=back, ask: none named, done: nothing left in it), later-note (?note=second, third; ?reverse=1), later-papers.
+ * Received later: later (its form), later-invoice (?state=none, draft, cancelled), invoices, report (?empty=1), receive (?error=1, &warehouse=back, ask: none named, done: nothing left in it, ?kept=1: signed in, so a lost request is kept), later-note (?note=second, third; ?reverse=1), later-papers.
  * ?as=store: the storekeeper, who opens no purchase and sees no price.
  */
 async function Body({ params, searchParams }: { params: Promise<{ screen: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -69,7 +69,7 @@ async function Body({ params, searchParams }: { params: Promise<{ screen: string
       return <Stack gap="lg">{await PurchaseInvoiceView({ companyId, branch, inv: sampleLater(state), owed: { state: "none" }, usdRate: "2600", today: "2026-12-27", letterhead, can: { post: true, cancel: true, prices: true, items: true, returns: true, pay: true, receive: true } })}
         {state === "part" ? <DocumentSlips companyId={companyId} branch={branch} slips={readSlips(laterSlips()).rows} receipts /> : null}</Stack>; },
     invoices: async () => page((await getTranslations("purchases.invoices"))("title"), <InvoicesTable companyId={companyId} branch={branch} rows={[sampleLater(), { ...sampleLater("none"), id: "n", number: "PUR-MAIN-000210" }, samplePurchase()]} />, t("eyebrow")),
-    receive: () => { const load = readReceiptLoad(sampleReceiptLoad)!; const named = sp.warehouse === "ask" ? null : sp.warehouse === "done" ? LATER : load.warehouses[sp.warehouse === "back" ? 1 : 0].warehouseId; return page(ti("form.title", { number: load.number ?? "" }), <ReceiptForm companyId={companyId} load={load} today="2026-12-27" warehouseId={named}
+    receive: () => { const load = readReceiptLoad(sampleReceiptLoad)!; const named = sp.warehouse === "ask" ? null : sp.warehouse === "done" ? LATER : load.warehouses[sp.warehouse === "back" ? 1 : 0].warehouseId; return page(ti("form.title", { number: load.number ?? "" }), <ReceiptForm companyId={companyId} load={load} today="2026-12-27" userId={sp.kept === "1" ? ownerCtx.me?.userId : undefined} warehouseId={named}
       preview={sp.error === "1" ? fail("VALIDATION_FAILED", { errors: [{ line: 1, field: "qty", code: "exceeds_remaining", ordered: 20, received: 15, short: 0, remaining: 5 }] }) : undefined} />, ti("eyebrow")); },
     "later-note": () => { const k = sp.note === "second" || sp.note === "third" ? sp.note : "first"; return ReceiptNoteView({ ctx: lctx, note: sampleLaterNote(k), slip: readSlips(laterSlips(k)).rows[0], letterhead, moreToReceive: k !== "third", reverseOpen: sp.reverse === "1" }); },
     "later-papers": () => ReceiptPapersView({ ctx: lctx, slips: readSlips(laterSlips()).rows.filter((s) => !s.cancelled).reverse(), letterhead, invoiceId: LATER }),
