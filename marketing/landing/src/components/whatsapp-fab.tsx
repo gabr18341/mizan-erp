@@ -33,7 +33,7 @@ function CloseGlyph() {
  * With it, the button opens a small chat panel (greeting, an invoice preview, quick questions that
  * pre-fill a message), by itself the first time it appears in a visit. Its main link is there from the
  * first moment, before the greeting plays. The button's square ring fills with the page's scroll, and a preview card peeks out
- * and fills message by message while the visitor scrolls through the WhatsApp section.
+ * and fills message by message while the visitor scrolls through the WhatsApp section; its own close button puts it away for the visit.
  * Reduced motion: no scroll motion and no peek; the panel opens and closes at once.
  */
 function Fab({ s, number, text }: { s: FabStrings; number: string; text: string }) {
@@ -48,6 +48,7 @@ function Fab({ s, number, text }: { s: FabStrings; number: string; text: string 
     const panel = q(".wf-panel");
     const closeBtn = q<HTMLButtonElement>(".wf-x");
     const peek = q(".wf-peek");
+    const peekClose = q<HTMLButtonElement>(".wf-pk-x");
     const msgs = qa(".wf-msg");
     const typing = q(".wf-typing");
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -83,6 +84,19 @@ function Fab({ s, number, text }: { s: FabStrings; number: string; text: string 
       else if (!seen()) openPanel(false);
     };
 
+    /* the preview card, once closed, stays away for the rest of the visit (in this page even where storage is refused) */
+    let peekTl: gsap.core.Timeline | null = null;
+    const peekClosed = () => { try { return !!sessionStorage.getItem("wf-peek"); } catch { return false; } };
+    const closePeek = () => {
+      try { sessionStorage.setItem("wf-peek", "1"); } catch { /* private mode */ }
+      peekTl?.scrollTrigger?.kill();
+      peekTl?.kill();
+      peekTl = null;
+      root.classList.remove("wf-unread");
+      if (peek.contains(document.activeElement)) btn.focus({ preventScroll: true });
+      gsap.to(peek, { autoAlpha: 0, scale: 0.85, y: 12, duration: 0.25, ease: "power2.in", overwrite: true });
+    };
+
     const ctx = gsap.context(() => {
       if (!reduce) msgs.forEach((m) => (m.hidden = true));
 
@@ -104,6 +118,8 @@ function Fab({ s, number, text }: { s: FabStrings; number: string; text: string 
       const ring = q<SVGRectElement>(".wf-prog");
       gsap.fromTo(ring, { drawSVG: "0%" }, { drawSVG: "100%", ease: "none", scrollTrigger: { start: 0, end: "max", scrub: 0.4 } });
 
+      if (peekClosed()) return;
+
       /* ===== the preview peeks out and fills while the WhatsApp section scrolls by ===== */
       const section = document.querySelector(".wa");
       const span = section
@@ -114,7 +130,7 @@ function Fab({ s, number, text }: { s: FabStrings; number: string; text: string 
       gsap.set([pMsg, pCard, pCta], { autoAlpha: 0, y: 10 });
       gsap.set(pDots, { autoAlpha: 0 });
       gsap.set(pBar, { scaleX: 0, transformOrigin: rtl ? "right" : "left" });
-      gsap
+      peekTl = gsap
         .timeline({ scrollTrigger: { ...span, scrub: 0.6 }, defaults: { ease: "none" } })
         .to(peek, { autoAlpha: 1, scale: 1, y: 0, duration: 1, ease: "back.out(1.4)" })
         .to(pDots, { autoAlpha: 1, duration: 0.3 })
@@ -184,6 +200,7 @@ function Fab({ s, number, text }: { s: FabStrings; number: string; text: string 
       else openPanel(true);
     });
     on(peek, "click", () => openPanel(true));
+    on(peekClose, "click", (e: MouseEvent) => { e.stopPropagation(); closePeek(); }); // not a tap on the card, which opens the chat
     on(closeBtn, "click", () => closePanel(true));
     on(document, "keydown", (e: KeyboardEvent) => { if (e.key === "Escape" && isOpen) closePanel(true); });
     // a tap or a click outside closes it; a finger that scrolls the page does not (the browser cancels that pointer)
@@ -253,21 +270,23 @@ function Fab({ s, number, text }: { s: FabStrings; number: string; text: string 
         </div>
       </section>
 
-      <div className="wf-peek" aria-hidden="true">
-        <div className="wf-pk-h">
+      <div className="wf-peek">
+        {/* first in the box for the keyboard; the rest is a picture of a message, not read out */}
+        <button type="button" className="wf-pk-x" aria-label={s.peekClose}><CloseGlyph /></button>
+        <div className="wf-pk-h" aria-hidden="true">
           <span className="wf-pk-av"><WaGlyph /></span>
           <b>{s.peekName}</b>
         </div>
-        <div className="wf-pk-typing"><i /><i /><i /></div>
-        <p className="wf-pk-msg">{s.peekMsg}</p>
-        <div className="wf-pk-card">
+        <div className="wf-pk-typing" aria-hidden="true"><i /><i /><i /></div>
+        <p className="wf-pk-msg" aria-hidden="true">{s.peekMsg}</p>
+        <div className="wf-pk-card" aria-hidden="true">
           <svg viewBox="0 0 34 34"><rect x="6" y="3" width="22" height="28" fill="currentColor" opacity=".14" /><path d="M11 11h12M11 16h12M11 21h7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
           <div>
             <small dir="ltr">{s.peekCard}</small>
             <span className="wf-pk-bar"><i /></span>
           </div>
         </div>
-        <span className="wf-pk-cta">{s.peekCta}</span>
+        <span className="wf-pk-cta" aria-hidden="true">{s.peekCta}</span>
       </div>
 
       <a className="wf-btn" href={wa(number, text)} target="_blank" rel="noopener noreferrer" aria-label={s.open}>

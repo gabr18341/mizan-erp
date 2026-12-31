@@ -816,7 +816,10 @@ html[lang=ar] .wf-cta{font-family:var(--font-banzeen),var(--fd);font-weight:400;
 .wf-open .wf-peek,.no-anim .wf-peek{display:none!important}
 /* the typing dots and the message share one row: the message replaces the dots */
 .wf-pk-h{grid-row:1}.wf-pk-typing,.wf-pk-msg{grid-area:2/1}.wf-pk-card{grid-row:3}.wf-pk-cta{grid-row:4}
-.wf-pk-h{display:flex;align-items:center;gap:9px}
+.wf-pk-h{display:flex;align-items:center;gap:9px;padding-inline-end:36px}
+.wf-pk-x{position:absolute;inset-block-start:7px;inset-inline-end:4px;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--graphite);cursor:pointer;transition:background-color .2s}
+.wf-pk-x:hover{background:var(--ice)}
+.wf-pk-x svg{width:20px;height:20px}
 .wf-pk-h b{font:500 14px/1.2 var(--fd)}
 .wf-pk-av{display:grid;place-items:center;width:30px;height:30px;background:var(--wa);color:var(--wa-ink)}
 .wf-pk-av svg{width:18px;height:18px}
