@@ -1,3 +1,5 @@
+import { createServer, request as forward } from "node:http";
+import type { AddressInfo } from "node:net";
 import { createChunks, stringFromBase64URL, stringToBase64URL } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -176,4 +178,62 @@ test("everything that is not a pressed form ends as before: a page, a page fetch
   await expect(page.getByText(`${CLOSED}. ادخل من جديد لتكمل.`)).toBeVisible({ timeout: 20_000 });
   expect(new URL(page.url()).pathname).toBe("/login");
   expect(await held(page.context())).toHaveLength(0);
+});
+
+test("the dialog's own question is answered late, after the sign-in in its tab: the new session stays", async ({ browser, baseURL }) => {
+  // a slow line: a proxy that holds the first answer about the session until the test lets it go (the browser itself applies its cookies, or not)
+  let [asked, letGo] = [0, () => {}];
+  const free = new Promise<void>((r) => { letGo = r; });
+  const line = createServer((req, res) => {
+    const hold = req.url!.endsWith("/api/pos/session") && ++asked === 1;
+    const on = forward(req.url!, { method: req.method, headers: req.headers, agent: false }, (from) => void (hold ? free : Promise.resolve()).then(() => { res.writeHead(from.statusCode!, from.headers); from.pipe(res); }));
+    on.on("error", () => res.destroy());
+    res.on("error", () => {});
+    req.pipe(on);
+  });
+  await new Promise<void>((r) => line.listen(0, "127.0.0.1", () => r()));
+  const context = await browser.newContext({ baseURL, proxy: { server: `http://127.0.0.1:${(line.address() as AddressInfo).port}` } });
+  try {
+    const page = await context.newPage();
+    const w = await world(page);
+    await page.goto(`/${w.companyId}/purchases/suppliers/new`);
+    const save = page.getByRole("button", { name: "احفظ المورد" });
+    await hydrated(save);
+    await page.getByRole("textbox", { name: /^الاسم/ }).first().fill("مورد أم درمان");
+    await page.route("**/*", quiet);
+    await endSession(page, w.email);
+    await Promise.all([page.waitForRequest((r) => r.method() === "POST" && "next-action" in r.headers()), save.click()]);
+    await page.unroute("**/*", quiet);
+    const told = page.getByRole("dialog", { name: CLOSED });
+    await expect(told).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => asked).toBe(1);
+    const [tab] = await Promise.all([context.waitForEvent("page"), told.getByRole("button", { name: "ادخل في نافذة جديدة" }).click()]);
+    await enter(tab, w.email);
+    expect((await held(context)).length).toBeGreaterThan(0);
+    letGo();
+    await page.waitForTimeout(1_000); // time for the late answer to arrive, if anybody still waits for it
+    expect((await held(context)).length, "the new session was not taken by the late answer").toBeGreaterThan(0);
+    await tab.goto(`/${w.companyId}/purchases/suppliers`);
+    expect(new URL(tab.url()).pathname).toBe(`/${w.companyId}/purchases/suppliers`);
+  } finally {
+    letGo();
+    await context.close();
+    line.closeAllConnections();
+    line.close();
+  }
+});
+
+test("a press refused, and the page drawn again without a session (Supabase Auth answered with no JSON): the dialog says that what was typed may be gone", async ({ page }) => {
+  // the stack's Auth cannot be made to answer so: the answer that Next sends then is written here, on the sample page
+  await page.route("**/design/supplier-payment", (route) => (route.request().method() !== "POST" ? route.continue()
+    : route.fulfill({ status: 200, headers: { "content-type": "text/x-component", "x-action-revalidated": "1" }, body: '0:{"a":"$@1","f":"","b":"x"}\n1:{"ok":false,"code":"NOT_AUTHENTICATED"}\n' })));
+  await page.goto("/design/supplier-payment");
+  await page.getByLabel(/^المبلغ/).fill("1000");
+  const pay = page.getByRole("button", { name: "سدّد", exact: true });
+  await hydrated(pay);
+  await pay.click();
+  const told = page.getByRole("dialog", { name: CLOSED });
+  await expect(told).toContainText("فقد يكون ما كتبته ضاع منها", { timeout: 20_000 });
+  await expect(told).not.toContainText("ما كتبته باقٍ");
+  await expect(told.getByRole("button", { name: "ادخل في نافذة جديدة" })).toBeVisible();
 });

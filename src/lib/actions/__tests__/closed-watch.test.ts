@@ -34,4 +34,25 @@ describe("a press refused because the session is over (T010)", () => {
     await win.fetch("/c1", action);
     expect(heard).toHaveBeenCalledTimes(1);
   });
+  // PX-1 round 1: Supabase Auth answered with something that is no JSON (4xx): the session is dropped without the proxy saying so, and Next draws the page again signed out
+  it("refused, and the page drawn again without a session: said, and said as a page whose content may be gone", async () => {
+    const drawn = (body: string, headers: Record<string, string> = { "x-action-revalidated": "1" }) => async () => new Response(body, { headers });
+    const refused = '1:{"ok":false,"code":"NOT_AUTHENTICATED"}';
+    const hear = async (answer: () => Promise<Response>, path?: string) => {
+      const win = Object.assign(new EventTarget(), { location: { href: page(path).href }, fetch: answer }) as unknown as Window & typeof globalThis;
+      const heard: unknown[] = [];
+      win.addEventListener(CLOSED_EVENT, (e) => heard.push((e as CustomEvent).detail));
+      watchClosed(win);
+      await win.fetch("/c1", action);
+      await new Promise((r) => setTimeout(r, 5));
+      return heard;
+    };
+    expect(await hear(drawn(refused))).toEqual([{ lost: true }]);
+    expect(await hear(drawn(refusal, {}))).toEqual([{ lost: false }]);
+    expect(await hear(drawn("", { "x-mz-closed": "1" }))).toEqual([{ lost: false }]);
+    // refused with the page as it was (Auth does not answer): the form says it; saved with the page drawn again, its messages naming the code: nothing to say
+    expect(await hear(drawn(refused, {}))).toEqual([]);
+    expect(await hear(drawn('1:{"ok":true}\n2:{"errors":{"NOT_AUTHENTICATED":"x"}}'))).toEqual([]);
+    expect(await hear(drawn(refused), "/invite")).toEqual([]);
+  });
 });

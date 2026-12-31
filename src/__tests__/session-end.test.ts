@@ -79,4 +79,14 @@ describe("a session that ended, by kind of request (PX-1)", () => {
     auth.mockImplementation(async (input: RequestInfo | URL) => Response.json(String(input).includes("/token") ? { access_token: `${part({ alg: "HS256" })}.${part({ sub: "u", exp: 9e9 })}.${stringToBase64URL("s")}`, refresh_token: "r2", token_type: "bearer", expires_in: 3600, expires_at: 9e9, user: { id: "u" } } : { id: "u" }));
     expect(await ask("/c1/sales/new", press)).toEqual({ status: 200, passed: true, to: null, closed: null, cleared: false, marked: false, redraws: true, given: true });
   });
+  it("the question the dialog asks clears only a session that Supabase Auth has just refused: one that lives, one that is renewed and one nobody can judge stay", async () => {
+    const through = { status: 200, passed: true, to: null, closed: null, cleared: false, marked: false, redraws: false, given: true };
+    auth.mockImplementation(async () => Response.json({ id: "u" }));
+    expect(await ask("/api/pos/session", { cookie: `${NAME}=${FRESH}` })).toEqual(through);
+    auth.mockImplementation(async (input: RequestInfo | URL) => Response.json(String(input).includes("/token") ? JSON.parse(Buffer.from(FRESH.slice(7), "base64url").toString()) : { id: "u" }));
+    expect(await ask("/api/pos/session")).toEqual({ ...through, redraws: true });
+    answers(429, "over_request_rate_limit");
+    expect(await ask("/api/pos/session")).toMatchObject({ status: 401, cleared: false, marked: false });
+    expect(await ask("/api/pos/session", { cookie: "" })).toMatchObject({ status: 401, cleared: false, marked: false });
+  });
 });
