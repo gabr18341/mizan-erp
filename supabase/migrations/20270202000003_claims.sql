@@ -638,6 +638,15 @@ begin
     elsif v_date < v_c.claim_date then
       v_errors := v_errors || jsonb_build_object('field', 'settle_date', 'code', 'before_claim', 'claim_date', v_c.claim_date);
     end if;
+/*DATE FLOOR>*/    -- (the accountant is asked; without the rule this block goes, and nothing else) an answer that was cancelled counted until the day of its cancel: another one dated before that
+    -- day would count beside it, and 1156 would be below zero in between
+    declare v_floor date; begin
+      select max(s.cancel_date) into v_floor from public.purchase_claim_settlements s where s.company_id = p_company_id and s.claim_id = v_c.id and s.status = 'cancelled';
+      if v_date < v_floor then
+        v_errors := (select coalesce(jsonb_agg(e), '[]'::jsonb) from jsonb_array_elements(v_errors) e where e ->> 'code' <> 'before_claim') || jsonb_build_object('field', 'settle_date', 'code', 'before_cancel', 'date', v_floor);
+      end if;
+    end;
+/*<DATE FLOOR*/
     if jsonb_array_length(v_errors) > 0 then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;
     end if;
@@ -696,6 +705,12 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('purchase_claim_cancel:' || p_company_id::text || ':' || p_request_id::text, 0));
   select * into v_inv from public.purchase_invoices i where i.company_id = p_company_id and i.id = v_pre.invoice_id for update;
   select * into v_c from public.purchase_claims c where c.company_id = p_company_id and c.id = p_claim_id for update;
+  -- one id cancels one thing: not another claim, nor a settlement, nor the same claim for another reason
+  if exists (select 1 from public.purchase_claims c where c.company_id = p_company_id and c.cancel_request_id = p_request_id and c.id <> v_c.id)
+     or exists (select 1 from public.purchase_claim_settlements s where s.company_id = p_company_id and s.cancel_request_id = p_request_id)
+     or (v_c.cancel_request_id = p_request_id and v_c.cancelled_by is not distinct from auth.uid() and v_c.cancel_reason is distinct from v_reason) then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'request_id', 'code', 'conflict')))::text;
+  end if;
   if v_c.status = 'cancelled' then
     if v_c.cancel_request_id = p_request_id and v_c.cancelled_by is not distinct from auth.uid() then
       return jsonb_build_object('id', v_c.id, 'number', v_c.number, 'status', v_c.status, 'invoice_id', v_c.invoice_id,
@@ -816,13 +831,18 @@ begin
   select * into v_pre from public.purchase_claims c where c.company_id = p_company_id and c.id = v_ps.claim_id;
   perform private.authorize(p_company_id, 'purchases.return.post', v_pre.branch_id);
   perform private.authorize(p_company_id, 'inventory.cost.view', v_pre.branch_id);
-  perform pg_advisory_xact_lock(hashtextextended('purchase_claim_settlement_cancel:' || p_company_id::text || ':' || p_request_id::text, 0));
+  perform pg_advisory_xact_lock(hashtextextended('purchase_claim_cancel:' || p_company_id::text || ':' || p_request_id::text, 0));
   if v_ps.outcome = 'accepted' then            -- an outcome never changes: his account moves, so he comes first
     perform 1 from public.suppliers s where s.company_id = p_company_id and s.id = v_pre.supplier_id for no key update;
   end if;
   perform 1 from public.purchase_invoices i where i.company_id = p_company_id and i.id = v_pre.invoice_id for update;
   select * into v_c from public.purchase_claims c where c.company_id = p_company_id and c.id = v_pre.id for update;
   select * into v_s from public.purchase_claim_settlements s where s.company_id = p_company_id and s.id = p_settlement_id for update;
+  if exists (select 1 from public.purchase_claim_settlements s where s.company_id = p_company_id and s.cancel_request_id = p_request_id and s.id <> v_s.id)       -- as purchase_claim_cancel
+     or exists (select 1 from public.purchase_claims c where c.company_id = p_company_id and c.cancel_request_id = p_request_id)
+     or (v_s.cancel_request_id = p_request_id and v_s.cancelled_by is not distinct from auth.uid() and v_s.cancel_reason is distinct from v_reason) then
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'request_id', 'code', 'conflict')))::text;
+  end if;
   if v_s.status = 'cancelled' then
     if v_s.cancel_request_id is distinct from p_request_id then
       raise exception using errcode = 'P0001', message = 'DOCUMENT_NOT_DRAFT', detail = jsonb_build_object('status', v_s.status)::text;

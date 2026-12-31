@@ -1,5 +1,5 @@
 -- T013 file 1 of PR 3: the system account 1156 «مطالبات على الموردين» (key supplier_claims), and the tables of a claim on a purchase whose goods did not all arrive.
--- Nothing writes any of them yet and no existing row changes but the new account and three empty columns of purchase_returns: safe alone.
+-- Nothing writes any of them yet and no existing row changes but the new account and seven new columns of purchase_returns (claim_settlement_id, freight_amount at 0, and the five of its cancel): safe alone.
 -- Decisions:
 --  A. 1156 as 1144 (20270131000001 A, B): control and cost-sensitive, found by its KEY and never by its number, the first free code of 1156 .. 1159, none free = the file stops
 --     and names the company; account_mapping_set refuses both directions. BACKFILL T13-1156 only inserts what is absent; the last file of the release runs it once more.

@@ -9,7 +9,7 @@
 --  C. What the units sent back carried of the line's goods and extra costs leaves its figures, which stand for held units alone; the line's version does not rise.
 --  D. A price credit is shared by the net of the units held or awaited: off 1144, off stock (private.purchase_value_spread, sign -1), the rest off the cost of sales. The stored
 --     cost_allocation keeps its shape and says `transit`.
---  E. New refusals speak the one word an older page knows, lines / stale, and say in `reason` what they are: exceeds_received, before_receipt, batch_not_received.
+--  E. New refusals speak the one word an older page knows, lines / stale, and say in `reason` what they are: exceeds_received, before_receipt, before_cost_change, batch_not_received.
 --  F. report_tax: the credit note of an accepted claim lowers the base of its lines' taxes on its day, and its cancel raises it on the cancel's; no status filter, so the earlier
 --     month does not move. A refusal changes neither tax nor base. report_purchases_summary: standing credits only, goods without freight, no quantity.
 -- Redefined, same signatures, security, settings and grants; what is added stands between the marks T13-3 (scripts/__tests__/t13-bodies.test.mjs).
@@ -353,6 +353,17 @@ begin
       if v_date < v_note.note_date then
         v_errors := v_errors || jsonb_build_object('field', 'lines', 'code', 'stale', 'reason', 'before_receipt', 'note_date', v_note.note_date, 'number', v_note.number);
       end if;
+/*DATE FLOOR>*/      -- (the accountant is asked; without the rule this block goes, and nothing else) goods whose receipt or claim was cancelled were not on the way until the day of the cancel: a
+      -- credit dated before it would come off 1144 on days when they were not there. The invoice's own floor, whatever the line; the same days as a receipt's and a claim's
+      declare v_floor record; begin
+        select e.event_date, e.what into v_floor from private.purchase_last_value_event(p_company_id, (select array_agg(l.id) from public.purchase_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_inv.id)) e
+         order by e.event_date desc, e.what limit 1;
+        if v_date < v_floor.event_date and v_floor.event_date >= coalesce(v_note.note_date, v_floor.event_date) then      -- the later of the two days is the one said
+          v_errors := (select coalesce(jsonb_agg(e), '[]'::jsonb) from jsonb_array_elements(v_errors) e where e ->> 'reason' is distinct from 'before_receipt')
+                      || jsonb_build_object('field', 'lines', 'code', 'stale', 'reason', 'before_cost_change', 'date', v_floor.event_date, 'what', v_floor.what);
+        end if;
+      end;
+/*<DATE FLOOR*/
     end if;/*<T13-3*/
 
     -- -------------------------------------------------------------- the goods lines (decisions C, D)

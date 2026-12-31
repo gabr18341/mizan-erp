@@ -123,6 +123,8 @@ begin
   return next is((tests.po_count(r, 'ac', 'purchase_claims'), tests.po_count(r, 'ac', 'item_value_shifts')), (0, 0), 'without the cost view an accountant reads neither');
   perform tests.as_user(tests.tr_k(r, 'ac')); return next is(public.audit_log_list(c, '{"limit": 200}')::text ~ 'claim|CLM', false, 'nor in the audit log');
   perform tests.as_user(tests.tr_k(r, 'user')); a := public.audit_log_list(c, '{"limit": 200}');
-  return next ok(a::text ~ 'purchase_claim_post' and a::text ~ 'purchase_claim_settle' and a::text ~ 'purchase_claim_cancel', '... where the owner finds the events');
+  -- the events by their name: the name of a table holds the same words
+  return next is((select string_agg(distinct z.j #>> '{}', ' ' order by z.j #>> '{}') from jsonb_path_query(a, '$.**.action') z(j) where z.j #>> '{}' like 'purchase_claim%'),
+    'purchase_claim_cancel purchase_claim_post purchase_claim_settle', '... where the owner finds the events');
   perform tests.as_postgres();
 end $$;
