@@ -1,4 +1,5 @@
--- T013 PR 3: helpers of the tests of claims, of the value functions and of returns on a purchase received later (t13_value, t13_claims, t13_later_returns); no test here.
+-- T013 PR 3: helpers of the tests of claims, of the value functions and of returns on a purchase received later (t13_claims, t13_later_returns, t13_value); no test here. (The files are read in
+-- the order of their names: this one before those that use it.)
 -- ---------------------------------------------------------------- the RPCs
 -- a claim's payload: [[invoice line number, quantity, {more keys}?], ...], missing unless it says otherwise
 create or replace function tests.clm_pl(p_inv uuid, p_lines jsonb, p_extra jsonb default '{}'::jsonb)
@@ -182,4 +183,15 @@ begin
   perform tests.stk_neg_off(c, 'false'); perform tests.as_postgres();
   update public.customers set credit_limit = 1000000000 where id = tests.tr_k(r, 'cc');
   return r;
+end $$;
+-- the whole of what a refusal must leave as it was: lat_print and the tables of claims
+create or replace function tests.clm_print(r jsonb)
+returns text language plpgsql as $$
+declare t text; o text := tests.lat_print(r); v text;
+begin
+  foreach t in array array['purchase_claims', 'purchase_claim_lines', 'purchase_claim_settlements', 'purchase_cost_spreads', 'item_value_shifts', 'purchase_return_lines', 'document_payments', 'vouchers'] loop
+    execute format('select count(*) || md5(coalesce(string_agg(x::text, '','' order by x::text), '''')) from public.%I x where company_id = $1', t) into v using tests.tr_k(r, 'company');
+    o := o || ' ' || t || ':' || v;
+  end loop;
+  return o;
 end $$;

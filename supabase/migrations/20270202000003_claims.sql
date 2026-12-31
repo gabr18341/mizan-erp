@@ -58,8 +58,8 @@ begin
   v_freight := case when v_last then v_c.open_freight else private.round_money(v_c.open_freight * p_amount / v_c.open_amount) end;
   -- the lines: the tax by what each has left of its tax, the goods by what each has left of its net, largest remainder, then their order. Refusals count among what was taken
   select jsonb_agg(jsonb_build_object('claim_line_id', b.id, 'acc', b.acc, 'before', b.c0,
-                                      'net', case when v_last then b.nl else b.fn + case when b.rn_n <= round((p_amount - v_freight - b.sfn) * 100) then 0.01 else 0 end end,
-                                      'tax', case when v_last then b.tl else b.ft + case when b.rn_t <= round((v_tax - b.sft) * 100) then 0.01 else 0 end end, 'tax_base', 0) order by b.line_no)
+                                      'net', case when v_last then b.nl else round(b.fn + case when b.rn_n <= round((p_amount - v_freight - b.sfn) * 100) then 0.01 else 0 end, 2) end,
+                                      'tax', case when v_last then b.tl else round(b.ft + case when b.rn_t <= round((v_tax - b.sft) * 100) then 0.01 else 0 end, 2) end, 'tax_base', 0) order by b.line_no)
     into v_shares
     from (select a.*, row_number() over (order by a.en - a.fn desc, a.line_no) as rn_n, sum(a.fn) over () as sfn, row_number() over (order by a.et - a.ft desc, a.line_no) as rn_t, sum(a.ft) over () as sft
             from (select q.*, x.en, x.et, floor(x.en * 100) / 100 as fn, floor(x.et * 100) / 100 as ft
@@ -92,7 +92,7 @@ begin
       v_taxb := v_taxb + v_diff;
       v_jl := v_jl || (case when v_acc.acc is null then jsonb_build_object('account_key', 'tax_input') else jsonb_build_object('account_id', v_acc.acc) end
                        || jsonb_build_object('credit', v_diff, 'currency', 'SDG', 'branch_id', v_c.branch_id, 'memo', v_desc));
-      select jsonb_agg(g.y || jsonb_build_object('tax_base', case when g.ex is null then (g.y ->> 'tax_base')::numeric else g.f + case when g.rn <= round((v_diff - g.sf) * 100) then 0.01 else 0 end end) order by g.n) into v_shares
+      select jsonb_agg(g.y || jsonb_build_object('tax_base', case when g.ex is null then (g.y ->> 'tax_base')::numeric else round(g.f + case when g.rn <= round((v_diff - g.sf) * 100) then 0.01 else 0 end, 2) end) order by g.n) into v_shares
         from (select h.*, row_number() over (order by h.ex - h.f desc nulls last, h.n) as rn, coalesce(sum(h.f) over (), 0) as sf
                 from (select z.y, z.n, k.ex, floor(k.ex * 100) / 100 as f from jsonb_array_elements(v_shares) with ordinality z(y, n)
                        cross join lateral (select case when (z.y ->> 'acc')::uuid is not distinct from v_acc.acc then v_diff * (z.y ->> 'tax')::numeric / v_acc.t end as ex) k) h) g;
@@ -464,7 +464,7 @@ begin
       perform 1 from public.document_sequences s where s.company_id = p_company_id and s.branch_id = v_inv.branch_id and s.doc_type = 'journal' for update;
       v_number := private.next_number(p_company_id, v_inv.branch_id, 'clm');
       v_memo := 'مطالبة ' || v_number || ' - فاتورة ' || v_inv.number;
-      select jsonb_agg(x.l || jsonb_build_object('currency', 'SDG', 'branch_id', v_inv.branch_id, 'memo', v_memo, case when x.dr > 0 then 'debit' else 'credit' end, abs(x.dr)) order by x.n) into v_jl
+      select jsonb_agg(x.l || jsonb_build_object('currency', 'SDG', 'branch_id', v_inv.branch_id, 'memo', v_memo, case when x.dr > 0 then 'debit' else 'credit' end, abs(x.dr)) order by x.dr < 0, x.n) into v_jl
         from (values (1, jsonb_build_object('account_id', v_acc), v_worth), (2, jsonb_build_object('account_id', v_inv.transit_account_id), (v_sp ->> 'transit')::numeric),
                      (3, jsonb_build_object('account_key', 'inventory'), (v_sp ->> 'inventory')::numeric), (4, jsonb_build_object('account_key', 'cogs'), (v_sp ->> 'cogs')::numeric),
                      (5, jsonb_build_object('account_key', 'inventory_loss'), v_loss), (6, jsonb_build_object('account_id', v_inv.transit_account_id), - (v_goods + v_exp)),
@@ -762,7 +762,7 @@ begin
   if v_c.journal_entry_id is not null then
     v_rev := private.reverse_journal(p_company_id, v_c.journal_entry_id, v_today, v_reason);
   end if;
-  select jsonb_agg(q.l || jsonb_build_object('currency', 'SDG', 'branch_id', v_c.branch_id, case when q.dr > 0 then 'debit' else 'credit' end, abs(q.dr)) order by q.n) into v_jl
+  select jsonb_agg(q.l || jsonb_build_object('currency', 'SDG', 'branch_id', v_c.branch_id, case when q.dr > 0 then 'debit' else 'credit' end, abs(q.dr)) order by q.dr < 0, q.n) into v_jl
     from (values (1, jsonb_build_object('account_id', v_inv.transit_account_id), v_was.tr - (v_now ->> 'transit')::numeric), (2, jsonb_build_object('account_key', 'inventory'), v_was.iv - (v_now ->> 'inventory')::numeric),
                  (3, jsonb_build_object('account_key', 'cogs'), v_was.cg - (v_now ->> 'cogs')::numeric)) q(n, l, dr) where q.dr <> 0;
   if v_jl is not null then

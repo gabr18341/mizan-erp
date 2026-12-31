@@ -659,7 +659,7 @@ begin
     elsif v_kind = 'price_credit' and v_inv.receipt_mode = 'later' then
       -- received later: by the net of the units still held or awaited; the awaited part off 1144, the rest as an immediate purchase's, item by item
       v_nbase := private.round_money(v_net * v_rate);
-      select jsonb_agg(jsonb_build_object('line_id', z.line_id, 'item_id', z.item_id, 'amount', z.f + case when z.rn <= round((v_nbase - z.sf) * 100) then 0.01 else 0 end) order by z.line_no) into v_alloc
+      select jsonb_agg(jsonb_build_object('line_id', z.line_id, 'item_id', z.item_id, 'amount', round(z.f + case when z.rn <= round((v_nbase - z.sf) * 100) then 0.01 else 0 end, 2)) order by z.line_no) into v_alloc
         from (select g.*, row_number() over (order by g.ex - g.f desc, g.line_no) as rn, sum(g.f) over () as sf
                 from (select h.*, v_nbase * h.w / sum(h.w) over () as ex, floor(v_nbase * h.w / sum(h.w) over () * 100) / 100 as f
                         from (select x.line_id, x.item_id, l.line_no, l.net * (x.open_qty + x.received_qty - (select coalesce(sum(b.base_qty), 0) from public.purchase_return_lines b
