@@ -66,6 +66,8 @@ export function invoicePayload(i: PurchaseInvoiceInput): { ok: true; payload: Js
     payload: compact({
       id: i.id, request_id: i.requestId, warehouse_id: i.warehouseId, supplier_id: i.supplierId, supplier_invoice_no: i.supplierInvoiceNo,
       invoice_date: i.invoiceDate, supplier_invoice_date: i.supplierInvoiceDate, due_date: i.dueDate, exchange_rate: i.exchangeRate === undefined ? undefined : Number(i.exchangeRate), order_id: i.orderId, notes: i.notes,
+      // T013: as the page said them, or not at all (the server knows an older page by their absence)
+      receipt_mode: i.receiptMode, expected_arrival_date: i.expectedArrivalDate,
       lines,
       extra_costs: i.extraCosts.map((x) => compact({ description: x.description, amount: Number(x.amount), paid_by: x.paidBy, cash_account_id: x.paidBy === "cash" ? x.cashAccountId : undefined })),
       payments: i.payments.map((p) => compact({ method: p.method, amount: Number(p.amount), cash_account_id: p.cashAccountId, reference: p.reference })),
@@ -83,6 +85,7 @@ export function samePurchase(i: PurchaseInvoiceInput, p: StoredPurchase): boolea
   const text = (a?: string | null, b?: string | null) => (a ?? "").trim() === (b ?? "").trim();
   return id(i.warehouseId, p.warehouseId) && id(i.supplierId, p.supplierId) && id(i.orderId, p.orderId) && text(i.supplierInvoiceNo, p.supplierInvoiceNo) && text(i.notes, p.notes)
     && (i.invoiceDate ?? p.auto.date) === p.invoiceDate && (i.dueDate === undefined || (i.dueDate ?? p.auto.dueDate) === p.dueDate)
+    && (i.receiptMode ?? "immediate") === (p.receiptMode ?? "immediate") && (i.expectedArrivalDate === undefined || i.expectedArrivalDate === (p.expectedArrivalDate ?? null))
     && (i.supplierInvoiceDate === undefined || i.supplierInvoiceDate === (p.supplierInvoiceDate ?? null))
     && (p.currency !== "USD" || (i.exchangeRate === undefined ? p.auto.rate : Number(i.exchangeRate)) === p.exchangeRate)
     && i.lines.length === p.lines.length && i.lines.every((l, k) => {
@@ -100,10 +103,10 @@ export function samePurchase(i: PurchaseInvoiceInput, p: StoredPurchase): boolea
     });
 }
 
-type RpcInvoice = { supplier_id?: string; warehouse_id?: string; total?: number; paid_amount?: number; extra_costs_total?: number; lines?: { item_id: string; unit_id: string; qty: number; unit_cost: number; line_total: number; /** only where it is not the invoice's */ warehouse_id?: string | null }[] };
+type RpcInvoice = { supplier_id?: string; warehouse_id?: string; total?: number; paid_amount?: number; extra_costs_total?: number; /** T013: named only by a later one */ receipt_mode?: string; expected_arrival_date?: string | null; lines?: { item_id: string; unit_id: string; qty: number; unit_cost: number; line_total: number; /** only where it is not the invoice's */ warehouse_id?: string | null }[] };
 /** The post took what the save stored, by the two answers: another member's save in between posts content this user did not see. */
 function postedAsSaved(saved: Json, posted: Json): boolean {
-  const key = (d: RpcInvoice) => JSON.stringify([d.supplier_id, d.warehouse_id, d.total, d.paid_amount, d.extra_costs_total, d.lines?.map((l) => [l.item_id, l.unit_id, l.qty, l.unit_cost, l.line_total, l.warehouse_id ?? null])]);
+  const key = (d: RpcInvoice) => JSON.stringify([d.supplier_id, d.warehouse_id, d.total, d.paid_amount, d.extra_costs_total, d.receipt_mode ?? "immediate", d.expected_arrival_date ?? null, d.lines?.map((l) => [l.item_id, l.unit_id, l.qty, l.unit_cost, l.line_total, l.warehouse_id ?? null])]);
   return key((saved ?? {}) as RpcInvoice) === key((posted ?? {}) as RpcInvoice);
 }
 

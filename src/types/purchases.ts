@@ -49,7 +49,7 @@ export type OrderRow = {
 };
 export type OrderLine = {
   id: string; lineNo: number; itemId: string; itemCode: string; itemName: string; unitId: string; unitName: string; qty: number; factor: number;
-  unitCost: number | null; receivedQty: number; note: string | null; trackBatches: boolean;
+  unitCost: number | null; receivedQty: number; /** T013: on posted later purchases, not arrived yet */ inTransitQty?: number; note: string | null; trackBatches: boolean;
   /** T009, for the paper: the quantity in the base unit, the item's weight and volume per base unit, and its customs code (an imported supplier's order only) */
   baseQty: number; weightKg?: string | null; volumeM3?: string | null; hsCode?: string | null;
 };
@@ -58,6 +58,7 @@ export type OrderDetail = OrderRow & {
   partyIdentity?: DocPartyIdentity;
   /** the company as the order was issued (T7-A1), null for a draft: what its paper and its share link show */
   sellerSnapshot?: unknown;
+  /** T013: an invoice that is not cancelled names one of its lines: its items cannot change any more */ invoiced?: boolean;
   notes: string | null; closeReason: string | null; supplierPhone: string | null; supplierActive: boolean; warehouseName: string; warehouseAddress?: string | null; warehouseActive: boolean; lines: OrderLine[] };
 
 /** What is still owed on a purchase invoice now (purchasesService.invoiceOpen), in its currency. */
@@ -76,19 +77,30 @@ export type PurchaseInvoiceRow = {
   knownDueDate?: string | null;
   /** M2: the supplier's payment terms now (a draft's automatic due date follows them; so does a posted invoice without a stored date, as the aging counts it) */
   supplierTermsDays: number | null;
+  /** T013: its goods come in with it, or later by receipt notes */
+  receiptMode?: ReceiptMode;
+  /** a posted later one: how much of it arrived (null: none, or the member may not read it) */
+  receipt?: ReceiptState | null;
 };
+export type ReceiptMode = "immediate" | "later";
+/** Quantities, each line in its own unit («40 of 100»). */
+export type ReceiptState = { status: "none" | "partial" | "done"; ordered: number; received: number; short: number };
 export type PurchaseInvoiceLine = {
   id: string; lineNo: number; itemId: string; itemCode: string; itemName: string; unitId: string; unitName: string; qty: number; factor: number; baseQty: number;
   unitCost: number; discount: number; taxId: string | null; gross: number; discountAmount: number; net: number; taxAmount: number; lineTotal: number;
   batchNo: string | null; expiryDate: string | null; batchId: string | null; orderLineId: string | null; unitCostBase: number | null; allocatedExtra: number | null; note: string | null; trackBatches: boolean;
   /** T013: where it is received: its own warehouse, else the invoice's */
   warehouseId: string; warehouseName: string;
+  /** of a posted later purchase, in the line's unit */
+  receipt?: { received: number; short: number; open: number } | null;
 };
 export type ExtraCost = { lineNo: number; description: string | null; amount: number; paidBy: "cash" | "supplier"; cashAccountId: string | null; accountId: string };
 export type InvoicePayment = { lineNo: number; method: string; cashAccountId: string | null; currency: Currency; amount: number; reference: string | null };
 export type PurchaseInvoiceDetail = PurchaseInvoiceRow & {
   /** its version, as the server wrote it */
   updatedAt?: string;
+  /** T013: when a later purchase is awaited */
+  expectedArrivalDate?: string | null;
   /** M7: the supplier's tax number and registration as the document shows them (snapshot first); supplierName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
   branchId: string; warehouseId: string; warehouseName: string; orderId: string | null; orderNumber: string | null; exchangeRate: number | null; notes: string | null;
@@ -110,7 +122,7 @@ export type PurchaseInvoiceDetail = PurchaseInvoiceRow & {
 /** What an invoice no longer a draft holds, as far as the purchase form decides it (repository.storedInvoice). */
 export type StoredPurchase = {
   status: string; number: string | null; mine: boolean; warehouseId: string; supplierId: string; supplierInvoiceNo: string | null; supplierInvoiceDate?: string | null; invoiceDate: string | null; dueDate: string | null;
-  exchangeRate: number | null; orderId: string | null; notes: string | null; currency: string;
+  exchangeRate: number | null; orderId: string | null; notes: string | null; currency: string; receiptMode?: string; expectedArrivalDate?: string | null;
   /** what the server fills when the form leaves it out: the day of the post, the date + the supplier's terms, the rate of the date */
   auto: { date: string | null; dueDate: string | null; rate: number | null; extraBox: string | null };
   lines: { itemId: string; unitId: string; qty: number; unitCost: number; discount: number; taxId: string | null; batchNo: string | null; expiryDate: string | null; orderLineId: string | null;

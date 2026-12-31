@@ -46,7 +46,7 @@ export const LABEL_COLUMN: Record<string, string> = {
   customers: "name", suppliers: "name", employees: "full_name", items: "name_ar", warehouses: "name_ar", branches: "name_ar", price_lists: "name_ar", accounts: "name_ar",
   cash_accounts: "name", units: "name_ar", taxes: "name_ar", item_categories: "name_ar", party_categories: "name_ar", departments: "name_ar", pay_components: "name_ar",
   leave_types: "name_ar", pos_terminals: "name", stock_voucher_reasons: "name_ar", batches: "batch_no", companies: "name", company_members: "invited_email",
-  sales_invoices: "number", sales_returns: "number", sales_quotes: "number", delivery_notes: "number", purchase_invoices: "number", purchase_orders: "number", purchase_returns: "number",
+  sales_invoices: "number", sales_returns: "number", sales_quotes: "number", delivery_notes: "number", receipt_notes: "number", purchase_invoices: "number", purchase_orders: "number", purchase_returns: "number",
   vouchers: "number", journal_entries: "number", stock_transfers: "number", stock_counts: "number", stock_adjustments: "number", stock_vouchers: "number",
   payroll_runs: "number", employee_advances: "number", subscription_requests: "number",
   customer_openings: "id", supplier_openings: "id", stock_openings: "id", item_prices: "id", branch_item_prices: "id", item_barcodes: "id", employee_salary: "id",
@@ -68,7 +68,7 @@ export function recordPath(table: string, id: string, r: Row = {}): string | nul
   return base ? `${base}/${id}` : null;
 }
 const PAGES: Record<string, string> = {
-  sales_invoices: "sales/invoices", sales_returns: "sales/returns", sales_quotes: "sales/quotes", delivery_notes: "inventory/deliveries", customers: "sales/customers",
+  sales_invoices: "sales/invoices", sales_returns: "sales/returns", sales_quotes: "sales/quotes", delivery_notes: "inventory/deliveries", receipt_notes: "inventory/receipts", customers: "sales/customers",
   purchase_invoices: "purchases/invoices", purchase_orders: "purchases/orders", purchase_returns: "purchases/returns", suppliers: "purchases/suppliers",
   journal_entries: "accounting/journals", items: "inventory/items", stock_transfers: "inventory/transfers", stock_counts: "inventory/counts", stock_adjustments: "inventory/write-offs",
   stock_openings: "inventory/opening", pos_shifts: "sales/pos-shifts", sync_issues: "sales/pos-review", employees: "hr/employees", employee_advances: "hr/advances", payroll_runs: "hr/payroll",
@@ -127,6 +127,8 @@ const RULES: Record<string, EventRule> = {
   sales_return_post: { tail: ["customerFrom", "customer_id"], facts: [["total", "total", "money"], ["cash_refund", "cash_refund", "money"]] },
   delivery_note_post: { facts: [["invoice_number", "invoice_number", "ltr"]] },
   delivery_note_reverse: { facts: [REASON] },
+  receipt_note_post: { tail: ["warehouse", "warehouse_id"], facts: [["invoice_number", "invoice_number", "ltr"]] },
+  receipt_note_reverse: { tail: ["warehouse", "warehouse_id"], facts: [["invoice_number", "invoice_number", "ltr"], REASON] },
   customer_opening_set: { tail: ["customer", "customer_id"], facts: [["amount", "amount", "money"]] },
   customer_opening_undo: { tail: ["customer", "customer_id"], facts: [REASON] },
   purchase_order_save: { tail: ["supplier", "supplier_id"], diff: ["status"] },
