@@ -37,13 +37,20 @@ Widget جديد باسم «Mizan course»، النوع Managed، النطاق `m
 | `COURSE_DB_CA` | نص شهادة SSL من Database ← Settings ← SSL Configuration ← Download certificate | عادي |
 | `TURNSTILE_SECRET_KEY` | المفتاح السري | سري |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | مفتاح الموقع | عام |
+| `RESEND_API_KEY` | مفتاح جديد باسم «Mizan landing» بصلاحية Sending access فقط ومحصور في `auth.mizan-erp-sd.com` | سري |
+| `MIZAN_MAIL_FROM` | `ميزان <no-reply@auth.mizan-erp-sd.com>` | عادي |
 
 Production يشير إلى الإنتاج، وPreview إلى مشروع التطوير (بعد تطبيق الملف نفسه عليه). ثم يُعاد النشر، لأن مفتاح الموقع يُقرأ وقت البناء. من دونه تعرض الصفحة «التسجيل يفتح قريباً» مع زر واتساب.
 
-## 5. الاطلاع على المسجّلين
+## 5. رسالة التأكيد
+تخرج بعد حفظ التسجيل بلغة النموذج، والرد عليها يصل إلى `info@mizan-erp-sd.com`. من دون متغيريها يُحفظ التسجيل ولا تخرج رسالة، والصفحة لا تقول إنها أُرسلت.
+
+**السقف 60 رسالة في اليوم** (الدالة `marketing.course_mail_allowed()`): خطة Resend المجانية 100 رسالة يومياً لكل شيء، ومنها رموز دخول النظام ودعواته. بعد السقف تُحفظ التسجيلات بلا رسائل. قبل حملة إعلانية للدورة: ترقية خطة Resend، ثم ترحيل صغير يرفع الرقم.
+
+## 6. الاطلاع على المسجّلين
 Table Editor ← schema `marketing` ← `course_people` (بالعربية، آخر تسجيل لكل رقم)، ومنه Export to CSV. الجدول `course_registrations` يحفظ كل إرسال.
 
-## 6. إيقاف التسجيل فوراً
+## 7. إيقاف التسجيل فوراً
 ```sql
 alter role marketing_writer nologin;
 ```

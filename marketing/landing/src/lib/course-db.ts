@@ -4,7 +4,7 @@ import type { Answers } from "./course";
 
 /**
  * The one door from the marketing site to a database: adds a course registration as `marketing_writer`, a role that can insert into
- * marketing.course_registrations and do nothing else (it cannot even read its rows back). See docs/ops/marketing-course.md.
+ * marketing.course_registrations and do nothing else (it cannot even read its rows back; it may ask yes or no whether an e-mail may leave). See docs/ops/marketing-course.md.
  */
 let pool: Pool | undefined;
 
@@ -24,6 +24,16 @@ function connect() {
 }
 
 export type SaveResult = "saved" | "limited" | "failed";
+
+/** Is there room today for one more confirmation e-mail? A doubt is a no: the sign-up itself is already kept. */
+export async function mailAllowed(): Promise<boolean> {
+  try {
+    const res = await connect().query("select marketing.course_mail_allowed() as yes");
+    return res.rows[0]?.yes === true;
+  } catch {
+    return false;
+  }
+}
 
 export async function saveRegistration(requestId: string, lang: "ar" | "en", a: Answers, consentText: string): Promise<SaveResult> {
   const row: Record<string, unknown> = {

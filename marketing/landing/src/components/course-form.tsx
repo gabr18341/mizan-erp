@@ -27,7 +27,7 @@ export function CourseForm({ c, lang, siteKey, whatsapp }: Props) {
   const [shown, setShown] = useState<Partial<Record<Field, Problem>>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ phone: string; mailedTo: string | null } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const sent = useRef({ body: "", id: "" });
@@ -85,7 +85,8 @@ export function CourseForm({ c, lang, siteKey, whatsapp }: Props) {
       });
       if (res.ok) {
         try { sessionStorage.removeItem(DRAFT); } catch { /* as above */ }
-        return setDone(answers.whatsapp);
+        const ok = (await res.json().catch(() => ({}))) as { mailed?: boolean };
+        return setDone({ phone: answers.whatsapp, mailedTo: ok.mailed ? answers.email : null });
       }
       const out = (await res.json().catch(() => ({}))) as { error?: string; fields?: Partial<Record<Field, Problem>> };
       if (out.error === "fields" && out.fields) showProblems(out.fields);
@@ -105,7 +106,8 @@ export function CourseForm({ c, lang, siteKey, whatsapp }: Props) {
         <span className="co-done-ic" aria-hidden="true"><svg><use href="#i-check" /></svg></span>
         <h3>{c.doneH}</h3>
         <p>{c.doneP}</p>
-        <p className="co-done-n" dir="ltr">+{done}</p>
+        <p className="co-done-n" dir="ltr">+{done.phone}</p>
+        {done.mailedTo && <p>{c.doneMail} <bdi className="co-done-m">{done.mailedTo}</bdi>. {c.doneSpam}</p>}
         <p>{c.doneEdit}</p>
         <div className="ctas">
           <a className="btn lg gold" href={lang === "ar" ? "/tour" : "/en/tour"}><svg aria-hidden="true" className="flip"><use href="#i-arrow" /></svg><span className="lbl">{c.doneTour}</span></a>

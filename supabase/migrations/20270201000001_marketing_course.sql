@@ -7,6 +7,8 @@
 --     It is created without LOGIN; the owner gives it a password by hand (docs/ops/marketing-course.md), so no secret is in the repository.
 --  C. What the site sends is checked here again (lengths, formats, the lists of answers), so a bug or a leaked password cannot store anything else.
 --  D. A person may send the form three times a day (to correct himself) and the whole site 300 times an hour. Every sending is kept; the view shows the latest per person.
+--  E. Each sign-up gets a confirmation e-mail, up to 60 a day. The Resend plan sends 100 a day for everything, the ERP's own sign-in codes included, so the course may
+--     never use them up. The site learns one thing about it, yes or no, from course_mail_allowed(); raise the number there when the plan grows.
 set local lock_timeout = '5s';
 
 create schema marketing;
@@ -76,6 +78,14 @@ end $$;
 revoke all on function marketing.course_registrations_limit() from public, anon, authenticated, service_role;
 create trigger course_registrations_limit before insert on marketing.course_registrations
   for each row execute function marketing.course_registrations_limit();
+
+-- Decision E. Asked after the row is in, so the row counts itself. Days are UTC, as Resend counts them.
+create function marketing.course_mail_allowed() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select count(*) <= 60 from marketing.course_registrations r where r.created_at >= date_trunc('day', now(), 'UTC')
+$$;
+revoke all on function marketing.course_mail_allowed() from public, anon, authenticated, service_role;
+grant execute on function marketing.course_mail_allowed() to marketing_writer;
 
 -- For the owner's eyes in the dashboard and for the CSV: the latest sign-up of each person, in Arabic.
 create view marketing.course_people with (security_invoker = true) as

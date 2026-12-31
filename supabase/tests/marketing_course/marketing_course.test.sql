@@ -53,7 +53,7 @@ begin
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname !~ '^pg_' and n.nspname not in ('information_schema', 'tests') and p.prorettype <> 'pg_catalog.event_trigger'::regtype
       and has_schema_privilege('marketing_writer', n.oid, 'usage') and has_function_privilege('marketing_writer', p.oid, 'execute')
-      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')), '', 'no function of the system can be called');
+      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')), 'marketing.course_mail_allowed()', 'no function of the system can be called: only its own yes or no about the e-mail');
   return next is((select count(*)::int from pg_auth_members m where m.member = 'marketing_writer'::regrole), 0, 'a member of no role');
   return next ok((select not rolcanlogin and not rolsuper and not rolbypassrls and not rolcreaterole and not rolcreatedb and not rolinherit from pg_roles where rolname = 'marketing_writer'),
     'no login until the owner sets a password, and no power');
@@ -72,6 +72,7 @@ end $$;
 create or replace function tests.test_marketing_04_limits_and_checks()
 returns setof text language plpgsql as $$
 begin
+  return next ok(marketing.course_mail_allowed(), 'the first sign-ups of the day get their e-mail');
   execute tests.mkt_insert(gen_random_uuid(), '249911111111', 'x1@example.com');
   execute tests.mkt_insert(gen_random_uuid(), '249911111111', 'x2@example.com');
   execute tests.mkt_insert(gen_random_uuid(), '249911111111', 'x3@example.com');
@@ -81,4 +82,6 @@ begin
   return next throws_ok(tests.mkt_insert(gen_random_uuid(), '249933333333', 'not-an-email'), '23514', null, 'a bad e-mail is refused');
   return next throws_ok(replace(tests.mkt_insert(gen_random_uuid(), '249933333333', 'x6@example.com'), 'true, ', 'false, '), '23514', null, 'no consent, no row');
   return next throws_ok(replace(tests.mkt_insert(gen_random_uuid(), '249933333333', 'x6@example.com'), '{journal,reports}', '{journal,hack}'), '23514', null, 'an answer outside the list is refused');
+  for i in 1..61 loop execute tests.mkt_insert(gen_random_uuid(), (249920000000 + i)::text, 'm' || i || '@example.com'); end loop;
+  return next ok(not marketing.course_mail_allowed(), 'past the day''s share no more e-mails, so the ERP''s sign-in codes still leave');
 end $$;

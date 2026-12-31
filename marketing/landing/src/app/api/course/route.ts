@@ -1,7 +1,8 @@
 import { getCourse } from "@/i18n/course";
 import { hasLocale } from "@/i18n/dictionaries";
 import { clean, problems } from "@/lib/course";
-import { dbReady, saveRegistration } from "@/lib/course-db";
+import { confirmByMail, mailReady } from "@/lib/course-mail";
+import { dbReady, mailAllowed, saveRegistration } from "@/lib/course-db";
 
 /** Beside the database (eu-west-1). */
 export const preferredRegion = "dub1";
@@ -61,5 +62,7 @@ export async function POST(request: Request) {
   const saved = await saveRegistration(requestId, lang, answers, getCourse(lang).consent);
   if (saved === "limited") return answer(429, { error: "limited" });
   if (saved === "failed") return answer(503, { error: "failed" });
-  return answer(200, { ok: true });
+  // The sign-up is kept whatever happens to its e-mail; the page says «we sent it» only when it left.
+  const mailed = mailReady() && (await mailAllowed()) && (await confirmByMail(requestId, lang, answers));
+  return answer(200, { ok: true, mailed });
 }
