@@ -24,14 +24,14 @@ export async function DocumentSlips({ companyId, branch, slips, shortages = [], 
   // the papers of a sale that stand: printed together, a sheet each
   const all = slips?.filter((s) => s.note && s.direction === "out" && !s.cancelled).length ?? 0;
   // ... and of a purchase into several warehouses (T013)
-  const received = slips?.filter((s) => s.note && s.sourceType === "purchase_invoice" && s.direction === "in" && !s.cancelled) ?? [];
+  const received = slips?.filter((s) => s.note && (s.sourceType === "purchase_invoice" || s.sourceType === "receipt_note") && s.direction === "in" && !s.cancelled) ?? [];
   return (
     <NoPrint>
       <Card>
         <Stack>
           <Heading id="document-slips">{w.t("title")}</Heading>
           {all > 1 ? <Row><Button icon="print" href={hrefWithBranch(notesPrintHref(companyId, slips!.find((s) => s.note)!.note!.invoiceId), branch)}>{w.t("printAll")}</Button></Row> : null}
-          {receipts && received.length > 1 ? <Row><Button icon="print" href={hrefWithBranch(receiptsPrintHref(companyId, received[0].sourceId), branch)}>{w.t("printAll")}</Button></Row> : null}
+          {receipts && received.length > 1 ? <Row><Button icon="print" href={hrefWithBranch(receiptsPrintHref(companyId, received[0].note!.invoiceId), branch)}>{w.t("printAll")}</Button></Row> : null}
           {slips === null ? <Alert tone="warning">{w.t("unreadable")}</Alert> : (
           <List>
             {slips.map((s) => (
@@ -39,7 +39,9 @@ export async function DocumentSlips({ companyId, branch, slips, shortages = [], 
                 <Row>
                   <KindBadge slip={s} w={w} />
                   {/* a delivery note is called by its number, and has a page of its own (T012) */}
-                  {s.note?.kind === "later" && s.direction === "out"
+                  {s.note?.kind === "later" && s.sourceType === "receipt_note" && s.direction === "in" && receipts
+                    ? <><Link href={hrefWithBranch(receiptHref(companyId, s.note.id), branch)}><bdi dir="ltr">{s.note.number}</bdi></Link><Text as="span">{w.warehouse(s)}</Text></>
+                    : s.note?.kind === "later" && s.sourceType !== "receipt_note" && s.direction === "out"
                     ? <><Link href={hrefWithBranch(noteHref(companyId, s.note.id), branch)}><bdi dir="ltr">{s.note.number}</bdi></Link><Text as="span">{w.warehouse(s)}</Text></>
                     : <Link href={hrefWithBranch(slipHref(companyId, s.id), branch)}>{w.warehouse(s)}</Link>}
                   {s.note?.kind !== "immediate" ? null : receipts && s.sourceType === "purchase_invoice"

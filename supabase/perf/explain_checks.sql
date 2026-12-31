@@ -137,6 +137,27 @@ select public.delivery_load(perf.k('company'), perf.k('later_invoice'));
 select public.delivery_note_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', perf.k('later_invoice'), 'warehouse_id', perf.k('main_wh'),
   'lines', (select jsonb_agg(jsonb_build_object('invoice_line_id', l.id, 'qty', 1)) from public.sales_invoice_lines l where l.company_id = perf.k('company') and l.invoice_id = perf.k('later_invoice'))));
 
+-- the purchases received later (T013): five hundred of 20 lines, two thirds of them open; the form and the notes are of one of 200 lines and one of 20
+-- @check report_unreceived_purchases | as=owner | budget_ms=1000 | kind=report
+select public.report_unreceived_purchases(perf.k('company'), '{"limit":500}');
+
+-- @check report_unreceived_purchases_item | as=mgr | budget_ms=1000 | kind=report
+select public.report_unreceived_purchases(perf.k('company'), jsonb_build_object('item_id', perf.k('busy_item')));
+
+-- @check receipt_load | as=mgr | budget_ms=300 | kind=list
+select public.receipt_load(perf.k('company'), perf.k('later_purchase'));
+
+-- @check receipt_note_post_200_lines | as=owner | budget_ms=3000 | kind=write
+select public.receipt_note_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', perf.k('later_purchase'), 'warehouse_id', perf.k('main_wh'),
+  'lines', (select jsonb_agg(jsonb_build_object('invoice_line_id', l.id, 'qty', 1)) from public.purchase_invoice_lines l where l.company_id = perf.k('company') and l.invoice_id = perf.k('later_purchase'))));
+
+-- @check receipt_note_post_20_lines | as=owner | budget_ms=800 | kind=write | calls=9
+select public.receipt_note_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', perf.k('later_purchase_20'), 'warehouse_id', perf.k('main_wh'),
+  'lines', (select jsonb_agg(jsonb_build_object('invoice_line_id', l.id, 'qty', 1)) from public.purchase_invoice_lines l where l.company_id = perf.k('company') and l.invoice_id = perf.k('later_purchase_20'))));
+
+-- @check stock_slips_receipt_notes | as=owner | budget_ms=3000 | kind=list
+select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'source', 'receipt_note'));
+
 -- @check stock_slips_delivery_notes | as=owner | budget_ms=3000 | kind=list
 select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'source', 'delivery_note'));
 

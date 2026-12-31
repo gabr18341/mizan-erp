@@ -32,6 +32,7 @@ import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { categoryOptions } from "@/lib/inventory/category-tree";
 import { REPORT_DEFS, WRITE_OFF_REASONS, reportsFor } from "@/lib/inventory/reports";
 import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/reports";
+import { receiptsHref } from "@/lib/inventory/receipts";
 import { slipHref, slipId } from "@/lib/inventory/slips";
 import type { CategoryRow } from "@/types/inventory";
 import type { WarehouseOption } from "@/types/stock";
@@ -44,6 +45,7 @@ export type ReportScreenCtx = {
   branchId: string | null; scopeLabel: string;
   /** the page's own path and its search params as a query string (the GET form's state) */
   path: string; search: string;
+  /** T013: may read what was bought and has not arrived: another report than our own transfers on the way */ unreceived?: boolean;
 };
 export type ReportRead =
   | { status: "ok"; view: ReportView; item: { code: string; nameAr: string; nameEn: string | null } | null; capped: boolean }
@@ -285,6 +287,7 @@ function Body({ view, ctx, t, tc, item, warehouses }: { view: ReportView; ctx: R
           )}
           {view.totals.inTransit !== null ? <Note>{tc.rich("inTransitValue", { value: () => <M v={view.totals.inTransit!} /> })}</Note> : null}
           {view.totals.reserved !== null && Number(view.totals.reserved) !== 0 ? <Note>{tc.rich("reservedValue", { value: () => <M v={view.totals.reserved!} /> })}</Note> : null}
+          {view.totals.purchases !== null && Number(view.totals.purchases) !== 0 ? <Note>{tc.rich("purchasesInTransitValue", { value: () => <M v={view.totals.purchases!} /> })}</Note> : null}
         </Stack>
       );
     case "item-card": {
@@ -381,6 +384,7 @@ function Body({ view, ctx, t, tc, item, warehouses }: { view: ReportView; ctx: R
     case "in-transit":
       return (
         <Stack>
+          {ctx.unreceived ? <Row><Button variant="ghost" href={hrefWithBranch(receiptsHref(ctx.companyId), ctx.branchId)}>{t("toUnreceived")}</Button></Row> : null}
           <Capped show={view.truncated} count={view.rows.length} t={t} />
           {empty ?? (
             <>

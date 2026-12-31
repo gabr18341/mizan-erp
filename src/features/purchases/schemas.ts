@@ -111,6 +111,10 @@ export const invoiceSchema = z.object({
   exchangeRate: z.string().regex(/^\d{1,12}(\.\d{1,6})?$/).optional(),
   orderId: z.uuid().optional(),
   notes: text(1000),
+  /** T013: with the invoice, or later and in stages. Absent = the page is older than the system and knows of none: it is passed on as absent */
+  receiptMode: z.enum(["immediate", "later"]).optional(),
+  /** when a later purchase is awaited; null = not known */
+  expectedArrivalDate: date.nullable().optional(),
   lines: z.array(z.object({
     itemId: z.uuid(), unitId: z.uuid(), qty: decimalText(6), unitCost: decimalText(4, true),
     /** the discount as the person typed it: a PERCENT (0 <= p < 100); the service sends the fraction (carry 4) */

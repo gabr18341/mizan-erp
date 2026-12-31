@@ -3,6 +3,7 @@ import { nameOf } from "@/features/inventory/components/format";
 import type { ReportScreenCtx } from "@/features/inventory/components/reports/views-reports";
 import { shellBranch } from "@/lib/branch/current-branch";
 import { searchOf } from "@/lib/inventory/reports";
+import { canReadGoodsReceipts } from "@/lib/nav/sections";
 import type { ShellData } from "@/types/platform";
 
 type Sp = Record<string, string | string[] | undefined>;
@@ -22,5 +23,5 @@ export async function stockScope(shell: ShellData, sp: Sp): Promise<{ branchId: 
 /** The screen context of a report page: the shell's branch (R42, one source of truth), how the scope reads, the cost permission hint. */
 export async function reportCtx(shell: ShellData, companyId: string, sp: Sp, path: string): Promise<ReportScreenCtx> {
   const { branchId, scopeLabel, locale } = await stockScope(shell, sp);
-  return { companyId, companyName: shell.company.name, locale, costView: shell.can.costView, branchId, scopeLabel, path, search: searchOf(sp) };
+  return { companyId, companyName: shell.company.name, locale, costView: shell.can.costView, branchId, scopeLabel, path, search: searchOf(sp), unreceived: canReadGoodsReceipts(shell.can) };
 }

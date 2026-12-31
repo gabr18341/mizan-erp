@@ -30,7 +30,7 @@ type Rpc = { data: Json | null; error: PostgrestError | null; status?: number };
  * Runs one RPC with the user's session client (RLS and in-RPC authorization apply). Warnings the RPC returns inside its payload
  * (`warnings: [{code, ...}]`, e.g. RATE_STALE) are lifted into the ActionResult.
  */
-async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Json>> {
+async function call(run: (db: Db) => PromiseLike<Rpc>, lost?: (e: PostgrestError, status?: number) => boolean): Promise<ActionResult<Json>> {
   const db = await createServerClient();
   const { data, error, status } = await run(db);
   if (error) {
@@ -38,7 +38,7 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
     const mapped = toActionError({ ...error, status });
     // Never log arguments or details: they can hold names and prices.
     if (mapped.code === "UNKNOWN") console.error("rpc failed", { code: error.code, status });
-    return fail(mapped.code, mapped.detail);
+    return mapped.code === "UNKNOWN" && lost?.(error, status) ? fail("UNKNOWN", { reason: "network" }) : fail(mapped.code, mapped.detail);
   }
   const raw = (data as { warnings?: unknown } | null)?.warnings;
   const warnings: Warning[] = Array.isArray(raw)
@@ -46,6 +46,12 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
     : [];
   return ok(data ?? null, warnings);
 }
+
+/**
+ * No judgement of the database came back: a cut connection (status 0), a gateway's page (no code), or an API that lost the database. What was asked may have been
+ * done. An error with the database's own code undid all of it. For the receipt note alone (T013): its form then sends the same request again.
+ */
+const noAnswer = (e: PostgrestError, status?: number): boolean => !status || !e.code || /^(PGRST00\d|08...|57P..|40003)$/.test(e.code);
 
 /** A numeric as the API returns it (number or string) in plain decimal text without trailing zeros: 24.000000 -> "24". */
 export function plain(v: number | string | null | undefined): string | null {
@@ -530,6 +536,12 @@ export const stockRepo = {
     });
   },
 
+  // T013: receipts of purchases
+  receiptNotePost: (companyId: string, note: Json) => call((db) => db.rpc("receipt_note_post", { p_company_id: companyId, p_note: note }), noAnswer),
+  receiptNoteReverse: (companyId: string, noteId: string, reason: string, requestId: string) =>
+    call((db) => db.rpc("receipt_note_reverse", { p_company_id: companyId, p_note_id: noteId, p_reason: reason, p_request_id: requestId })),
+  receiptLoad: (companyId: string, invoiceId: string) => call((db) => db.rpc("receipt_load", { p_company_id: companyId, p_invoice_id: invoiceId })),
+  unreceived: (companyId: string, filters: Json) => call((db) => db.rpc("report_unreceived_purchases", { p_company_id: companyId, p_filters: filters })),
   /** One receipt paper of a purchase under RLS: who receives goods in the branch, or reads its purchases (T013). */
   async receiptNote(companyId: string, id: string): Promise<ReceiptNote | null> {
     const db = await createServerClient();

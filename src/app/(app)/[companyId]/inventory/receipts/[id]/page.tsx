@@ -21,10 +21,13 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   if (!uuidParam(id)) notFound();
   const note = await stockService.receiptNote(companyId, id);
   if (!note) notFound();
-  // the goods came in with the invoice: its slip in this warehouse has them, the invoice's number and the supplier's name (a storekeeper reads neither table)
-  const [slip, letterhead] = await Promise.all([
-    stockService.slip(companyId, { sourceType: "purchase_invoice", sourceId: note.invoiceId, warehouseId: note.warehouseId, direction: "in" }), companyLetterhead(companyId),
+  // what came in with it is its slip, with the invoice's number and the supplier's name (a storekeeper reads neither table): of the goods of an invoice that brought them, the invoice's in this warehouse
+  const later = note.kind === "later";
+  const [slip, letterhead, load] = await Promise.all([
+    stockService.slip(companyId, { sourceType: later ? "receipt_note" : "purchase_invoice", sourceId: later ? note.id : note.invoiceId, warehouseId: note.warehouseId, direction: "in" }), companyLetterhead(companyId),
+    later && loaded.shell.can.goodsReceiptPost ? stockService.receiptLoad(companyId, note.invoiceId) : null,
   ]);
   if (!slip.ok) return refused(slip);
-  return <ReceiptNoteView ctx={loaded.ctx} note={note} slip={slip.data} letterhead={letterhead} />;
+  return <ReceiptNoteView ctx={loaded.ctx} note={note} slip={slip.data} letterhead={letterhead}
+    moreToReceive={!!load?.ok && load.data.status === "posted" && load.data.warehouses.length > 0} />;
 }

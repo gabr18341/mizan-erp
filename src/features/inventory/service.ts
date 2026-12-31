@@ -25,6 +25,11 @@ import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/r
 import { countReviewFromRpc } from "@/lib/inventory/counts";
 import type { CountReview, DocNames, WarehouseOption } from "@/types/stock";
 import type { VoucherDetail, VoucherDirection, VoucherFilters, VoucherList, VoucherReason } from "@/types/voucher";
+import { unreceivedQuery } from "@/lib/inventory/receipts";
+import type { UnreceivedFilterKey } from "@/lib/inventory/receipts";
+import { readReceiptLoad, readUnreceived, unreceivedRpcFilters } from "./receipt-read";
+import type { ReceiptLoad, ReceiptNoteInput, UnreceivedFilters, UnreceivedList } from "@/types/receipt";
+import type { PriceSuggestion } from "@/types/purchases";
 import { readDeliveryLoad, readUndelivered, undeliveredRpcFilters } from "./delivery-read";
 import type { DeliveryLoad, DeliveryNoteInput, UndeliveredFilters, UndeliveredList } from "@/types/delivery";
 import { readSlips, slipRpcFilters } from "./slip-read";
@@ -491,6 +496,31 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
     reverseDelivery: async (i: { companyId: string; noteId: string; reason: string; requestId: string }): Res =>
       doneIf(await repo.deliveryNoteReverse(i.companyId, i.noteId, i.reason, i.requestId), i.noteId, ["reversed"]),
 
+    // ---------------------------------------------------------------- receipts of purchases (T013)
+    /** What is still to arrive of a purchase, by warehouse. */
+    async receiptLoad(companyId: string, invoiceId: string): Promise<ActionResult<ReceiptLoad>> {
+      const res = await repo.receiptLoad(companyId, invoiceId);
+      if (!res.ok) return res;
+      const d = readReceiptLoad(res.data);
+      return d ? ok(d) : fail("NOT_FOUND");
+    },
+    async unreceived(companyId: string, f: UnreceivedFilters): Promise<ActionResult<UnreceivedList>> {
+      const res = await repo.unreceived(companyId, unreceivedRpcFilters(f));
+      return res.ok ? ok(readUnreceived(res.data)) : res;
+    },
+    /** receipt_note_post: {id, number}, and the new sale prices to look at (the server gives them to who sees costs alone); a repeat after a lost answer is the first note. */
+    async postReceipt(i: ReceiptNoteInput): Promise<ActionResult<{ id: string; number: string; suggestions: PriceSuggestion[] }>> {
+      const res = await nameRecorded(await repo.receiptNotePost(i.companyId, compact({
+        request_id: i.requestId, invoice_id: i.invoiceId, warehouse_id: i.warehouseId, note_date: i.noteDate, delivered_by: i.deliveredBy, notes: i.notes,
+        lines: i.lines.map((l) => compact({ invoice_line_id: l.invoiceLineId, unit_id: l.unitId, qty: l.qty, batch_no: l.batchNo, expiry_date: l.expiryDate })),
+      })), () => repo.recordedUnder("receipt_notes", i.companyId, i.requestId));
+      if (!res.ok) return res;
+      const d = res.data as { id: string; number: string; price_suggestions?: PriceSuggestion[] | null };
+      return ok({ id: d.id, number: d.number, suggestions: Array.isArray(d.price_suggestions) ? d.price_suggestions : [] }, res.warnings);
+    },
+    reverseReceipt: async (i: { companyId: string; noteId: string; reason: string; requestId: string }): Res =>
+      doneIf(await repo.receiptNoteReverse(i.companyId, i.noteId, i.reason, i.requestId), i.noteId, ["reversed"]),
+
     /** Who may have recorded a slip, by user id. */
     people: (companyId: string) => repo.people(companyId),
     async voucherReasons(companyId: string, f: { direction?: VoucherDirection; activeOnly?: boolean } = {}): Promise<ActionResult<VoucherReason[]>> {
@@ -670,6 +700,20 @@ export async function askUndelivered(companyId: string, sp: Record<string, strin
   const first = (k: string) => { const v = sp[k]; return (Array.isArray(v) ? v[0] : v)?.trim() || undefined; };
   const raw = { warehouse: first("warehouse"), customer: first("customer"), item: first("item"), days: first("days") };
   const filters: UndeliveredFilters = { branchId, warehouseId: query.warehouseId, customerId: query.customerId, itemId: item?.id, minDays: query.minDays, after: query.after };
+  return { query, raw, filtered, refused, filters, warehouses };
+}
+
+/** What the address of «مشتريات لم تُستلم» asks for, checked the same way for the page and for its Excel file, as askSlips. */
+export async function askUnreceived(companyId: string, sp: Record<string, string | string[] | undefined>, branchId: string | null) {
+  const { query, errors, filtered } = unreceivedQuery(sp);
+  const [all, item] = await Promise.all([stockService.warehousesWithInactive(companyId), query.itemCode ? reportService.itemByCode(companyId, query.itemCode) : Promise.resolve(null)]);
+  const warehouses = all.filter((w) => !branchId || w.branchId === branchId);
+  const refused: Partial<Record<UnreceivedFilterKey | "after", Exclude<SlipRefusal, "toBeforeFrom">>> = { ...errors };
+  if (query.warehouseId && !warehouses.some((w) => w.id === query.warehouseId)) refused.warehouse = "otherWarehouse";
+  if (query.itemCode && !item) refused.item = "noItem";
+  const first = (k: string) => { const v = sp[k]; return (Array.isArray(v) ? v[0] : v)?.trim() || undefined; };
+  const raw = { warehouse: first("warehouse"), supplier: first("supplier"), item: first("item"), days: first("days") };
+  const filters: UnreceivedFilters = { branchId, warehouseId: query.warehouseId, supplierId: query.supplierId, itemId: item?.id, minDays: query.minDays, after: query.after };
   return { query, raw, filtered, refused, filters, warehouses };
 }
 

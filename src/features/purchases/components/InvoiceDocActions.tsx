@@ -25,11 +25,12 @@ import { PriceSuggestions } from "./PriceSuggestions";
  * cancelled with a reason (refused when its goods were sold, it was paid or returned: the message says which and where). The price
  * suggestions of a post made here are shown under it.
  */
-export function InvoiceDocActions({ companyId, invoiceId, number, status, supplierId, canPost, canCancel, canPrices, canItems, names, usdRate }: {
-  companyId: string; invoiceId: string; /** null: a draft has none */ number: string | null; status: "draft" | "posted" | "cancelled"; supplierId: string; canPost: boolean; canCancel: boolean;
+export function InvoiceDocActions({ companyId, invoiceId, number, status, later = false, supplierId, canPost, canCancel, canPrices, canItems, names, usdRate }: {
+  companyId: string; invoiceId: string; /** null: a draft has none */ number: string | null; status: "draft" | "posted" | "cancelled"; /** T013: its goods come in by receipt notes, not with it */ later?: boolean; supplierId: string; canPost: boolean; canCancel: boolean;
   canPrices: boolean; canItems: boolean; names: [string, string][]; usdRate: string | null;
 }) {
   const t = useTranslations("purchases.invoice");
+  const tr = useTranslations("purchases.receipt");
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
   const c = useTranslations("common");
@@ -60,9 +61,9 @@ export function InvoiceDocActions({ companyId, invoiceId, number, status, suppli
       ids.reset();
       const d = res.data as { price_suggestions?: PriceSuggestion[] } | null;
       setSuggestions(Array.isArray(d?.price_suggestions) ? d.price_suggestions : []);
-      const posted = res.data as { number?: string; replayed?: boolean } | null;
+      const posted = res.data as { number?: string; replayed?: boolean; receipt_mode?: string } | null;
       const doc = ofThisPage(invoiceId, String(posted?.number ?? t("draftTitle")));
-      notify.success(t(posted?.replayed === true ? "postedAgain" : "posted", { number: String(posted?.number ?? "") }), { doc });
+      notify.success((posted?.replayed !== true && posted?.receipt_mode === "later" ? tr : t)(posted?.replayed === true ? "postedAgain" : "posted", { number: String(posted?.number ?? "") }), { doc });
       notify.warnings(res.warnings.map((w) => purchaseWarning(tp, w)), doc, { op: "post" });
       refresh();
       return;
@@ -93,10 +94,10 @@ export function InvoiceDocActions({ companyId, invoiceId, number, status, suppli
         {status === "draft" && canPost ? <Button variant="primary" pending={pending === "post" || settling} pendingLabel={t("posting")} onClick={() => void post()}>{t("post")}</Button> : null}
         {status !== "cancelled" && canCancel ? <Button variant="danger" disabled={pending !== null || settling} onClick={() => setConfirm(true)}>{status === "draft" ? t("cancelDraft") : t("cancel")}</Button> : null}
       </Actions>
-      <ConfirmDialog open={confirm} tone="danger" title={status === "draft" ? t("cancelDraftTitle") : t("cancelTitle")} description={status === "draft" ? undefined : t("cancelWarning")}
+      <ConfirmDialog open={confirm} tone="danger" title={status === "draft" ? t("cancelDraftTitle") : t("cancelTitle")} description={status === "draft" ? undefined : (later ? tr : t)("cancelWarning")}
         onClose={() => setConfirm(false)} onConfirm={() => void cancel()} confirmLabel={t("cancelConfirm")} cancelLabel={c("cancel")} pending={pending === "cancel"}
         reason={status === "posted" ? { label: t("cancelReason"), value: reason, onChange: setReason, required: true } : undefined}>
-        <Text>{status === "draft" ? t("cancelDraftDetail") : t("cancelDetail")}</Text>
+        <Text>{status === "draft" ? t("cancelDraftDetail") : (later ? tr : t)("cancelDetail")}</Text>
       </ConfirmDialog>
     </Stack>
   );

@@ -146,14 +146,17 @@ select 'cost', i.code, k.avg_cost_base, k.last_cost_base, k.stock_value_base fro
 select 'balance', i.code, w.code, b.batch_no, s.qty from public.stock_balances s join public.items i on i.id = s.item_id join public.warehouses w on w.id = s.warehouse_id left join public.batches b on b.id = s.batch_id order by (select n from tests.cmp_co o where o.id = s.company_id), 2, 3, 4;
 select 'entry', e.number, e.entry_date, e.source_type, e.status, e.description, l.line_no, a.code, l.debit, l.credit, l.currency, l.amount_currency, l.exchange_rate, l.party_type, l.memo
   from public.journal_entries e join public.journal_lines l on l.entry_id = e.id join public.accounts a on a.id = l.account_id order by (select n from tests.cmp_co o where o.id = e.company_id), e.number, l.line_no;
-select 'invoice', to_jsonb(i)::text from public.purchase_invoices i order by (select n from tests.cmp_co o where o.id = i.company_id), i.number, i.total, i.created_at;
+-- the columns T013 added say «immediate» and nothing else (checked at the end), so they are not printed
+select 'invoice', (to_jsonb(i) - 'receipt_mode' - 'expected_arrival_date' - 'transit_account_id')::text from public.purchase_invoices i order by (select n from tests.cmp_co o where o.id = i.company_id), i.number, i.total, i.created_at;
 select 'line', (to_jsonb(l) - 'warehouse_id')::text from public.purchase_invoice_lines l join public.purchase_invoices i on i.id = l.invoice_id order by (select n from tests.cmp_co o where o.id = l.company_id), i.number, i.total, l.line_no;
 select 'returned', to_jsonb(i)::text from public.purchase_returns i order by (select n from tests.cmp_co o where o.id = i.company_id), i.number;
 select 'returned line', to_jsonb(l)::text from public.purchase_return_lines l join public.purchase_returns i on i.id = l.return_id order by (select n from tests.cmp_co o where o.id = l.company_id), i.number, l.line_no;
 select 'order line', o.number, o.status, l.line_no, l.received_qty from public.purchase_order_lines l join public.purchase_orders o on o.id = l.order_id order by (select n from tests.cmp_co c where c.id = l.company_id), o.number, l.line_no;
 select 'settled', v.number, a.document_type, coalesce(pi.number, '-'), a.amount from public.voucher_allocations a join public.vouchers v on v.id = a.voucher_id left join public.purchase_invoices pi on pi.id = a.document_id order by (select n from tests.cmp_co c where c.id = a.company_id), v.number, 3, 4, a.amount;
 select 'sequence', s.doc_type, s.prefix, s.next_value from public.document_sequences s where s.doc_type <> 'grn' order by (select n from tests.cmp_co c where c.id = s.company_id), s.doc_type, s.next_value;
-select 'audit', l.table_name, l.action, count(*) from audit.log l where l.company_id in (select id from tests.cmp_co) and l.table_name not in ('receipt_notes', 'receipt_note_lines') and coalesce(l.new_data ->> 'doc_type', '') <> 'grn' group by 2, 3, l.company_id order by (select n from tests.cmp_co c where c.id = l.company_id), 2, 3;
+select 'audit', l.table_name, l.action, count(*) from audit.log l where l.company_id in (select id from tests.cmp_co) and l.table_name not in ('receipt_notes', 'receipt_note_lines') and coalesce(l.new_data ->> 'doc_type', '') <> 'grn'
+   and coalesce(l.new_data ->> 'system_key', l.new_data ->> 'key', '') <> 'purchases_in_transit'      -- a new company's chart has T013's account
+ group by 2, 3, l.company_id order by (select n from tests.cmp_co c where c.id = l.company_id), 2, 3;
 do $$
 declare c record; f text; v jsonb;
 begin
@@ -175,6 +178,8 @@ select w from tests.cmp_log where w like 'report %' order by n;
 do $$
 declare bad int; n int;
 begin
+  select count(*) into bad from public.purchase_invoices i where coalesce(to_jsonb(i) ->> 'receipt_mode', 'immediate') <> 'immediate' or to_jsonb(i) ->> 'transit_account_id' is not null;
+  if bad > 0 then raise exception 'cmp: % purchases are not immediate', bad; end if;
   if to_regclass('public.receipt_notes') is null then raise notice 'cmp: a database before T013: no papers'; return; end if;
   execute $q$ select count(*) filter (where p.notes <> 1 or not p.ok), count(*) from (
      select i.id, (select count(*) from public.receipt_notes g where g.invoice_id = i.id) as notes,

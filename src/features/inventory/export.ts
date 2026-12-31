@@ -6,6 +6,7 @@ import type { ItemListRow } from "@/types/inventory";
 import { COMPANY_TZ, todayIso } from "@/lib/date/dates";
 import { slipDocument } from "@/lib/inventory/slips";
 import type { UndeliveredRow } from "@/types/delivery";
+import type { UnreceivedRow } from "@/types/receipt";
 import type { SlipRow } from "@/types/slip";
 import type { Person } from "@/types/stock";
 import { IMPORT_KEYS, HEADERS } from "./components/import-columns";
@@ -69,6 +70,21 @@ export function undeliveredTable(rows: UndeliveredRow[], ctx: { locale: string; 
     header: ["customer", "invoice", "date", "days", "code", "item", "warehouse", "unit", "sold", "delivered", "cancelled", "remaining"].map(col),
     rows: rows.map((r): CsvCell[] => [r.customer, { text: r.invoiceNumber }, r.invoiceDate, r.days, { text: r.code }, name(r.nameAr, r.nameEn), name(r.warehouseAr, r.warehouseEn), name(r.unitAr, r.unitEn),
       r.sold, r.delivered, r.cancelled, r.remaining]),
+  };
+}
+
+/** The most lines one file of «مشتريات لم تُستلم» holds (T013). */
+export const UNRECEIVED_EXPORT_CAP = 5_000;
+export const UNRECEIVED_EXPORT_PAGE = 500;
+
+/** The Excel (CSV) table of «مشتريات لم تُستلم»: the page's columns and what arrived of each line. Quantities only, whoever asks: the file carries no money. */
+export function unreceivedTable(rows: UnreceivedRow[], ctx: { locale: string; t: Tr }) {
+  const col = (k: string) => ctx.t(`columns.${k}`);
+  const name = (nameAr: string, nameEn: string | null) => nameOf({ nameAr, nameEn }, ctx.locale);
+  return {
+    header: ["supplier", "invoice", "date", "expected", "days", "code", "item", "warehouse", "unit", "ordered", "received", "remaining"].map(col),
+    rows: rows.map((r): CsvCell[] => [r.supplier, { text: r.invoiceNumber }, r.invoiceDate, r.expectedDate ?? "", r.days, { text: r.code }, name(r.nameAr, r.nameEn), name(r.warehouseAr, r.warehouseEn), name(r.unitAr, r.unitEn),
+      r.ordered, r.received, r.remaining]),
   };
 }
 
