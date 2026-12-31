@@ -26,6 +26,8 @@ export type FabStrings = {
   peekMsg: string;
   peekCard: string;
   peekCta: string;
+  /** Accessible name of the preview's close button. */
+  peekClose: string;
 };
 
 export const fab: Record<Locale, FabStrings> = {
@@ -50,6 +52,7 @@ export const fab: Record<Locale, FabStrings> = {
     peekMsg: "فاتورتك جاهزة، اضغط لفتحها.",
     peekCard: "INV-000123 · SDG 85,000",
     peekCta: "جرّبها معنا على واتساب",
+    peekClose: "إغلاق الرسالة المصغّرة",
   },
   en: {
     open: "Chat with us on WhatsApp",
@@ -72,5 +75,6 @@ export const fab: Record<Locale, FabStrings> = {
     peekMsg: "Your invoice is ready, tap to open it.",
     peekCard: "INV-000123 · SDG 85,000",
     peekCta: "Try it with us on WhatsApp",
+    peekClose: "Close the message preview",
   },
 };
