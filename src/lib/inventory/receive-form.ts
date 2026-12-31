@@ -6,7 +6,7 @@
 //  * a line that is done meanwhile stays, with nothing left of it: what the person sees, and what a refusal names, does not disappear.
 import type { ActionResult, ErrorCode } from "@/lib/actions/result";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
-import type { ReceiptLine, ReceiptLoad, ReceiptNoteInput, ReceiptWarehouse } from "@/types/receipt";
+import type { ReceiptLine, ReceiptLoad, ReceiptWarehouse } from "@/types/receipt";
 import { firstPart } from "./receipts";
 import type { ReceiptPart } from "./receipts";
 
@@ -43,42 +43,13 @@ export function reread(form: ReceiveForm, load: ReceiptLoad): ReceiveForm {
   // the form stands on a warehouse that had nothing to open, and has now
   const back = load.warehouses.find((x) => x.warehouseId === form.chosen);
   if (back && !opened[back.warehouseId]) opened[back.warehouseId] = { ...back, lines: [], parts: {} };
-  return { chosen: form.chosen, opened: Object.fromEntries(Object.entries(opened).map(([id, w]) => {
+  return { chosen: form.chosen, opened: Object.fromEntries(Object.entries(opened).flatMap(([id, w]) => {
     const now = load.warehouses.find((x) => x.warehouseId === id);
-    const more = (now?.lines ?? []).filter((x) => !w.parts[x.invoiceLineId]);
-    return [id, { ...w, earliestDate: now?.earliestDate ?? w.earliestDate,
-      lines: [...w.lines.map((l) => follow(l, now?.lines.find((x) => x.invoiceLineId === l.invoiceLineId) ?? null)), ...more],
-      parts: { ...w.parts, ...Object.fromEntries(more.map((l) => [l.invoiceLineId, [{ ...firstPart(l), qty: "" }]])) } }];
-  })) };
-}
-
-/**
- * The form as a kept request left it: its quantities, whatever is left now. The server names only what is still to arrive, so a line, or the warehouse, that this very
- * request may have finished stands under `gone` until it is judged. `gone` null = the request recorded nothing: only what can still be received comes back.
- */
-export function restored(load: ReceiptLoad, body: ReceiptNoteInput, gone: { nameAr: string; nameEn: string | null } | null): ReceiveForm | null {
-  const id = body.warehouseId;
-  const now = load.warehouses.find((x) => x.warehouseId === id) ?? (gone && { ...gone, warehouseId: id, earliestDate: null, lines: [] });
-  if (!now) return null;
-  const parts: Record<string, ReceiptPart[]> = Object.fromEntries(now.lines.map((l) => [l.invoiceLineId, []]));
-  const lines = [...now.lines];
-  body.lines.forEach((l, i) => {
-    if (!parts[l.invoiceLineId]) {
-      if (!gone) return;
-      parts[l.invoiceLineId] = [];
-      lines.push({ ...gone, invoiceLineId: l.invoiceLineId, lineNo: 0, itemId: "", code: "", unitId: l.unitId, units: [{ unitId: l.unitId, nameAr: "", nameEn: null, factor: "1", allowsFractions: true }],
-        ordered: "", received: "", short: "0", remaining: "0", remainingBase: "0", trackBatches: !!l.batchNo });
-    }
-    parts[l.invoiceLineId].push({ key: `k${i}`, unitId: l.unitId, qty: l.qty, batchNo: l.batchNo ?? "", expiryDate: l.expiryDate ?? "" });
-  });
-  for (const l of now.lines) if (parts[l.invoiceLineId].length === 0) parts[l.invoiceLineId].push({ ...firstPart(l), qty: "" });
-  return { chosen: id, opened: { [id]: { ...now, lines, parts } } };
-}
-/** The request was judged: what stood on the screen for its sake alone leaves. */
-export function settled(form: ReceiveForm): ReceiveForm {
-  return { chosen: form.chosen, opened: Object.fromEntries(Object.entries(form.opened).flatMap(([id, w]) => {
-    const lines = w.lines.filter((l) => l.itemId !== "");
-    return lines.length > 0 ? [[id, { ...w, lines, parts: Object.fromEntries(lines.map((l) => [l.invoiceLineId, w.parts[l.invoiceLineId]])) }]] : [];
+    const more = (now?.lines ?? []).filter((x) => !w.lines.some((l) => l.itemId && l.invoiceLineId === x.invoiceLineId));
+    // what stood on the screen for a kept request alone (restored) leaves: it was judged
+    const lines = [...w.lines.filter((l) => l.itemId).map((l) => follow(l, now?.lines.find((x) => x.invoiceLineId === l.invoiceLineId) ?? null)), ...more];
+    return lines.length === 0 ? [] : [[id, { ...w, earliestDate: now?.earliestDate ?? w.earliestDate, lines,
+      parts: { ...w.parts, ...Object.fromEntries(more.map((l) => [l.invoiceLineId, [{ ...firstPart(l), qty: "" }]])) } }]];
   })) };
 }
 

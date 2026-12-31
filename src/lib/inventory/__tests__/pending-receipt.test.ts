@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { ReceiptNoteInput } from "@/types/receipt";
-import { dropPending, findPending, keepPending } from "../pending-receipt";
+import { findPending } from "../kept-receipt";
+import { dropPending, keepPending } from "../pending-receipt";
 
 const id = (n: number) => `aaaaaaaa-0000-4000-8000-00000000000${n}`;
 const [C, REQ, INV, W, W2, ME, OTHER, LINE, PC] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
 const body = (x: Partial<ReceiptNoteInput> = {}): ReceiptNoteInput => ({ companyId: C, requestId: REQ, invoiceId: INV, warehouseId: W, by: ME, noteDate: "2027-01-02", deliveredBy: "", notes: "", lines: [{ invoiceLineId: LINE, unitId: PC, qty: "4" }], ...x });
-const box = (): Storage => { const m = new Map<string, string>(); return { get length() { return m.size; }, key: (i: number) => [...m.keys()][i] ?? null, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), clear: () => m.clear() }; };
+/** as a browser's: its entries are its own keys */
+const box = (): Storage => {
+  const s = {} as Record<string, string>;
+  const own = (value: unknown) => ({ value, enumerable: false });
+  return Object.defineProperties(s, { length: { get: () => Object.keys(s).length }, key: own((i: number) => Object.keys(s)[i] ?? null), getItem: own((k: string) => s[k] ?? null), setItem: own((k: string, v: string) => { s[k] = v; }), removeItem: own((k: string) => { delete s[k]; }) }) as unknown as Storage;
+};
 const at = (x: object = {}) => ({ companyId: C, invoiceId: INV, warehouseId: W as string | null, userId: ME, ...x });
 
 describe("a request whose answer was lost, kept for the tab", () => {
@@ -35,7 +41,7 @@ describe("a request whose answer was lost, kept for the tab", () => {
     const s = box();
     keepPending(s, { body: body(), lost: true });
     const key = s.key(0)!, good = JSON.parse(s.getItem(key)!);
-    for (const bad of ["{", "null", "[]", '"x"', JSON.stringify({ lost: true }), JSON.stringify({ ...good, lost: "yes" }), ...[{ by: OTHER }, { warehouseId: W2 }, { requestId: "x" }, { lines: [] }, { lines: [null] }, { lines: [{ invoiceLineId: LINE, unitId: PC, qty: 4 }] }, { lines: [{ invoiceLineId: LINE, unitId: PC, qty: "4", batchNo: {} }] }, { notes: 3 }].map((x) => JSON.stringify({ ...good, body: { ...good.body, ...x } }))]) {
+    for (const bad of ["{", "null", "[]", '"x"', JSON.stringify({ lost: true }), JSON.stringify({ ...good, lost: "yes" }), ...[{ by: OTHER }, { warehouseId: W2 }, { requestId: 7 }, { lines: [] }, { lines: [null] }, { lines: [{ invoiceLineId: LINE, unitId: PC, qty: 4 }] }, { lines: [{ invoiceLineId: LINE, unitId: PC, qty: "4", batchNo: {} }] }, { notes: 3 }].map((x) => JSON.stringify({ ...good, body: { ...good.body, ...x } }))]) {
       s.setItem(key, bad);
       expect([bad, findPending(s, at()), s.length]).toEqual([bad, { mine: null, others: false }, 0]);
     }
@@ -45,7 +51,7 @@ describe("a request whose answer was lost, kept for the tab", () => {
   });
   it("no storage, a full one or a forbidden one: the form goes on without", () => {
     const no = () => { throw new Error("denied"); };
-    const broken = { get length(): number { return no(); }, key: no, getItem: no, setItem: no, removeItem: no, clear: no } as unknown as Storage;
+    const broken = new Proxy({ getItem: no, setItem: no, removeItem: no }, { ownKeys: no }) as unknown as Storage;
     for (const s of [null, broken]) {
       expect(() => { keepPending(s, { body: body(), lost: true }); dropPending(s, body()); }).not.toThrow();
       expect(findPending(s, at())).toEqual({ mine: null, others: false });

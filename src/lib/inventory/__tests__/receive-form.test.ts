@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { fail, ok } from "@/lib/actions/result";
 import type { ReceiptLine, ReceiptLoad } from "@/types/receipt";
-import { choose, hasRest, judges, openForm, reread, restored, setParts, settled } from "../receive-form";
+import { choose, hasRest, judges, openForm, reread, setParts } from "../receive-form";
+import { restored } from "../kept-receipt";
 import { receiptParts } from "../receipts";
 
 const line = (id: string, left: number, ordered = 10): ReceiptLine => ({ invoiceLineId: id, lineNo: 1, itemId: `i-${id}`, code: id, nameAr: id, nameEn: null, unitId: "pc", units: [{ unitId: "pc", nameAr: "حبة", nameEn: null, factor: "1", allowsFractions: false }],
@@ -89,13 +90,16 @@ describe("a request kept from before the page was drawn again", () => {
   it("two units or batches of a line are two parts of it", () => {
     expect(typed(restored(load({ W: { a: 6 } }), body([["a", "4"], ["a", "1"]]), gone)!, "W")).toEqual({ a: ["4", "1"] });
   });
-  it("a line, or the whole warehouse, that the server no longer names stands with its quantity until the request is judged; then it leaves", () => {
+  it("a line, or the whole warehouse, that the server no longer names stands with its quantity until the request is judged and the page read again; then it leaves", () => {
     const f = restored(load({ W: { c: 8 } }), body([["a", "10"]]), gone)!;
     expect([typed(f, "W"), f.opened.W.lines.map((l) => l.nameAr)]).toEqual([{ c: [""], a: ["10"] }, ["c", "استُلم كله"]]);
-    expect(Object.keys(settled(f).opened.W.parts)).toEqual(["c"]);
+    expect(reread(f, load({ W: { c: 8 } })).opened.W.lines.map((l) => l.invoiceLineId)).toEqual(["c"]);
+    // the note was cancelled since: the line is there again, as itself
+    expect(reread(f, load({ W: { c: 8, a: 10 } })).opened.W.lines.map((l) => [l.invoiceLineId, l.nameAr, l.remaining])).toEqual([["c", "c", "8"], ["a", "a", "10"]]);
+    expect(typed(reread(f, load({ W: { c: 8, a: 10 } })), "W")).toEqual({ c: [""], a: [""] });
     const all = restored(load({ W2: { b: 7 } }), body([["a", "10"]]), gone)!;
     expect([all.chosen, typed(all, "W")]).toEqual(["W", { a: ["10"] }]);
-    expect(settled(all)).toEqual({ chosen: "W", opened: {} });
+    expect(reread(all, load({ W2: { b: 7 } }))).toEqual({ chosen: "W", opened: {} });
   });
   it("one that surely recorded nothing is only what was typed: lines that are done are left out, and nothing comes back when none is left", () => {
     expect(typed(restored(load({ W: { c: 8 } }), body([["a", "10"], ["c", "3"]]), null)!, "W")).toEqual({ c: ["3"] });
