@@ -968,10 +968,18 @@ html[lang=ar] .co-topics li{font-family:var(--font-banzeen),var(--fd);font-weigh
 .co-done{margin-top:clamp(40px,5vw,64px);background:var(--nile);color:var(--tint);padding:clamp(32px,5vw,72px);display:grid;justify-items:start;gap:14px}
 .co-done p{color:var(--soft);max-width:36em}
 .co-done h3{font-size:clamp(28px,3.4vw,46px)}
-.co-done-ic{display:grid;place-items:center;width:64px;height:64px;background:var(--gold);color:var(--deep);margin-bottom:8px}
-.co-done-ic svg{width:36px;height:36px}
+.co-mark{width:84px;height:84px;margin:0 0 10px;overflow:visible}
+.co-mark-ground{fill:var(--gold)}
+.co-mark-frame{fill:none;stroke:var(--gold);stroke-width:3;stroke-dasharray:100}
+.co-mark-tick{fill:none;stroke:var(--deep);stroke-width:7;stroke-linecap:square;stroke-linejoin:miter;stroke-dasharray:100}
+/* seen only while it spreads */
+.co-mark-wave{fill:none;stroke:var(--gold);stroke-width:2;opacity:0}
+.co-done h3{overflow:hidden;padding-block:.16em .46em;margin-block:-.16em -.46em}
+.co-done-rise{display:block}
 .co-done .co-done-n{font:600 clamp(22px,2.4vw,30px)/1.4 var(--fd);color:var(--ice);font-variant-numeric:tabular-nums}
 .co-done-m{color:var(--ice);font-weight:600;overflow-wrap:anywhere}
+/* back on the dark ground: the light hover of the other dark sections */
+.co-done .btn.gold:hover{--hbg:var(--paper);--hfg:var(--nile);--hbd:var(--paper)}
 .co-done .ctas{margin-top:16px}
 .co-done :focus-visible{outline-color:#F3C9A6}
 
