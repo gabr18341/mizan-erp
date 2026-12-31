@@ -14,13 +14,14 @@ declare global {
   interface Window { __mzLoader?: number }
 }
 
-type Sub = "tour" | "about" | "contact";
+type Sub = "tour" | "about" | "contact" | "course";
 
 /**
  * Motion of the pages under the home page (the tour, About and Contact), in the home page's language: Lenis smooth
  * scroll, the nav that hides and turns solid, the cursor ring and magnetic buttons, headings that rise word by word, the
  * hero entering once on load and each big picture opening once. Each page adds its own moment: the tour pins the till's
  * three steps beside one window; About settles its balance level and strikes its five problems through one by one;
+ * the course page balances an entry and brings the certificate out from behind it;
  * Contact plays a short chat in its hero and fills a line through its four steps as the page scrolls.
  * The markup is complete without it; under reduced motion nothing moves and everything shows.
  */
@@ -103,7 +104,7 @@ export function SubpageEffects({ page }: { page: Sub }) {
       gsap.timeline({ defaults: { ease: "expo.out" } })
         .from(heroWords, { yPercent: hidePct, duration: 1.1, stagger: 0.06 }, 0.1)
         .from("[data-enter]", { opacity: 0, y: 26, duration: 1, stagger: 0.1, ease: "power3.out" }, 0.35)
-        .add(page === "tour" ? tourHero() : page === "about" ? aboutHero() : contactHero(), 0.45);
+        .add(page === "tour" ? tourHero() : page === "about" ? aboutHero() : page === "course" ? courseHero() : contactHero(), 0.45);
 
       /* other headings rise as they come in */
       $$(".split").forEach((h) => {
@@ -123,6 +124,7 @@ export function SubpageEffects({ page }: { page: Sub }) {
       const mm = gsap.matchMedia();
       if (page === "tour") tourMoments(mm);
       else if (page === "about") aboutMoments(mm, on);
+      else if (page === "course") courseMoments();
       else contactMoments();
       return () => mm.revert();
     });
@@ -316,7 +318,11 @@ function contactMoments() {
   gsap.set(".c-card", { y: 60, opacity: 0 });
   once(".c-cards", () => gsap.to(".c-card", { y: 0, opacity: 1, duration: 1, stagger: 0.1, ease: "expo.out" }));
 
-  /* next steps: the line fills with the scroll and each step lights as the line reaches it */
+  stepsLine();
+}
+
+/** Four steps on a line (Contact, the course): it fills with the scroll and each step lights as the line reaches it. */
+function stepsLine() {
   const track = $(".c-track");
   const steps = $$(".c-step");
   if (!track) return;
@@ -330,4 +336,23 @@ function contactMoments() {
       steps.forEach((s, i) => s.classList.toggle("on", st.progress >= (i / (steps.length - 1)) * 0.96));
     },
   });
+}
+
+/* ---------- the ERP course ---------- */
+
+/** The course's hero: the entry comes in line by line and balances, then the certificate slides out from behind it. */
+function courseHero() {
+  const dir = document.dir === "rtl" ? -1 : 1;
+  return gsap.timeline()
+    .from(".co-entry", { opacity: 0, y: 60, duration: 1.1, ease: "expo.out" }, 0)
+    .from(".co-line", { opacity: 0, x: -24 * dir, duration: 0.6, stagger: 0.25, ease: "power3.out" }, 0.45)
+    .from(".co-total", { opacity: 0, duration: 0.5 }, 1.1)
+    .from(".co-ok", { opacity: 0, scale: 0.9, duration: 0.5, ease: "back.out(2)" }, 1.4)
+    .from(".co-cert", { y: 90, rotation: 0, opacity: 0, duration: 1.2, ease: "expo.out" }, 1.55);
+}
+
+function courseMoments() {
+  gsap.set(".co-topics>li", { y: 40, opacity: 0 });
+  ScrollTrigger.create({ trigger: ".co-topics", start: "top 80%", once: true, onEnter: () => gsap.to(".co-topics>li", { y: 0, opacity: 1, duration: 0.9, stagger: 0.07, ease: "expo.out" }) });
+  stepsLine();
 }

@@ -11,12 +11,14 @@ the Supabase CLI, logged in as the owner, linked to the production project (`sup
 in a file in the repository):
 
 ```
-supabase db dump --linked --schema public,audit,private --data-only -f mizan-data-$(date +%Y%m%d).sql
-supabase db dump --linked --schema public,audit,private -f mizan-schema-$(date +%Y%m%d).sql
+supabase db dump --linked --schema public,audit,private,marketing --data-only -f mizan-data-$(date +%Y%m%d).sql
+supabase db dump --linked --schema public,audit,private,marketing -f mizan-schema-$(date +%Y%m%d).sql
 ```
 
 - `--data-only` is the data; the second file is the schema of the same moment (the migrations rebuild it too, but the dump proves what
   production actually had). Both are read-only on production.
+- `marketing` (the course sign-ups, `docs/ops/marketing-course.md`) belongs in the list from migration `20270201000001` on; leave it out before that. Restoring its schema
+  needs the role `marketing_writer` first (roles are not in a dump): apply the migrations, or create the role.
 - `auth` is not in the dump (it is not in `--schema`): users, sessions and authenticators live in Supabase Auth. Until Pro, an account
   lost with the project cannot be restored from these files; the members would sign up again with the same address and be re-invited.
 - Storage files (logos, receipt images, subscription receipts) are not in the dump. Download the buckets from the dashboard monthly, or
