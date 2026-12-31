@@ -305,6 +305,7 @@ export const receiptNoteSchema = z.object({
   lines: z.array(z.object({ invoiceLineId: z.uuid(), unitId: z.uuid(), qty: deliveredQty, batchNo: z.string().trim().min(1).max(60).optional(), expiryDate: day.optional() })).min(1).max(200),
 });
 export const receiptReverseSchema = deliveryReverseSchema;
+export const receiptRequestQuerySchema = z.object({ company: z.uuid(), invoice: z.uuid(), request: z.uuid() });
 export const availableQuerySchema = z.object({ company: z.uuid(), items: z.array(z.uuid()).min(1).max(200), warehouses: z.array(z.uuid()).min(1).max(20) });
 
 export const itemStockQuerySchema = z.object({ company: z.uuid(), item: z.uuid(), warehouse: z.uuid() });

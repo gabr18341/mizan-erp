@@ -28,7 +28,7 @@ import type { VoucherDetail, VoucherDirection, VoucherFilters, VoucherList, Vouc
 import { unreceivedQuery } from "@/lib/inventory/receipts";
 import type { UnreceivedFilterKey } from "@/lib/inventory/receipts";
 import { readReceiptLoad, readUnreceived, unreceivedRpcFilters } from "./receipt-read";
-import type { ReceiptLoad, ReceiptNoteInput, UnreceivedFilters, UnreceivedList } from "@/types/receipt";
+import type { ReceiptLoad, ReceiptNoteInput, RequestNote, UnreceivedFilters, UnreceivedList } from "@/types/receipt";
 import type { PriceSuggestion } from "@/types/purchases";
 import { readDeliveryLoad, readUndelivered, undeliveredRpcFilters } from "./delivery-read";
 import type { DeliveryLoad, DeliveryNoteInput, UndeliveredFilters, UndeliveredList } from "@/types/delivery";
@@ -517,6 +517,18 @@ export function makeStockService(repo: StockRepo, inv: InventoryRepo) {
       if (!res.ok) return res;
       const d = res.data as { id: string; number: string; price_suggestions?: PriceSuggestion[] | null };
       return ok({ id: d.id, number: d.number, suggestions: Array.isArray(d.price_suggestions) ? d.price_suggestions : [] }, res.warnings);
+    },
+    /**
+     * The note a request made; null = none, and that is proven: receipt_load names every note of the purchase, whoever asks, and this member looked into each of them. One
+     * that could not be seen (a right taken away meanwhile, a list cut short) proves nothing, and is not called «none».
+     */
+    async receiptUnder(companyId: string, invoiceId: string, requestId: string): Promise<ActionResult<{ recorded: RequestNote | null }>> {
+      const [seen, load] = await Promise.all([repo.receiptRequests(companyId, invoiceId), repo.receiptLoad(companyId, invoiceId)]);
+      const note = seen.find((n) => n.requestId === requestId);
+      if (note) return ok({ recorded: { id: note.id, label: note.label, status: note.status, goods: await repo.receiptGoods(companyId, note.id) } });
+      if (!load.ok) return load;
+      const all = (load.data as { notes?: { id: string }[] } | null)?.notes;
+      return Array.isArray(all) && all.every((n) => seen.some((x) => x.id === n.id)) ? ok({ recorded: null }) : fail("UNKNOWN", { reason: "unproven" });
     },
     reverseReceipt: async (i: { companyId: string; noteId: string; reason: string; requestId: string }): Res =>
       doneIf(await repo.receiptNoteReverse(i.companyId, i.noteId, i.reason, i.requestId), i.noteId, ["reversed"]),

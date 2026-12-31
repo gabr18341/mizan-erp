@@ -367,3 +367,278 @@ test("on paper, a later receipt says its purchase and what is left, no price", a
   expect(await page.locator("body").innerText()).not.toMatch(MONEY);
   expect(pdfStats(await page.pdf({ preferCSSPageSize: true })).pages).toBe(1);
 });
+
+// ---------------------------------------------------------------- what became of a request without an answer (P2-20, 21, 22), and the session's dialog (PX-10, 11, 12)
+type Sent = { requestId: string; lines: { qty: string }[] };
+/** What the server says of a request: `is` null = no note of it, a note, "down" = no clear answer. */
+type Became = { id: string; label: string; status: string; goods: object[] } | null | "down";
+const NOTE = { id: "aaaaaaaa-0000-4000-8000-00000000000a", label: "GRN-MAIN-000099", status: "posted", goods: [{ nameAr: SUGAR, nameEn: null, qty: "3", unitAr: "كرتونة", unitEn: null }] };
+/** A signed-in member's form: its sends are lost, the session answers `session`, and the server's word on a request is `now.is`. */
+async function kept(page: Page, now: { is: Became }) {
+  const asked: string[] = [];
+  await page.route("**/api/pos/session", (r) => r.fulfill({ json: { ok: true } }));
+  await page.route("**/api/inventory/receipts/request?**", (r) => {
+    asked.push(new URL(r.request().url()).searchParams.get("request")!);
+    return now.is === "down" ? r.fulfill({ status: 500, json: { ok: false, code: "UNKNOWN" } }) : r.fulfill({ json: { ok: true, data: { recorded: now.is }, warnings: [] } });
+  });
+  const sent = await lost<Sent>(page);
+  await page.goto(at("receive?kept=1"));
+  const send = page.getByRole("button", { name: "استلم وأصدر الإذن" });
+  await hydrated(send);
+  return { sent, asked, send, qty: page.getByLabel(`الكمية المستلمة ${SUGAR}`, { exact: false }), drop: page.getByRole("button", { name: "تجاهل الطلب المحفوظ" }), note: page.getByTestId("receipt-kept-recorded"), held: page.getByTestId("receipt-held") };
+}
+
+test("a kept request is let go only when the server says that no note was made of it; the next one goes under the same id", async ({ page }) => {
+  const now: { is: Became } = { is: null };
+  const { sent, asked, send, qty, drop, held } = await kept(page, now);
+  await qty.fill("4");
+  await page.getByLabel("اسم المسلِّم (اختياري)").fill("السائق");
+  await send.click();
+  await expect(page.getByText("بحثنا عن طلبك هذا ولم نجد له إذناً مسجَّلاً", { exact: false })).toBeVisible();
+  await expect(page.getByText("ربما سُجّل", { exact: false })).toHaveCount(0);
+  await expect(qty).toBeDisabled();
+  await expect(qty).toHaveValue("4");
+  // no clear answer at the press: it stays
+  now.is = "down";
+  await drop.click();
+  await expect(page.getByText("لم نستطع التأكد من أن الطلب لم يُسجَّل", { exact: false })).toBeVisible();
+  await expect(qty).toBeDisabled();
+  now.is = null;
+  await drop.click();
+  await expect(qty).toBeEnabled();
+  await expect(qty).toHaveValue("8");
+  await expect(page.getByText("تُرك الطلب المحفوظ.", { exact: false })).toBeVisible();
+  await expect(page.getByLabel("اسم المسلِّم (اختياري)")).toHaveValue("");
+  await expect(drop).toHaveCount(0);
+  await expect(held).toHaveCount(0);
+  await qty.fill("5");
+  await send.click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent.map((s) => s.lines[0].qty)).toEqual(["4", "5"]);
+  expect(sent[1].requestId).toBe(sent[0].requestId); // should the first arrive after all, the database makes one note of the two
+  expect(new Set(asked)).toEqual(new Set([sent[0].requestId]));
+});
+
+test("a kept request cannot be let go while nobody knows, nor when it was recorded; recorded between the offer and the press, it stays", async ({ page }) => {
+  const now: { is: Became } = { is: "down" };
+  const { sent, asked, send, qty, drop } = await kept(page, now);
+  await send.click();
+  await expect(page.getByText("لم يصل جواب الخادم، وربما سُجّل الإذن", { exact: false })).toContainText("قد استُلمت بإذن آخر فلا تضغط");
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(drop).toHaveCount(0);
+  now.is = null;
+  await send.click();
+  await expect(drop).toBeVisible();
+  now.is = NOTE;
+  await drop.click();
+  await expect(page.getByText(`لهذا الطلب إذناً مسجَّلاً: ${NOTE.label}، وفيه: ${SUGAR}: 3 كرتونة.`, { exact: false })).toBeVisible();
+  await expect(drop).toHaveCount(0);
+  await expect(qty).toBeDisabled();
+  await send.click();
+  await expect.poll(() => sent.length).toBe(3);
+  expect([sent[1], sent[2]]).toEqual([sent[0], sent[0]]);
+});
+
+test("a second tab on the same goods is told of the first one's request; recorded, its press makes no second note and names the first; not recorded, it goes under the same id", async ({ page, context }) => {
+  const now: { is: Became } = { is: null };
+  const a = await kept(page, now);
+  const tab = await context.newPage();
+  const b = await kept(tab, now);
+  await expect(b.held).toHaveCount(0);
+  await a.qty.fill("4");
+  await a.send.click();
+  await expect(a.drop).toBeVisible();
+  // the tab that stood open is told as well as one opened now
+  await expect(b.held).toContainText("وربما سُجّل");
+  await b.qty.fill("4");
+  await expect(b.held).toBeVisible();
+  now.is = NOTE;
+  await b.send.click();
+  await expect(b.note).toContainText(NOTE.label);
+  await expect(b.note).toContainText("ولم يصدر إذن جديد الآن");
+  await expect(b.held).toHaveCount(0);
+  await expect(b.qty).toHaveValue("4");
+  await expect(b.qty).toBeEnabled();
+  expect(b.sent).toHaveLength(0);
+  // told, he means another one: it is a request of its own
+  now.is = null;
+  await b.send.click();
+  await expect.poll(() => b.sent.length).toBe(1);
+  expect(b.sent[0].requestId).not.toBe(a.sent[0].requestId);
+  // a third tab: the second one's request is recorded nowhere, and is shared
+  const last = await context.newPage(), c = await kept(last, now);
+  await expect(c.held).toBeVisible();
+  await c.qty.fill("6");
+  await c.send.click();
+  await expect.poll(() => c.sent.length).toBe(1);
+  expect(c.sent[0].requestId).toBe(b.sent[0].requestId);
+});
+
+test("another member signed in since: it is said on the page until the next request goes", async ({ page }) => {
+  await kept(page, { is: null });
+  // as the action answers when the one who is signed in did not write this
+  await page.route("**/design/receipts/**", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const answer = await route.fetch();
+    return route.fulfill({ response: answer, body: (await answer.text()).replace('"NOT_AUTHENTICATED"', '"NOT_AUTHENTICATED","detail":{"reason":"other_user"}') });
+  });
+  const told = page.getByTestId("receipt-switched"), qty = page.getByLabel(`الكمية المستلمة ${SUGAR}`, { exact: false }), send = page.getByRole("button", { name: "استلم وأصدر الإذن" });
+  await qty.fill("4");
+  await send.click();
+  await expect(told).toContainText("دخل عضو آخر على هذا الجهاز");
+  await expect(told).toBeInViewport();
+  await page.waitForTimeout(2000); // the page was read again by now
+  await qty.fill("0");
+  await send.click(); // refused on the page itself: nothing went
+  await expect(told).toBeVisible();
+  await expect(qty).toBeEnabled();
+});
+
+test("back on the page: the session's dialog opens only when the session is known to be over, and a slow question is cut", async ({ page, context }) => {
+  await context.addCookies([{ name: "sb-lab-auth-token", value: "base64-x", url: new URL(page.url() === "about:blank" ? "http://localhost" : page.url()).origin }]);
+  await kept(page, { is: null });
+  await page.unroute("**/api/pos/session");
+  let answer: "busy" | "slow" | "closed" = "busy", asked = 0;
+  await page.route("**/api/pos/session", async (r) => {
+    asked++;
+    if (answer === "slow") return; // never
+    return r.fulfill({ status: 401, json: { ok: false, code: "NOT_AUTHENTICATED" }, headers: answer === "closed" ? { "cache-control": "private, no-store" } : {} });
+  });
+  const back = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const dialog = page.getByRole("dialog", { name: "أُغلقت جلستك على هذا الجهاز" });
+  await back();
+  await expect.poll(() => asked).toBe(1);
+  await page.waitForTimeout(500);
+  await expect(dialog).toHaveCount(0);
+  answer = "slow";
+  const cut = page.waitForEvent("requestfailed", { predicate: (r) => r.url().includes("/api/pos/session"), timeout: 6_000 });
+  await back();
+  await expect.poll(() => asked).toBe(2);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur"))); // he turns to another window, maybe to sign in there
+  await cut;
+  await expect(dialog).toHaveCount(0);
+  answer = "closed";
+  await back();
+  await expect(dialog).toContainText("انتهت جلستك");
+});
+
+test("a lost answer, then the page is drawn again without a session: the dialog still says that the earlier attempt may be recorded", async ({ page }) => {
+  let presses = 0;
+  await page.route("**/design/receipts/**", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    if (++presses === 1) return route.abort();
+    const answer = await route.fetch();
+    return route.fulfill({ response: answer, headers: { ...answer.headers(), "x-action-revalidated": "1" } });
+  });
+  await page.goto(at("receive"));
+  const send = page.getByRole("button", { name: "استلم وأصدر الإذن" });
+  await hydrated(send);
+  await send.click();
+  await expect(page.getByText("لم يصل جواب الخادم", { exact: false })).toBeVisible();
+  await send.click();
+  const dialog = page.getByRole("dialog", { name: "أُغلقت جلستك على هذا الجهاز" });
+  await expect(dialog).toContainText("وربما سُجّلت");
+  await expect(dialog).toContainText("حدّث الصفحة");
+});
+
+// ---------------------------------------------------------------- fix round 1 of the follow-up: a slow line decides nothing
+test("back on the page over a slow line: it says that the figures are being read, reads them however late the answer; a late «signed out» is not acted on", async ({ page }) => {
+  await kept(page, { is: null });
+  await page.unroute("**/api/pos/session");
+  let status = 200;
+  await page.route("**/api/pos/session", async (r) => { await new Promise((x) => setTimeout(x, 4_500)); await r.fulfill({ status, json: { ok: status === 200 }, headers: { "cache-control": "private, no-store" } }).catch(() => {}); });
+  const back = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const word = page.getByTestId("receipt-figures");
+  await expect(word).toHaveCount(0);
+  const read = page.waitForRequest((r) => r.url().includes("_rsc") && r.url().includes("/design/receipts/receive"), { timeout: 10_000 });
+  await back();
+  await expect(word).toContainText("جارٍ تحديث");
+  await read;
+  await expect(word).toHaveCount(0);
+  status = 401;
+  await back();
+  await expect(word).toContainText("لم نستطع تحديث", { timeout: 10_000 });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the question at «تجاهل» is cut when the person turns to another window: the request stays, and it is said", async ({ page }) => {
+  const { drop, qty } = await kept(page, { is: null }), send = page.getByRole("button", { name: "استلم وأصدر الإذن" });
+  await send.click();
+  await expect(drop).toBeVisible();
+  await page.unroute("**/api/inventory/receipts/request?**");
+  await page.route("**/api/inventory/receipts/request?**", () => {}); // never answered
+  const cut = page.waitForEvent("requestfailed", { predicate: (r) => r.url().includes("receipts/request"), timeout: 6_000 });
+  const going = page.waitForRequest((r) => r.url().includes("receipts/request"));
+  await drop.click();
+  await going;
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await cut;
+  await expect(page.getByText("لم نستطع التأكد من أن الطلب لم يُسجَّل", { exact: false })).toBeVisible();
+  await expect(qty).toBeDisabled();
+});
+
+test("a phone without the newest browser parts (AbortSignal.any, .timeout): letting go and a second tab's press both end, and nothing hangs", async ({ page, context }) => {
+  await context.addInitScript(() => { Object.assign(AbortSignal, { any: undefined, timeout: undefined }); });
+  const now: { is: Became } = { is: null };
+  const a = await kept(page, now);
+  await a.qty.fill("4");
+  await a.send.click();
+  await expect(a.drop).toBeVisible();
+  const tab = await context.newPage(), b = await kept(tab, now);
+  await expect(b.held).toBeVisible();
+  await b.send.click();
+  await expect.poll(() => b.sent.length).toBe(1);
+  expect(b.sent[0].requestId).toBe(a.sent[0].requestId);
+  await a.drop.click();
+  await expect(a.qty).toBeEnabled();
+  await expect(a.qty).toHaveValue("8");
+});
+
+test("whatever breaks in the question about a request, it ends in a word and the form goes on", async ({ page }) => {
+  const { drop, qty, send, sent } = await kept(page, { is: null });
+  await send.click();
+  await expect(drop).toBeVisible();
+  await page.evaluate(() => { window.AbortController = class { constructor() { throw new TypeError("gone"); } } as unknown as typeof AbortController; });
+  await drop.click();
+  await expect(page.getByText("لم نستطع التأكد من أن الطلب لم يُسجَّل", { exact: false })).toBeVisible();
+  await expect(drop).toBeEnabled();
+  await expect(qty).toBeDisabled();
+  await send.click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toEqual(sent[0]);
+});
+
+test("«could not update» goes as soon as the figures are read again, whatever read them", async ({ page }) => {
+  const { qty, send } = await kept(page, { is: null });
+  await page.unroute("**/api/pos/session");
+  await page.route("**/api/pos/session", (r) => r.fulfill({ status: 503, body: "" }));
+  await page.route("**/design/receipts/**", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const answer = await route.fetch();
+    return route.fulfill({ response: answer, body: (await answer.text()).replace('"NOT_AUTHENTICATED"', '"VALIDATION_FAILED","detail":{"errors":[{"line":1,"field":"qty","code":"exceeds_remaining","ordered":20,"received":15,"short":0,"remaining":5}]}') });
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const word = page.getByTestId("receipt-figures");
+  await expect(word).toContainText("لم نستطع تحديث");
+  await qty.fill("7");
+  await expect(word).toBeVisible();
+  await send.click(); // refused, and the page is read again
+  await expect(page.getByTestId("receipt-refusal")).toBeVisible();
+  await expect(word).toHaveCount(0);
+});
+
+test("a request let go after another tab gave its id up is shared again: the next tab is told, and sends under it", async ({ page, context }) => {
+  const now: { is: Became } = { is: null };
+  const a = await kept(page, now);
+  await a.send.click();
+  await expect(a.drop).toBeVisible();
+  // the other tab's own press under the id was refused: that settles it there, not here
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("mizan-receipt-id")).forEach((k) => localStorage.removeItem(k)));
+  await a.drop.click();
+  await expect(a.qty).toBeEnabled();
+  const tab = await context.newPage(), b = await kept(tab, now);
+  await expect(b.held).toBeVisible();
+  await b.send.click();
+  await expect.poll(() => b.sent.length).toBe(1);
+  expect(b.sent[0].requestId).toBe(a.sent[0].requestId);
+});

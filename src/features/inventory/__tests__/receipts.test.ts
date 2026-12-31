@@ -65,6 +65,25 @@ describe("posting and cancelling a note", () => {
     const s = [{ item_id: "i", unit_id: "u", old_cost: 1, new_cost: 2, current_price: 3, price_currency: "SDG", margin_pct: 1 }];
     expect(await service({ receiptNotePost: vi.fn().mockResolvedValue(ok({ id: "n", number: "GRN-1", price_suggestions: s })) }).postReceipt(note)).toMatchObject({ data: { suggestions: s } });
   });
+  // P2-20: a kept request may be dropped only when the server proves that no note was made under it
+  describe("what became of a request", () => {
+    const GOODS = { nameAr: "سكر", nameEn: null, unitAr: "حبة", unitEn: null };
+    const seen = (id: string, requestId: string | null) => ({ id, label: `GRN-${id}`, status: "posted", requestId });
+    const under = (rows: ReturnType<typeof seen>[], notes: { id: string }[] | undefined, more: Partial<StockRepo> = {}) =>
+      service({ receiptRequests: vi.fn().mockResolvedValue(rows), receiptLoad: vi.fn().mockResolvedValue(ok({ invoice: { id: U(3) }, notes })), receiptGoods: vi.fn(async (_: string, id: string) => [{ ...GOODS, qty: id }]), ...more }).receiptUnder(U(1), U(3), U(2));
+    it("its note, by its number, where it stands and what is in it (another tab may have sent other quantities)", async () => {
+      expect(await under([seen("a", U(9)), { ...seen("b", U(2)), status: "reversed" }], [{ id: "a" }, { id: "b" }])).toEqual(ok({ recorded: { id: "b", label: "GRN-b", status: "reversed", goods: [{ ...GOODS, qty: "b" }] } }));
+    });
+    it("none: every note of the purchase was seen, and none is of this request", async () => {
+      expect(await under([], [])).toEqual(ok({ recorded: null }));
+      expect(await under([seen("a", U(9)), seen("p", null)], [{ id: "a" }, { id: "p" }])).toEqual(ok({ recorded: null }));
+    });
+    it("not proven: a note this member could not look into, a purchase that was not read, a right that is missing", async () => {
+      expect(await under([seen("a", U(9))], [{ id: "a" }, { id: "hidden" }])).toEqual(fail("UNKNOWN", { reason: "unproven" }));
+      expect(await under([], undefined)).toEqual(fail("UNKNOWN", { reason: "unproven" }));
+      expect(await under([], [], { receiptLoad: vi.fn().mockResolvedValue(fail("INSUFFICIENT_PERMISSION")) })).toEqual(fail("INSUFFICIENT_PERMISSION"));
+    });
+  });
   it("a note already cancelled is done, any other refusal is said", async () => {
     const i = { companyId: U(1), noteId: "n", reason: "r", requestId: U(2) };
     expect(await service({ receiptNoteReverse: vi.fn().mockResolvedValue(fail("DOCUMENT_NOT_DRAFT", { status: "reversed" })) }).reverseReceipt(i)).toMatchObject({ ok: true, data: { alreadyDone: true } });

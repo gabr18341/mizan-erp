@@ -55,6 +55,24 @@ describe("a press refused because the session is over (T010)", () => {
     expect(await hear(drawn('1:{"ok":true}\n2:{"errors":{"NOT_AUTHENTICATED":"x"}}'))).toEqual([]);
     expect(await hear(drawn(refused), "/invite")).toEqual([]);
   });
+  // PX-10
+  it("a route handler's 401 while Supabase Auth is only busy: the session is still in the browser, and nobody says that it is over", async () => {
+    const post = { method: "POST" }, busy = new Response("{}", { status: 401 }), judged = new Response("{}", { status: 401, headers: { "cache-control": "private, no-store" } });
+    expect(await tellsClosed("/api/attachments", post, busy, page(), "a=1; sb-127-auth-token=base64-x")).toBe(false);
+    expect(await tellsClosed("/api/attachments", post, judged, page(), "a=1; sb-127-auth-token=base64-x")).toBe(true);
+    expect(await tellsClosed("/api/attachments", post, busy, page(), "a=1")).toBe(true);
+  });
+  // PX-11: the page drawn again takes the form away before the answer is read; whether an earlier press waited is known when this one goes
+  it("a page drawn again after an earlier press without an answer: said with that press, though the form is gone by then", async () => {
+    let form = holdUnanswered();
+    const win = Object.assign(new EventTarget(), { location: { href: page().href }, fetch: async () => { form(); return new Response('1:{"ok":false,"code":"NOT_AUTHENTICATED"}', { headers: { "x-action-revalidated": "1" } }); } }) as unknown as Window & typeof globalThis;
+    const heard: unknown[] = [];
+    win.addEventListener(CLOSED_EVENT, (e) => heard.push((e as CustomEvent).detail));
+    watchClosed(win);
+    await win.fetch("/c1", action);
+    await vi.waitFor(() => expect(heard).toEqual([{ lost: true, maybeSaved: true }]));
+    form = () => {};
+  });
   it("a form whose earlier press has no answer says so for as long as it has none: «nothing was saved» is not said then (T013)", () => {
     expect(unanswered()).toBe(false);
     const one = holdUnanswered(), two = holdUnanswered();
