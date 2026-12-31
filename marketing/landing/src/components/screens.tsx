@@ -2,7 +2,7 @@ import Image from "next/image";
 import type { ReactNode } from "react";
 
 /**
- * Real screenshots of the app (a demo shop on a local database, December 2026), in public/screens.
+ * Real screenshots of the app (its own components with an invented shop's data, December 2026), in public/screens.
  * The alt text of each is the string `<key>a` in i18n/strings.ts; the JSON-LD lists them too.
  * Desktop shots are 1600x1000, the phone 780x1560.
  */
