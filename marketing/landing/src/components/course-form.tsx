@@ -6,7 +6,7 @@ import { choices, clean, empty, maxLength, problems, sections, type Answers, typ
 import { useTurnstile } from "./turnstile";
 
 type Props = { c: CourseStrings; lang: "ar" | "en"; siteKey: string; whatsapp: string };
-type Failure = "fields" | "network" | "human" | "limited" | "failed";
+type Failure = "fields" | "network" | "human" | "limited" | "busy" | "failed";
 type WrittenField = keyof typeof maxLength;
 
 const DRAFT = "mz-course";
@@ -90,7 +90,7 @@ export function CourseForm({ c, lang, siteKey, whatsapp }: Props) {
       }
       const out = (await res.json().catch(() => ({}))) as { error?: string; fields?: Partial<Record<Field, Problem>> };
       if (out.error === "fields" && out.fields) showProblems(out.fields);
-      else setFailure(out.error === "human" || out.error === "limited" ? out.error : "failed");
+      else setFailure(out.error === "human" || out.error === "limited" || out.error === "busy" ? out.error : "failed");
       reset();
     } catch {
       setFailure("network");

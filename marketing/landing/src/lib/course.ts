@@ -85,13 +85,15 @@ export function clean(raw: unknown): Answers {
 }
 
 /** What still needs the visitor's attention in answers that went through clean(). */
+const letters = (s: string) => [...s].length; // as the database counts: an emoji is one, not two
 export function problems(a: Answers): Partial<Record<Field, Problem>> {
   const out: Partial<Record<Field, Problem>> = {};
-  if (!a.full_name) out.full_name = "required"; else if (a.full_name.length < 3) out.full_name = "short";
+  if (!a.full_name) out.full_name = "required"; else if (letters(a.full_name) < 3) out.full_name = "short";
   const phone = readPhone(a.whatsapp);
   if ("problem" in phone) out.whatsapp = phone.problem;
-  if (!a.email) out.email = "required"; else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(a.email)) out.email = "email";
-  if (!a.city) out.city = "required"; else if (a.city.length < 2) out.city = "short";
+  else if (phone.number !== a.whatsapp) out.whatsapp = "phone"; // clean() could not read it and kept it as typed
+  if (!a.email) out.email = "required"; else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(a.email) || a.email.length > maxLength.email) out.email = "email";
+  if (!a.city) out.city = "required"; else if (letters(a.city) < 2) out.city = "short";
   if (!a.status) out.status = "choose";
   if (!a.topics.length) out.topics = "choose";
   if (!a.certificate) out.certificate = "choose";

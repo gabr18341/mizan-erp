@@ -2,7 +2,7 @@ import { getCourse } from "@/i18n/course";
 import { hasLocale } from "@/i18n/dictionaries";
 import { clean, problems } from "@/lib/course";
 import { confirmByMail, mailReady } from "@/lib/course-mail";
-import { dbReady, mailAllowed, saveRegistration } from "@/lib/course-db";
+import { dbReady, mailAllowed, saveRegistration, visitorAllowed } from "@/lib/course-db";
 
 /** Beside the database (eu-west-1). */
 export const preferredRegion = "dub1";
@@ -57,12 +57,17 @@ export async function POST(request: Request) {
   const answers = clean(body.answers);
   const fields = problems(answers);
   if (Object.keys(fields).length) return answer(400, { error: "fields", fields });
-  if (!(await human(token, request.headers.get("x-real-ip")))) return answer(403, { error: "human" });
+  // Set by Vercel itself; a visitor cannot write it.
+  const ip = request.headers.get("x-real-ip");
+  if (!(await human(token, ip))) return answer(403, { error: "human" });
+  // After the bot check, so that failed tries do not use up the share of a shared address.
+  if (!(await visitorAllowed(ip))) return answer(429, { error: "busy" });
 
   const saved = await saveRegistration(requestId, lang, answers, getCourse(lang).consent);
   if (saved === "limited") return answer(429, { error: "limited" });
+  if (saved === "busy") return answer(429, { error: "busy" });
   if (saved === "failed") return answer(503, { error: "failed" });
   // The sign-up is kept whatever happens to its e-mail; the page says «we sent it» only when it left.
-  const mailed = mailReady() && (await mailAllowed()) && (await confirmByMail(requestId, lang, answers));
+  const mailed = saved === "saved" && mailReady() && (await mailAllowed()) && (await confirmByMail(requestId, lang, answers));
   return answer(200, { ok: true, mailed });
 }
