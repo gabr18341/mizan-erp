@@ -671,10 +671,10 @@ begin
       v_inv_amt := (v_sp ->> 'inventory')::numeric;
       v_transit := (v_sp ->> 'transit')::numeric;
       select coalesce(jsonb_agg(jsonb_build_object('item_id', q.item_id, 'share', q.share, 'transit', q.tr, 'inventory', q.iv, 'cogs', q.share - q.tr - q.iv) order by q.item_id), '[]'::jsonb) into v_alloc
-        from (select (a ->> 'item_id')::uuid as item_id, sum((a ->> 'amount')::numeric) as share, sum(coalesce((s ->> 'transit')::numeric, 0)) as tr,
-                     coalesce((select - h.inventory_amount from public.item_value_shifts h where h.company_id = p_company_id and h.source_type = 'purchase_return' and h.source_id = v_id
-                                                                                             and h.item_id = (a ->> 'item_id')::uuid), 0) as iv
-                from jsonb_array_elements(v_alloc) a left join jsonb_array_elements(v_sp -> 'lines') s on s ->> 'line_id' = a ->> 'line_id' group by 1) q;
+        from (select z.item_id, z.share, z.tr, coalesce((select - h.inventory_amount from public.item_value_shifts h where h.company_id = p_company_id and h.source_type = 'purchase_return' and h.source_id = v_id
+                                                                                                                      and h.item_id = z.item_id), 0) as iv
+                from (select (a ->> 'item_id')::uuid as item_id, sum((a ->> 'amount')::numeric) as share, sum(coalesce((s ->> 'transit')::numeric, 0)) as tr
+                        from jsonb_array_elements(v_alloc) a left join jsonb_array_elements(v_sp -> 'lines') s on s ->> 'line_id' = a ->> 'line_id' group by 1) z) q;
 /*<T13-3*/    elsif v_has_inv then
       -- -------------------------------------------------------------- the credit note lowers the cost of the goods still held (decision G)
       v_nbase := private.round_money(v_net * v_rate);
