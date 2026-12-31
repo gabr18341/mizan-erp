@@ -9,8 +9,9 @@ import type { ApAging, InvoiceOpen, ApAgingRow, PriceSuggestion, PurchasesSummar
 import { apItemCap, centsText, percentToFraction } from "./purchase-model";
 import type { ApItem } from "./purchase-model";
 import { countryCode } from "@/lib/text/countries";
+import type { ClaimList } from "@/types/claims";
 import { purchasesRepo } from "./repository";
-import type { OrderInput, PaymentInput, PurchaseInvoiceInput, ReturnInput, SupplierInput } from "./schemas";
+import type { ClaimInput, ClaimSettleInput, OrderInput, PaymentInput, PurchaseInvoiceInput, ReturnInput, SupplierInput } from "./schemas";
 
 type Res<T = Json> = Promise<ActionResult<T>>;
 /** T009: the suppliers a report covers, by their kind, country and category. */
@@ -118,8 +119,20 @@ export function returnPayload(i: Omit<ReturnInput, "companyId" | "requestId">): 
   }
   // a line of the invoice, or (no invoice) an item with its price and, for a batch item, its batch (20270120000005 A)
   return compact({ ...common, warehouse_id: i.warehouseId, lines: (i.lines ?? []).map((l) => ("originalLineId" in l
-    ? { original_line_id: l.originalLineId, qty: Number(l.qty) }
+    ? compact({ original_line_id: l.originalLineId, qty: Number(l.qty), batch_id: l.batchId })
     : compact({ item_id: l.itemId, unit_id: l.unitId, qty: Number(l.qty), unit_cost: Number(l.unitCost), tax_id: l.taxId, batch_id: l.batchId }))) });
+}
+
+/** The p_claim of purchase_claim_post (T013 PR 3). */
+export function claimPayload(i: Omit<ClaimInput, "companyId">): Json {
+  return compact({
+    request_id: i.requestId, invoice_id: i.invoiceId, claim_date: i.claimDate, notes: i.notes, outcome: i.outcome, supplier_ref: i.outcome === "open" ? undefined : i.supplierRef,
+    lines: i.lines.map((l) => ({ invoice_line_id: l.invoiceLineId, unit_id: l.unitId, qty: Number(l.qty), reason: l.reason })),
+  });
+}
+/** The p_settle of purchase_claim_settle. */
+export function claimSettlePayload(i: Omit<ClaimSettleInput, "companyId">): Json {
+  return compact({ request_id: i.requestId, claim_id: i.claimId, outcome: i.outcome, amount: Number(i.amount), settle_date: i.settleDate, supplier_ref: i.supplierRef });
 }
 
 /** The p_payment of supplier_payment_post (20270120000006 C). */
@@ -155,6 +168,14 @@ export const purchasesService = {
   invoice: repo.invoice,
   returns: repo.returns,
   returnDoc: repo.returnDoc,
+  receivedBatches: repo.receivedBatches,
+  /** The claims of one purchase; those of a page, with what is open of all of them. */
+  invoiceClaims: (companyId: string, invoiceId: string) => repo.claims(companyId, { invoiceId, limit: 1000 }),
+  async claims(companyId: string, opts: { open: boolean; branchId: string | null }): Promise<ClaimList> {
+    const [list, open] = await Promise.all([repo.claims(companyId, opts), repo.claimsOpen(companyId, opts.branchId)]);
+    return { ...list, open };
+  },
+  claim: repo.claim,
   payments: repo.payments,
   payment: repo.payment,
   companyZone: repo.companyZone,
@@ -240,6 +261,12 @@ export const purchasesService = {
 
   postReturn: async (companyId: string, requestId: string, i: Omit<ReturnInput, "companyId" | "requestId">) =>
     nameRecorded(await repo.postReturn(companyId, returnPayload(i), requestId), () => repo.recordedUnder("purchase_returns", companyId, requestId)),
+  postClaim: async (companyId: string, i: Omit<ClaimInput, "companyId">) =>
+    nameRecorded(await repo.postClaim(companyId, claimPayload(i)), () => repo.recordedUnder("purchase_claims", companyId, i.requestId)),
+  settleClaim: async (companyId: string, i: Omit<ClaimSettleInput, "companyId">) =>
+    nameRecorded(await repo.settleClaim(companyId, claimSettlePayload(i)), () => repo.recordedUnder("purchase_claim_settlements", companyId, i.requestId)),
+  cancelClaim: repo.cancelClaim,
+  cancelSettlement: repo.cancelSettlement,
   postPayment: async (companyId: string, i: Omit<PaymentInput, "companyId">) =>
     nameRecorded(await repo.postPayment(companyId, paymentPayload(i), i.cashConfirm), () => repo.recordedUnder("vouchers", companyId, i.requestId)),
   paymentAttachmentPath: repo.paymentAttachmentPath,

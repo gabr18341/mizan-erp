@@ -39,6 +39,7 @@ const ONE: { name: string; table: string; rows: Row; read: Read }[] = [
   { name: "purchase invoices", table: "purchase_invoices", rows: { status: "posted" }, read: async (b) => ids(await purchasesRepo.invoices(C, { branchId: b, limit: 3 })) },
   { name: "purchase orders", table: "purchase_orders", rows: { status: "sent" }, read: async (b) => ids(await purchasesRepo.orders(C, { open: true, branchId: b, limit: 3 })) },
   { name: "purchase returns", table: "purchase_returns", rows: {}, read: async (b) => ids(await purchasesRepo.returns(C, { branchId: b, limit: 3 })) },
+  { name: "claims on suppliers", table: "purchase_claims", rows: { status: "open" }, read: async (b) => ids((await purchasesRepo.claims(C, { open: true, branchId: b, limit: 3 })).rows) },
   { name: "supplier payments", table: "vouchers", rows: { type: "payment", party_type: "supplier", status: "posted" }, read: async (b) => ids(await purchasesRepo.payments(C, { branchId: b, limit: 3 })) },
   { name: "latest expenses", table: "vouchers", rows: { type: "expense", status: "posted" }, read: async (b) => ids(await accountingRepo.listVouchers(C, { types: ["expense"], branchId: b, limit: 3 })) },
 ];

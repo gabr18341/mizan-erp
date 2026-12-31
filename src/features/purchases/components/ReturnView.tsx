@@ -1,5 +1,6 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { moneyOn, paperCurrency } from "@/lib/print/money";
+import { Alert } from "@/components/ui/Alert";
 import { DataTable } from "@/components/ui/DataTable";
 import { FactGrid } from "@/components/ui/FactGrid";
 import { Link } from "@/components/ui/Link";
@@ -39,12 +40,14 @@ export async function ReturnView({ companyId, branch, doc, letterhead }: {
       <NoPrint>
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("titleOf", { kind: t(`kindName.${doc.kind}`), number: doc.number })}
-        actions={<><StatusBadge tone="posted">{t("posted")}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" running={doc.number} /></>} />
+        actions={<><StatusBadge tone={doc.cancelled ? "cancelled" : "posted"}>{t(doc.cancelled ? "cancelled" : "posted")}</StatusBadge><PrintAction label={t("print")} paper="a4" scope="document" running={doc.cancelled ? `${t("cancelled")} · ${doc.number}` : doc.number} /></>} />
+      {doc.claim && doc.cancelled ? <Alert tone="warning">{t("claimCreditCancelled")}</Alert> : null}
       <FactGrid columns={3} items={[
         { label: t("supplier"), icon: "user", value: <Link href={hrefWithBranch(`/${companyId}/purchases/suppliers/${doc.supplierId}`, branch)}><bdi>{doc.supplierName}</bdi></Link>,
           hint: hasPartyIdentity(doc.partyIdentity) ? <PartyIdentityHint identity={doc.partyIdentity} /> : undefined },
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(doc.returnDate)}</bdi> },
         { label: t("invoice"), icon: "receipt", value: doc.originalInvoiceId ? <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${doc.originalInvoiceId}`, branch)}><bdi dir="ltr">{doc.originalNumber ?? ""}</bdi></Link> : "—" },
+        ...(doc.claim ? [{ label: t("claim"), icon: "clipboard" as const, value: <Link href={hrefWithBranch(`/${companyId}/purchases/claims/${doc.claim.id}`, branch)}><bdi dir="ltr">{doc.claim.number}</bdi></Link> }] : []),
         { label: t("total"), icon: "wallet", value: <bdi dir="ltr" data-testid="return-total">{money(doc.total, cur)}</bdi> },
         ...(doc.warehouseName ? [{ label: t("warehouse"), icon: "warehouse" as const, value: <bdi>{doc.warehouseName}</bdi> }] : []),
         ...(doc.supplierRef ? [{ label: t("supplierRef"), icon: "info" as const, value: <bdi dir="ltr">{doc.supplierRef}</bdi> }] : []),
@@ -60,15 +63,16 @@ export async function ReturnView({ companyId, branch, doc, letterhead }: {
           ]} />
           {shown.some((l) => l.shown.netted) ? <Text variant="meta">{t("nettedNote")}</Text> : null}
         </Stack>
-      ) : <Text>{t("creditOnly")}</Text>}
+      ) : <Text>{doc.claim ? t("claimCreditOf", { number: doc.claim.number }) : t("creditOnly")}</Text>}
       {doc.notes ? <Text variant="meta">{doc.notes}</Text> : null}
-      <Text variant="meta">{t("noUndo")}</Text>
+      {doc.cancelled ? null : <Text variant="meta">{t(doc.claim ? "claimCreditUndo" : "noUndo")}</Text>}
     </Stack>
       </NoPrint>
       {/* unified printing: the return (or credit note) as the supplier receives it on paper */}
       <PrintDocument
         {...letterhead}
         title={doc.kind === "goods" ? tp("kind.purchaseReturn") : t("kindName.price_credit")}
+        notice={doc.claim && doc.cancelled ? t("claimCreditCancelled") : null}
         number={doc.number}
         data={{ title: tp("box.salesReturn"), rows: [
           { term: t("date"), value: <bdi dir="ltr">{day(doc.returnDate)}</bdi> },
@@ -78,7 +82,7 @@ export async function ReturnView({ companyId, branch, doc, letterhead }: {
           ...(doc.warehouseName ? [{ term: t("warehouse"), value: <bdi>{doc.warehouseName}</bdi> }] : []),
         ] }}
         party={{ title: tp("box.supplier"), rows: partyRows(t("supplier"), { ...doc.partyIdentity, name: doc.supplierName }, letterhead.labels) }}
-        status={{ label: t("posted"), tone: "ok" }}
+        status={doc.cancelled ? { label: t("cancelled"), tone: "void" } : { label: t("posted"), tone: "ok" }}
         totals={[
           ...(doc.subtotal !== doc.total ? [{ term: ti("subtotal"), value: <bdi dir="ltr">{pm(doc.subtotal, cur)}</bdi> }] : []),
           ...(doc.discountTotal ? [{ term: ti("discountTotal"), value: <bdi dir="ltr">{pm(doc.discountTotal, cur)}</bdi> }] : []),
@@ -101,7 +105,7 @@ export async function ReturnView({ companyId, branch, doc, letterhead }: {
             { key: "tax", header: t("tax"), num: true, hidden: shown.every((l) => !l.taxAmount), cell: (l) => <bdi dir="ltr">{pm(l.taxAmount, cur)}</bdi> },
             { key: "amount", header: t("lineAmount"), num: true, cell: (l) => <bdi dir="ltr">{pm(l.shown.amount, cur)}</bdi> },
           ]} />
-        ) : <>{t("creditOnly")}{close}</>)}
+        ) : <>{doc.claim ? t("claimCreditOf", { number: doc.claim.number }) : t("creditOnly")}{close}</>)}
       </PrintDocument>
     </Stack>
   );

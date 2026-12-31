@@ -107,6 +107,7 @@ export function purchasesSections(companyId: string, c: ShellPermissions): NavSe
     ...s("invoices", "invoices", "receipt", cost && !!(c.purchaseInvoice || c.purchaseOrder)),
     ...s("orders", "orders", "clipboard", cost && !!(c.purchaseOrder || c.purchaseInvoice)),
     ...s("returns", "returns", "swap", cost && !!(c.purchaseReturn || c.purchaseInvoice || c.purchaseOrder)),
+    ...s("claims", "claims", "clipboard", cost && !!(c.purchaseReturn || c.purchaseInvoice || c.purchaseOrder)),
     ...s("payables", "payables", "wallet", cost && !!(c.purchasePayment || c.suppliersManage)),
     ...s("payments", "payments", "cash", cost && !!c.purchasePayment),
     ...s("suppliers", "suppliers", "users", hasPurchases(c)),

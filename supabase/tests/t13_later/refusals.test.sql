@@ -4,7 +4,7 @@
 --   lat_12 its date (refs 17, 18, 19), the closed period
 --   lat_13 a request id is one document, for the note, its reversal and the invoice's post
 --   lat_14 the reversal (refs 20, 21, 22, 30, 41); batches, two units, the sum of each
---   lat_15 the invoice: cancel (ref 26), return and credit (ref 42)
+--   lat_15 the invoice: cancel (ref 26), return and credit (open since PR 3: ref 25)
 --   lat_16 the order (ref 46), what is awaited, over-ordering, the shortages
 --   lat_17 item, unit, warehouse, branch while goods are awaited (ref 50)
 create or replace function tests.test_lat_10_draft()
@@ -205,8 +205,8 @@ begin
   n := tests.lat_note(r, v, '[[1, 4]]'); m := tests.lat_note(r, v, '[[1, 1]]'); f := tests.lat_print(r);
   return next is(tests.pin_cerr(r, 'user', v) #> '{detail,errors}', '[{"field": "lines", "code": "stale", "reason": "has_receipts", "numbers": ["GRN-MAIN-000001", "GRN-MAIN-000002"]}]', 'ref 26: its receipts first, by their numbers');
   perform tests.as_user(tests.tr_k(r, 'user'));
-  return next is(tests.lat_errs(tests.inv_err(format('select public.purchase_return_post(%L, %L::jsonb, %L)', c, jsonb_build_object('invoice_id', v, 'lines', jsonb_build_array(jsonb_build_object('original_line_id', (select id from public.purchase_invoice_lines where invoice_id = v), 'qty', 1))), gen_random_uuid()))), 'VALIDATION_FAILED lines/stale(later_invoice)', 'ref 42: a return waits for the next part of T013');
-  return next is(tests.lat_errs(tests.inv_err(format('select public.purchase_return_post(%L, %L::jsonb, %L)', c, jsonb_build_object('invoice_id', v, 'kind', 'price_credit', 'amount', 5), gen_random_uuid()))), 'VALIDATION_FAILED lines/stale(later_invoice)', '... a credit note too');
+  return next is(tests.lat_errs(tests.inv_err(format('select public.purchase_return_post(%L, %L::jsonb, %L)', c, jsonb_build_object('invoice_id', v, 'lines', jsonb_build_array(jsonb_build_object('original_line_id', (select id from public.purchase_invoice_lines where invoice_id = v), 'qty', 6))), gen_random_uuid()))), 'VALIDATION_FAILED 1.lines/stale(exceeds_received)', 'ref 25: a return is open since PR 3 (it was ref 42), of what came: 5 of the 6 asked');
+  return next is(tests.lat_errs(tests.inv_err(format('select public.purchase_return_post(%L, %L::jsonb, %L)', c, jsonb_build_object('invoice_id', v, 'kind', 'price_credit', 'amount', 1000.01), gen_random_uuid()))), 'VALIDATION_FAILED total/exceeds_invoice', '... a credit note too, up to the invoice');
   return next is(tests.lat_print(r), f, 'nothing was written');
   -- a payment and the receipts do not know of each other; a paid invoice is not cancelled, as today
   perform tests.lat_rev(r, n); perform tests.lat_rev(r, m);

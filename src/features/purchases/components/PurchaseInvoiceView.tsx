@@ -17,6 +17,9 @@ import { DocumentAttachments } from "@/features/attachments/components/DocumentA
 import type { DocumentAttachment } from "@/types/attachments";
 import type { InvoiceOpen, PurchaseInvoiceDetail } from "@/types/purchases";
 import { fractionToPercent, invoiceDueShown, warehouseNames, warehousesDiffer } from "../purchase-model";
+import type { ClaimRow } from "@/types/claims";
+import { CloseRestButton } from "./ClaimButtons";
+import { ClaimsTable } from "./ClaimsView";
 import { InvoiceDocActions } from "./InvoiceDocActions";
 import { ReceiptBadge } from "./ReceiptBadge";
 import { receiveHref } from "@/lib/inventory/receipt-links";
@@ -26,11 +29,15 @@ import { hasPartyIdentity } from "@/types/party";
 import { AT_PARAM, hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
-export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, usdRate, today, letterhead, attachments }: {
+export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, usdRate, today, letterhead, attachments, claims = [], userId = null }: {
   /** the shell's current branch, kept by the links (R42) */
   branch: string | null;
   /** what is still owed on it now (purchasesService.invoiceOpen) */
   owed: InvoiceOpen;
+  /** T013: what was claimed of it from the supplier */
+  claims?: ClaimRow[];
+  /** who is signed in: whose unanswered requests are kept */
+  userId?: string | null;
   companyId: string; inv: PurchaseInvoiceDetail; usdRate: string | null;
   /** today in the company's zone: an automatic draft without a date is due from the day of its post (with or without terms) */
   today: string;
@@ -40,7 +47,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
   /** unified printing: the company's letterhead (identity and logo) on the printed invoice */
   letterhead: Letterhead;
 }) {
-  const [t, tr, ts, tp, locale] = await Promise.all([getTranslations("purchases.invoice"), getTranslations("purchases.receipt"), getTranslations("purchases.status"), getTranslations("printDoc"), getLocale()]);
+  const [t, tc, tr, ts, tp, locale] = await Promise.all([getTranslations("purchases.invoice"), getTranslations("purchases.claims"), getTranslations("purchases.receipt"), getTranslations("purchases.status"), getTranslations("printDoc"), getLocale()]);
   const en = locale === "en";
   const pm = moneyOn(en);
   const cur = inv.currency;
@@ -117,6 +124,12 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
           {inv.receipt?.status === "none" ? <Text variant="meta">{tr("noneYet")}</Text> : null}
         </Stack>
       ) : null}
+      {claims.length > 0 ? (
+        <Stack>
+          <Heading>{tc("title")}</Heading>
+          <ClaimsTable companyId={companyId} branch={branch} rows={claims} today={today} userId={userId} canAct={can.returns} onInvoice label={tc("title")} items={Object.fromEntries(inv.lines.map((l) => [l.itemId, l.itemName]))} />
+        </Stack>
+      ) : null}
       {inv.extraCosts.length > 0 ? (
         <Stack>
           <Heading>{t("extras")}</Heading>
@@ -139,12 +152,13 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
       ) : null}
       {inv.notes ? <Text variant="meta">{inv.notes}</Text> : null}
       {attachments ? <DocumentAttachments companyId={companyId} docType="purchase_invoice" docId={inv.id} files={attachments.files} canAdd={attachments.add} canRemove={attachments.remove} /> : null}
-      {posted && later && can.returns ? <Text variant="meta">{tr("noReturns")}</Text> : null}
       <Actions>
         {waits && can.receive ? <Button variant="primary" icon="truck" href={hrefWithBranch(receiveHref(companyId, inv.id), branch)}>{tr("receive")}</Button> : null}
         {inv.status === "draft" && can.post ? <Button icon="receipt" href={hrefWithBranch(`/${companyId}/purchases/invoices/new?draft=${inv.id}`, branch)}>{t("editDraft")}</Button> : null}
-        {inv.status === "posted" && can.returns && !later ? <Button icon="swap" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}`, branch)}>{t("returnGoods")}</Button> : null}
-        {inv.status === "posted" && can.returns && !later ? <Button icon="percent" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}&kind=price_credit`, branch)}>{t("creditNote")}</Button> : null}
+        {posted && can.returns && (!later || inv.lines.some((l) => (l.receipt?.received ?? 0) > 0)) ? <Button icon="swap" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}`, branch)}>{t("returnGoods")}</Button> : null}
+        {posted && can.returns ? <Button icon="percent" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}&kind=price_credit`, branch)}>{t("creditNote")}</Button> : null}
+        {posted && later && can.returns ? <CloseRestButton companyId={companyId} userId={userId} known={Object.fromEntries(claims.map((c) => [c.requests[0], c.number]))} invoice={{ id: inv.id, currency: cur }}
+          lines={inv.lines.filter((l) => (l.receipt?.open ?? 0) > 0).map((l) => ({ lineId: l.id, itemName: l.itemName, unitId: l.unitId, unitName: l.unitName, open: l.receipt!.open }))} /> : null}
         {/* paid from a box of the invoice's own branch; the shell stays where the person is */}
         {inv.status === "posted" && can.pay && Number(open ?? inv.balanceDue) > 0 ? <Button icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new?supplier=${inv.supplierId}&${AT_PARAM}=${inv.branchId}`, branch)}>{t("pay")}</Button> : null}
       </Actions>

@@ -22,6 +22,7 @@ all,1152,115,مصروفات مدفوعة مقدماً,Prepaid Expenses,asset,fal
 all,1153,115,دفعات مقدمة للموردين,Advances to Suppliers,asset,false,debit,,owner,false,false
 all,1154,115,ضريبة القيمة المضافة – مدخلات,VAT Input,asset,false,debit,tax_input,owner,false,false
 all,1155,115,جاري الفروع,Inter-branch Current Account,asset,false,debit,interbranch,approved-addition,false,false
+all,1156,115,مطالبات على الموردين,Claims on Suppliers,asset,false,debit,supplier_claims,owner,true,true
 all,12,1,الأصول الثابتة,Fixed Assets,asset,true,debit,,owner,false,false
 all,121,12,الأصول الثابتة بالتكلفة,Fixed Assets at Cost,asset,true,debit,,owner,false,false
 all,1211,121,الأراضي,Land,asset,false,debit,,owner,false,false

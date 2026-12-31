@@ -177,7 +177,7 @@ test("received later: the form says how in every body, asks for the arrival and 
   await page.goto(at("later"));
   const how = page.getByRole("group", { name: "الاستلام" }), save = page.getByRole("button", { name: "احفظ كمسودة" });
   await expect(how.getByRole("radio", { name: "استلام لاحق" })).toBeChecked();
-  await expect(page.getByText("المرتجع والإشعار الدائن والمطالبة لهذه الفاتورة تأتي في التحديث القادم.")).toBeVisible();
+  await expect(page.getByText("التحديث القادم")).toHaveCount(0); // returns and claims are here (T013 PR 3)
   await expect(page.getByLabel(`تشغيلة ${MILK}`)).toHaveCount(0);
   await hydrated(save);
   await save.click();
@@ -192,16 +192,17 @@ test("received later: the form says how in every body, asks for the arrival and 
   expect(sent[1].invoice).toMatchObject({ receiptMode: "immediate", expectedArrivalDate: null });
 });
 
-test("a purchase received later: how much arrived, «استلم», its notes; no return or credit yet, and why", async ({ page }) => {
+test("a purchase received later: how much arrived, «استلم», its notes; what arrived can go back, and the rest be closed", async ({ page }) => {
   await page.goto(at("later-invoice"));
   await expect(page.getByText("استُلمت جزئيًا (92 من 140)")).toBeVisible();
   await expect(page.getByTestId("prcv-SUG1")).toContainText("8");
   await expect(page.getByRole("link", { name: "استلم", exact: true })).toHaveAttribute("href", /inventory\/receipts\/new\?invoice=/);
-  await expect(page.getByRole("link", { name: "أرجع بضاعة" })).toHaveCount(0);
-  await expect(page.getByText("المرتجع والإشعار الدائن لفاتورة تُستلم على دفعات يأتيان في التحديث القادم.")).toBeVisible();
+  for (const name of ["أرجع بضاعة", "إشعار دائن"]) await expect(page.getByRole("link", { name })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "أغلق الباقي" })).toBeVisible();
   for (const n of ["GRN-MAIN-000097", "GRN-MAIN-000098", "GRN-MAIN-000099"]) await expect(page.getByRole("link", { name: n })).toHaveAttribute("href", /inventory\/receipts\/[0-9a-f-]{36}/);
   await page.goto(`${at("later-invoice")}?state=none`);
   await expect(page.getByText("لم تُستلم", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "أرجع بضاعة" })).toHaveCount(0); // nothing came: nothing goes back
   await page.goto(at("invoices"));
   await expect(page.getByTestId("pinv-PUR-MAIN-000211")).toContainText("استُلمت جزئيًا (92 من 140)");
   await expect(page.getByTestId("pinv-PUR-MAIN-000207")).toContainText("—");

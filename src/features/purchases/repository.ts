@@ -11,8 +11,10 @@ import type { Database, Json } from "@/types/database";
 import { identityTerm } from "@/lib/search/identity-term";
 import { PURCHASE_INVOICES_EXPORT_CAP, SUPPLIERS_EXPORT_CAP } from "./export";
 import { partyShown } from "@/types/party";
+import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
+import type { ClaimDetail, ClaimLine, ClaimList, ClaimRow, ClaimSettlement } from "@/types/claims";
 import type {
-  Currency, ExtraCost, InvoicePayment, ItemRef, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReceiptMode, ReceiptState, ReturnDetail,
+  Currency, ExtraCost, InvoicePayment, ItemRef, ReceivedBatch, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReceiptMode, ReceiptState, ReturnDetail,
   ReturnRow, StoredPurchase, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
 } from "@/types/purchases";
 
@@ -153,6 +155,30 @@ async function invoiceRows(db: Db, companyId: string, opts: PurchaseInvoiceFilte
     id: i.id, number: i.number, status: i.status as PurchaseInvoiceRow["status"], supplierId: i.supplier_id, supplierName: sup.get(i.supplier_id)?.name ?? "",
     supplierInvoiceNo: i.supplier_invoice_no, supplierInvoiceDate: i.supplier_invoice_date, invoiceDate: i.invoice_date, dueDate: i.due_date, knownDueDate: i.known_due_date, currency: i.currency as Currency, total: n(i.total), balanceDue: n(i.balance_due),
     createdAt: i.created_at, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null, receiptMode: i.receipt_mode as ReceiptMode, receipt: i.status === "posted" ? receiptOf(i.purchase_invoice_receipts) : null,
+  }));
+}
+
+/** the claims one page shows */
+const CLAIMS_SHOWN = 200;
+const CLAIM_COLUMNS = "id,number,status,branch_id,supplier_id,invoice_id,claim_date,currency,goods_amount,freight_amount,tax_amount,open_amount,open_tax,party_snapshot,client_request_id,cancel_request_id";
+type ClaimData = { client_request_id: string; cancel_request_id: string | null; id: string; number: string; status: string; branch_id: string; supplier_id: string; invoice_id: string; claim_date: string; currency: string; goods_amount: number; freight_amount: number;
+  tax_amount: number; open_amount: number; open_tax: number; party_snapshot: Json | null };
+async function claimRows(db: Db, companyId: string, rows: ClaimData[]): Promise<ClaimRow[]> {
+  if (rows.length === 0) return [];
+  const [sup, inv, last] = await Promise.all([
+    suppliersOf(db, companyId, uniq(rows.map((r) => r.supplier_id))),
+    db.from("purchase_invoices").select("id,number").eq("company_id", companyId).in("id", uniq(rows.map((r) => r.invoice_id))),
+    db.from("purchase_claim_settlements").select("id,claim_id,line_no,outcome,amount,tax_amount,status,client_request_id,cancel_request_id").eq("company_id", companyId).in("claim_id", rows.map((r) => r.id)).order("line_no"),
+  ]);
+  if (inv.error) readFailed("purchase claim invoices", inv.error);
+  if (last.error) readFailed("purchase claim answers", last.error);
+  const numberOf = new Map((inv.data ?? []).map((i) => [i.id, i.number]));
+  const lastOf = new Map((last.data ?? []).filter((x) => x.status === "posted").map((x) => [x.claim_id, { id: x.id, outcome: x.outcome as "accepted" | "rejected", amount: n(x.amount), tax: n(x.tax_amount) }])); // in the order of their lines: the last stays
+  return rows.map((r) => ({
+    id: r.id, number: r.number, status: r.status as ClaimRow["status"], branchId: r.branch_id, supplierId: r.supplier_id, supplierName: docSupplier(r.party_snapshot, sup.get(r.supplier_id)).supplierName,
+    invoiceId: r.invoice_id, invoiceNumber: numberOf.get(r.invoice_id) ?? null, date: r.claim_date, currency: r.currency as Currency, amount: Number((n(r.goods_amount) + n(r.freight_amount)).toFixed(2)),
+    tax: n(r.tax_amount), open: n(r.open_amount), openTax: n(r.open_tax), lastSettlement: lastOf.get(r.id) ?? null,
+    requests: uniq([r.client_request_id, r.cancel_request_id, ...(last.data ?? []).filter((x) => x.claim_id === r.id).flatMap((x) => [x.client_request_id, x.cancel_request_id])]),
   }));
 }
 
@@ -453,7 +479,7 @@ export const purchasesRepo = {
 
   async returns(companyId: string, opts: { supplierId?: string; branchId?: string | null; limit?: number } = {}): Promise<ReturnRow[]> {
     const db = await createServerClient();
-    let q = db.from("purchase_returns").select("id,number,kind,supplier_id,original_invoice_id,return_date,currency,total").eq("company_id", companyId);
+    let q = db.from("purchase_returns").select("id,number,kind,status,supplier_id,original_invoice_id,return_date,currency,total").eq("company_id", companyId);
     if (opts.supplierId) q = q.eq("supplier_id", opts.supplierId);
     if (opts.branchId) q = q.eq("branch_id", opts.branchId);
     const { data, error } = await q.order("created_at", { ascending: false }).limit(opts.limit ?? 100);
@@ -469,7 +495,7 @@ export const purchasesRepo = {
       })(),
     ]);
     return rows.map((r) => ({
-      id: r.id, number: r.number, kind: r.kind as ReturnRow["kind"], supplierId: r.supplier_id, supplierName: sup.get(r.supplier_id)?.name ?? "",
+      id: r.id, number: r.number, kind: r.kind as ReturnRow["kind"], cancelled: r.status === "cancelled", supplierId: r.supplier_id, supplierName: sup.get(r.supplier_id)?.name ?? "",
       originalInvoiceId: r.original_invoice_id, originalNumber: r.original_invoice_id ? invs.get(r.original_invoice_id) ?? null : null,
       returnDate: r.return_date, currency: r.currency as Currency, total: n(r.total),
     }));
@@ -499,14 +525,116 @@ export const purchasesRepo = {
     ]);
     if (inv.error) readFailed("purchase return invoice", inv.error);
     const d = r.data;
+    // T013: the claim whose acceptance this credit note is
+    const from = d.claim_settlement_id ? await db.from("purchase_claim_settlements").select("claim:purchase_claims!purchase_claim_settlements_company_id_claim_id_fkey(id,number)")
+      .eq("company_id", companyId).eq("id", d.claim_settlement_id).maybeSingle() : null;
+    if (from?.error) readFailed("purchase return claim", from.error); // printed: without it the credit note would not say what it is for
+    const claimOf = (from?.data?.claim ?? null) as { id: string; number: string } | null;
     return {
-      id: d.id, number: d.number, kind: d.kind as ReturnRow["kind"], supplierId: d.supplier_id, ...docSupplier(d.party_snapshot, sup.get(d.supplier_id)),
+      id: d.id, number: d.number, kind: d.kind as ReturnRow["kind"], cancelled: d.status === "cancelled", claim: claimOf, supplierId: d.supplier_id, ...docSupplier(d.party_snapshot, sup.get(d.supplier_id)),
       originalInvoiceId: d.original_invoice_id, originalNumber: (inv.data as { number: string | null } | null)?.number ?? null, returnDate: d.return_date,
       currency: d.currency as Currency, total: n(d.total), supplierRef: d.supplier_ref, notes: d.notes, warehouseName: d.warehouse_id ? wh.get(d.warehouse_id)?.name ?? null : null,
       branchId: d.branch_id, subtotal: n(d.subtotal), discountTotal: n(d.discount_total), taxTotal: n(d.tax_total), inventoryAmount: n(d.inventory_amount), cogsAmount: n(d.cogs_amount),
       lines: ls.map((l) => ({ lineNo: l.line_no, itemName: items.get(l.item_id)?.name ?? "", unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), unitCost: n(l.unit_cost),
         taxAmount: n(l.tax_amount), lineTotal: n(l.line_total), batchNo: l.batch_id ? batches.get(l.batch_id) ?? null : null })),
     };
+  },
+
+  // ------------------------------------------------------------ claims (T013 PR 3)
+  postClaim: (companyId: string, claim: Json) => call((db) => db.rpc("purchase_claim_post", { p_company_id: companyId, p_claim: claim })),
+  settleClaim: (companyId: string, settle: Json) => call((db) => db.rpc("purchase_claim_settle", { p_company_id: companyId, p_settle: settle })),
+  cancelClaim: (companyId: string, claimId: string, reason: string, requestId: string) =>
+    call((db) => db.rpc("purchase_claim_cancel", { p_company_id: companyId, p_claim_id: claimId, p_reason: reason, p_request_id: requestId })),
+  cancelSettlement: (companyId: string, settlementId: string, reason: string, requestId: string) =>
+    call((db) => db.rpc("purchase_claim_settlement_cancel", { p_company_id: companyId, p_settlement_id: settlementId, p_reason: reason, p_request_id: requestId })),
+
+  /**
+   * The claims, the oldest first; `open` = those the supplier has not answered in full. No more than `limit` are given, and `total` says how many there are: a page that shows a part says so.
+   */
+  async claims(companyId: string, opts: { open?: boolean; invoiceId?: string; branchId?: string | null; limit?: number } = {}): Promise<{ rows: ClaimRow[]; total: number }> {
+    const db = await createServerClient();
+    let q = db.from("purchase_claims").select(CLAIM_COLUMNS, { count: "exact" }).eq("company_id", companyId);
+    if (opts.open) q = q.eq("status", "open");
+    if (opts.invoiceId) q = q.eq("invoice_id", opts.invoiceId);
+    if (opts.branchId) q = q.eq("branch_id", opts.branchId);
+    const oldest = { ascending: !!(opts.open || opts.invoiceId) };
+    const { data, error, count } = await q.order("claim_date", oldest).order("created_at", oldest).limit(opts.limit ?? CLAIMS_SHOWN);
+    if (error) readFailed("purchase claims", error);
+    const rows = await claimRows(db, companyId, (data ?? []) as unknown as ClaimData[]);
+    return { rows, total: count ?? rows.length };
+  },
+  /** What is still open of every claim, by supplier and currency, read to the end: a total of the rows on the page would be short of the others. */
+  async claimsOpen(companyId: string, branchId?: string | null): Promise<ClaimList["open"]> {
+    const db = await createServerClient();
+    const sums = new Map<string, { amount: bigint; tax: bigint }>();
+    for (let from = 0; ; from += 1000) {
+      let q = db.from("purchase_claims").select("supplier_id,currency,open_amount,open_tax").eq("company_id", companyId).eq("status", "open");
+      if (branchId) q = q.eq("branch_id", branchId);
+      const { data, error } = await q.order("id").range(from, from + 999);
+      if (error) readFailed("purchase claims totals", error);
+      for (const c of data ?? []) {
+        const key = `${c.supplier_id}:${c.currency}`, was = sums.get(key) ?? { amount: BigInt(0), tax: BigInt(0) };
+        sums.set(key, { amount: was.amount + (parseUnits(String(c.open_amount), 2) ?? BigInt(0)), tax: was.tax + (parseUnits(String(c.open_tax), 2) ?? BigInt(0)) });
+      }
+      if ((data ?? []).length < 1000) break;
+    }
+    return Object.fromEntries([...sums].map(([k, v]) => [k, { amount: unitsToFixed(v.amount, 2), tax: unitsToFixed(v.tax, 2) }]));
+  },
+  async claim(companyId: string, id: string): Promise<ClaimDetail | null> {
+    const db = await createServerClient();
+    const [head, lines, answers] = await Promise.all([
+      db.from("purchase_claims").select(`${CLAIM_COLUMNS},notes,cancel_reason,cancel_date`).eq("company_id", companyId).eq("id", id).maybeSingle(),
+      db.from("purchase_claim_lines").select("line_no,item_id,unit_id,qty,reason,net,tax_amount").eq("company_id", companyId).eq("claim_id", id).order("line_no"),
+      db.from("purchase_claim_settlements").select("id,line_no,outcome,settle_date,amount,tax_amount,supplier_ref,status,purchase_return_id").eq("company_id", companyId).eq("claim_id", id).order("line_no"),
+    ]);
+    if (head.error) readFailed("purchase claim", head.error);
+    if (lines.error) readFailed("purchase claim lines", lines.error);
+    if (answers.error) readFailed("purchase claim settlements", answers.error);
+    if (!head.data) return null;
+    const h = head.data as unknown as ClaimData & { notes: string | null; cancel_reason: string | null; cancel_date: string | null };
+    const ls = lines.data ?? [], ss = answers.data ?? [], notes = uniq(ss.map((x) => x.purchase_return_id));
+    const [[row], items, units, credits] = await Promise.all([
+      claimRows(db, companyId, [h]), itemsOf(db, companyId, uniq(ls.map((l) => l.item_id))), unitsOf(db, companyId, uniq(ls.map((l) => l.unit_id))),
+      notes.length ? db.from("purchase_returns").select("id,number").eq("company_id", companyId).in("id", notes) : Promise.resolve({ data: [], error: null }),
+    ]);
+    if (credits.error) readFailed("purchase claim credit notes", credits.error);
+    const numberOf = new Map((credits.data ?? []).map((x) => [x.id, x.number]));
+    return {
+      ...row, notes: h.notes, cancelReason: h.cancel_reason, cancelDate: h.cancel_date,
+      lines: ls.map((l): ClaimLine => ({ lineNo: l.line_no, itemId: l.item_id, itemName: items.get(l.item_id)?.name ?? "", unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), reason: l.reason as ClaimLine["reason"], net: n(l.net), tax: n(l.tax_amount) })),
+      settlements: ss.map((x): ClaimSettlement => ({ id: x.id, lineNo: x.line_no, outcome: x.outcome as ClaimSettlement["outcome"], date: x.settle_date, amount: n(x.amount), tax: n(x.tax_amount), supplierRef: x.supplier_ref,
+        cancelled: x.status === "cancelled", returnId: x.purchase_return_id, returnNumber: x.purchase_return_id ? numberOf.get(x.purchase_return_id) ?? null : null })),
+    };
+  },
+  /**
+   * What a purchase received by notes brought in, line by line and batch by batch, less what went back of it (base quantities): a return names the batch it takes, and
+   * only one that came in with this invoice (T013 PR 3).
+   */
+  async receivedBatches(companyId: string, inv: { id: string; lines: { id: string }[] }): Promise<ReceivedBatch[]> {
+    const db = await createServerClient();
+    const [notes, back] = await Promise.all([
+      db.from("receipt_notes").select("receipt_note_lines!receipt_note_lines_company_id_note_id_fkey(invoice_line_id,batch_id,base_qty)").eq("company_id", companyId).eq("invoice_id", inv.id).eq("status", "posted"),
+      db.from("purchase_return_lines").select("original_line_id,batch_id,base_qty").eq("company_id", companyId).in("original_line_id", inv.lines.map((l) => l.id)),
+    ]);
+    if (notes.error) readFailed("purchase receipt lines", notes.error);
+    if (back.error) readFailed("purchase returned lines", back.error);
+    const all = new Map<string, ReceivedBatch>();
+    for (const l of (notes.data ?? []).flatMap((x) => x.receipt_note_lines as unknown as { invoice_line_id: string; batch_id: string | null; base_qty: number }[])) {
+      const key = `${l.invoice_line_id}:${l.batch_id}`, was = all.get(key);
+      all.set(key, { lineId: l.invoice_line_id, batchId: l.batch_id, batchNo: null, expiry: null, received: (was?.received ?? 0) + n(l.base_qty), returned: 0 });
+    }
+    for (const r of back.data ?? []) {
+      const was = all.get(`${r.original_line_id}:${r.batch_id}`);
+      if (was) was.returned += n(r.base_qty);
+    }
+    const ids = uniq([...all.values()].map((x) => x.batchId));
+    if (ids.length > 0) {
+      const { data, error } = await db.from("batches").select("id,batch_no,expiry_date").eq("company_id", companyId).in("id", ids);
+      if (error) readFailed("batches", error);
+      const of = new Map((data ?? []).map((b) => [b.id, b]));
+      for (const x of all.values()) if (x.batchId) { x.batchNo = of.get(x.batchId)?.batch_no ?? null; x.expiry = of.get(x.batchId)?.expiry_date ?? null; }
+    }
+    return [...all.values()].sort((a, b) => (a.expiry ?? "").localeCompare(b.expiry ?? "") || (a.batchNo ?? "").localeCompare(b.batchNo ?? ""));
   },
 
   // ------------------------------------------------------------ supplier payments, aging, summary (20270120000006)

@@ -73,8 +73,10 @@ export function restDouble(tables: Tables, rpcs?: (name: string) => unknown) {
       rows = rows.map((r, i) => ({ r, i })).sort((a, b) => (String(a.r[col]) < String(b.r[col]) ? -1 : String(a.r[col]) > String(b.r[col]) ? 1 : 0) * (dir === "desc" ? -1 : 1) || a.i - b.i).map((x) => x.r);
     }
     const from = Number(url.searchParams.get("offset") ?? 0);
+    const total = rows.length;
     rows = rows.slice(from, from + Math.min(Number(url.searchParams.get("limit") ?? 1000), 1000)); // max_rows
-    return new Response(JSON.stringify(rows), { status: 200, headers: { "content-type": "application/json" } });
+    const counted = new Headers(init?.headers).get("prefer")?.includes("count=exact");
+    return new Response(JSON.stringify(rows), { status: 200, headers: { "content-type": "application/json", ...(counted && { "content-range": `${from}-${from + rows.length - 1}/${total}` }) } });
   };
   return { urls, client: createClient("http://x.test", "k", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: fetch as typeof globalThis.fetch } }) };
 }

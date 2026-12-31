@@ -92,6 +92,8 @@ export async function ReturnsTable({ companyId, rows, branch, scope }: { branch:
       { key: "supplier", header: t("supplier"), cell: (r) => <bdi>{r.supplierName}</bdi> },
       { key: "invoice", header: t("invoice"), cell: (r) => (r.originalNumber ? <bdi dir="ltr">{r.originalNumber}</bdi> : "—") },
       { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
+      // T013: only a claim's credit note is ever cancelled, with the settlement that made it
+      { key: "status", header: t("status"), hidden: !rows.some((r) => r.cancelled), cell: (r) => <StatusBadge tone={r.cancelled ? "cancelled" : "posted"}>{t(r.cancelled ? "cancelled" : "posted")}</StatusBadge> },
     ]} />
   );
 }

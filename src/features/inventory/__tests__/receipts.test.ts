@@ -138,7 +138,7 @@ describe("the refusals", () => {
   });
   it("a batch left out is said on its line; sold goods name the item and what is left of it", () => {
     expect(say("ar", fail("BATCH_REQUIRED", { line: 3, item_id: "i", field: "expiry_date" })).lines[3]).toBe("اكتب رقم التشغيلة وتاريخ انتهائها.");
-    expect(say("ar", fail("IN_USE", { reason: "consumed", item_id: "i", received: 40, available: 15 })).form).toBe("استُلم من «سكر» 40 والمتاح منه الآن 15: بيع أو نُقل بعضه، فلا يُلغى الإذن.");
+    expect(say("ar", fail("IN_USE", { reason: "consumed", item_id: "i", received: 40, available: 15 })).form).toBe("استُلم من «سكر» 40 والمتاح منه الآن 15: بيع أو نُقل بعضه، فلا يُلغى الإذن. ما بقي منها يُرجع بمرتجع.");
   });
   // every code receipt_note_post and receipt_note_reverse answer (20270131000003)
   it.each([["invoice_id", "not_posted"], ["invoice_id", "not_later"], ["warehouse_id", "not_in_invoice"], ["note_date", "invalid"], ["note_date", "future"], ["invoice_line_id", "not_found"], ["invoice_line_id", "other_warehouse"], ["invoice_line_id", "duplicate"],

@@ -7,7 +7,7 @@ import { purchasesService } from "./service";
 import {
   invoiceCancelSchema, invoiceConfirmSchema, invoicePostSchema, invoiceSaveSchema, orderCloseSchema, orderSchema, partyImportApplySchema, partyImportValidateSchema,
   paymentAttachmentSchema, paymentSchema, priceSetSchema, returnSchema, shortagesSchema, supplierDebtsSchema, supplierIdSchema, supplierOpeningSchema,
-  supplierOpeningUndoSchema, supplierSchema, itemFlagsSchema, orderReadSchema, itemBatchesSchema,
+  supplierOpeningUndoSchema, supplierSchema, claimCancelSchema, claimSchema, claimSettleSchema, settlementCancelSchema, itemFlagsSchema, orderReadSchema, itemBatchesSchema,
 } from "./schemas";
 
 // Order per TRD 08 §2: zod first, then the session, then exactly one service call. Not exported (a "use server" module may only export
@@ -81,6 +81,23 @@ export async function setSalePriceAction(input: z.input<typeof priceSetSchema>) 
 /** «رحّل المرتجع» / «سجّل الإشعار الدائن» (purchase_return_post). */
 export async function postPurchaseReturnAction(input: z.input<typeof returnSchema>) {
   return run(returnSchema, input, ({ companyId, requestId, ...rest }) => purchasesService.postReturn(companyId, requestId, rest));
+}
+
+/** «أغلق الباقي» (purchase_claim_post): what will not come is claimed from the supplier. */
+export async function postClaimAction(input: z.input<typeof claimSchema>) {
+  return run(claimSchema, input, ({ companyId, ...rest }) => purchasesService.postClaim(companyId, rest));
+}
+/** The supplier's answer to a claim, all of it or a part (purchase_claim_settle). */
+export async function settleClaimAction(input: z.input<typeof claimSettleSchema>) {
+  return run(claimSettleSchema, input, ({ companyId, ...rest }) => purchasesService.settleClaim(companyId, rest));
+}
+/** «ألغِ المطالبة» (purchase_claim_cancel). */
+export async function cancelClaimAction(input: z.input<typeof claimCancelSchema>) {
+  return run(claimCancelSchema, input, (d) => purchasesService.cancelClaim(d.companyId, d.claimId, d.reason, d.requestId));
+}
+/** «ألغِ التسوية» (purchase_claim_settlement_cancel): the last one of a claim. */
+export async function cancelSettlementAction(input: z.input<typeof settlementCancelSchema>) {
+  return run(settlementCancelSchema, input, (d) => purchasesService.cancelSettlement(d.companyId, d.settlementId, d.reason, d.requestId));
 }
 
 /** «سدّد المورد» (supplier_payment_post). */

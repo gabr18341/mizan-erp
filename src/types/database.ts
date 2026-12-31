@@ -1134,6 +1134,38 @@ isOneToOne: false
       referencedColumns: ["company_id","id"]
     }
                   ]
+                },"item_value_shifts": {
+                  Row: {
+                    "avg_after": number | null,"avg_before": number | null,"branch_id": string,"cogs_amount": number,"company_id": string,"created_at": string,"created_by": string | null,"id": string,"inventory_amount": number,"item_id": string,"kept_qty": number,"own_transit_qty": number,"pool_qty": number,"received_amount": number,"received_qty": number,"shift_date": string,"source_id": string,"source_type": string,"undo": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "avg_after"?: number | null,"avg_before"?: number | null,"branch_id": string,"cogs_amount": number,"company_id": string,"created_at": string,"created_by"?: string | null,"id"?: string,"inventory_amount": number,"item_id": string,"kept_qty": number,"own_transit_qty": number,"pool_qty": number,"received_amount": number,"received_qty": number,"shift_date": string,"source_id": string,"source_type": string,"undo"?: boolean
+                  }
+                  Update: {
+                    "avg_after"?: number | null,"avg_before"?: number | null,"branch_id"?: string,"cogs_amount"?: number,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"inventory_amount"?: number,"item_id"?: string,"kept_qty"?: number,"own_transit_qty"?: number,"pool_qty"?: number,"received_amount"?: number,"received_qty"?: number,"shift_date"?: string,"source_id"?: string,"source_type"?: string,"undo"?: boolean
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "item_value_shifts_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "item_value_shifts_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "item_value_shifts_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"item_warehouse_settings": {
                   Row: {
                     "company_id": string,"created_at": string,"created_by": string | null,"item_id": string,"min_stock": number,"updated_at": string,"updated_by": string | null,"warehouse_id": string
@@ -1930,6 +1962,200 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"purchase_claim_lines": {
+                  Row: {
+                    "base_qty": number,"base_unit_id": string,"claim_id": string,"company_id": string,"expense_base": number,"factor": number,"goods_base": number,"id": string,"invoice_line_id": string,"item_id": string,"line_no": number,"net": number,"qty": number,"reason": string,"tax_amount": number,"unit_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "base_qty": number,"base_unit_id": string,"claim_id": string,"company_id": string,"expense_base": number,"factor": number,"goods_base": number,"id"?: string,"invoice_line_id": string,"item_id": string,"line_no": number,"net": number,"qty": number,"reason": string,"tax_amount": number,"unit_id": string
+                  }
+                  Update: {
+                    "base_qty"?: number,"base_unit_id"?: string,"claim_id"?: string,"company_id"?: string,"expense_base"?: number,"factor"?: number,"goods_base"?: number,"id"?: string,"invoice_line_id"?: string,"item_id"?: string,"line_no"?: number,"net"?: number,"qty"?: number,"reason"?: string,"tax_amount"?: number,"unit_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "purchase_claim_lines_company_id_base_unit_id_fkey"
+      columns: ["company_id","base_unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claim_lines_company_id_claim_id_fkey"
+      columns: ["company_id","claim_id"]
+isOneToOne: false
+      referencedRelation: "purchase_claims"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claim_lines_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "purchase_claim_lines_company_id_invoice_line_id_fkey"
+      columns: ["company_id","invoice_line_id"]
+isOneToOne: false
+      referencedRelation: "purchase_invoice_lines"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claim_lines_company_id_item_id_fkey"
+      columns: ["company_id","item_id"]
+isOneToOne: false
+      referencedRelation: "items"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claim_lines_company_id_unit_id_fkey"
+      columns: ["company_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"purchase_claim_settlements": {
+                  Row: {
+                    "amount": number,"amount_base": number,"cancel_date": string | null,"cancel_reason": string | null,"cancel_request_id": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"claim_id": string,"client_request_id": string,"company_id": string,"created_at": string,"created_by": string | null,"freight_amount": number,"id": string,"journal_entry_id": string,"line_no": number,"line_shares": NonNullable<Json>,"outcome": string,"purchase_return_id": string | null,"request_hash": string,"reversal_entry_id": string | null,"settle_date": string,"status": string,"supplier_ref": string | null,"tax_amount": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"amount_base": number,"cancel_date"?: string | null,"cancel_reason"?: string | null,"cancel_request_id"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"claim_id": string,"client_request_id": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"freight_amount"?: number,"id"?: string,"journal_entry_id": string,"line_no": number,"line_shares": NonNullable<Json>,"outcome": string,"purchase_return_id"?: string | null,"request_hash": string,"reversal_entry_id"?: string | null,"settle_date": string,"status"?: string,"supplier_ref"?: string | null,"tax_amount": number,"updated_at"?: string
+                  }
+                  Update: {
+                    "amount"?: number,"amount_base"?: number,"cancel_date"?: string | null,"cancel_reason"?: string | null,"cancel_request_id"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"claim_id"?: string,"client_request_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"freight_amount"?: number,"id"?: string,"journal_entry_id"?: string,"line_no"?: number,"line_shares"?: NonNullable<Json>,"outcome"?: string,"purchase_return_id"?: string | null,"request_hash"?: string,"reversal_entry_id"?: string | null,"settle_date"?: string,"status"?: string,"supplier_ref"?: string | null,"tax_amount"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "purchase_claim_settlements_company_id_claim_id_fkey"
+      columns: ["company_id","claim_id"]
+isOneToOne: false
+      referencedRelation: "purchase_claims"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claim_settlements_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "purchase_claim_settlements_company_id_journal_entry_id_fkey"
+      columns: ["company_id","journal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claim_settlements_company_id_purchase_return_id_fkey"
+      columns: ["company_id","purchase_return_id"]
+isOneToOne: false
+      referencedRelation: "purchase_returns"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claim_settlements_company_id_reversal_entry_id_fkey"
+      columns: ["company_id","reversal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"purchase_claims": {
+                  Row: {
+                    "adjust_entry_id": string | null,"amount_base": number,"branch_id": string,"cancel_date": string | null,"cancel_reason": string | null,"cancel_request_id": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"claim_date": string,"claims_account_id": string,"client_request_id": string,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"exchange_rate": number,"freight_amount": number,"goods_amount": number,"id": string,"includes_expenses": boolean,"invoice_id": string,"journal_entry_id": string | null,"notes": string | null,"number": string,"open_amount": number,"open_base": number,"open_freight": number,"open_tax": number,"party_snapshot": Json | null,"request_hash": string,"reversal_entry_id": string | null,"status": string,"supplier_id": string,"tax_amount": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "adjust_entry_id"?: string | null,"amount_base": number,"branch_id": string,"cancel_date"?: string | null,"cancel_reason"?: string | null,"cancel_request_id"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"claim_date": string,"claims_account_id": string,"client_request_id": string,"company_id": string,"created_at": string,"created_by"?: string | null,"currency": string,"exchange_rate": number,"freight_amount"?: number,"goods_amount": number,"id"?: string,"includes_expenses"?: boolean,"invoice_id": string,"journal_entry_id"?: string | null,"notes"?: string | null,"number": string,"open_amount": number,"open_base": number,"open_freight"?: number,"open_tax": number,"party_snapshot"?: Json | null,"request_hash": string,"reversal_entry_id"?: string | null,"status": string,"supplier_id": string,"tax_amount": number,"updated_at"?: string
+                  }
+                  Update: {
+                    "adjust_entry_id"?: string | null,"amount_base"?: number,"branch_id"?: string,"cancel_date"?: string | null,"cancel_reason"?: string | null,"cancel_request_id"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"claim_date"?: string,"claims_account_id"?: string,"client_request_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"exchange_rate"?: number,"freight_amount"?: number,"goods_amount"?: number,"id"?: string,"includes_expenses"?: boolean,"invoice_id"?: string,"journal_entry_id"?: string | null,"notes"?: string | null,"number"?: string,"open_amount"?: number,"open_base"?: number,"open_freight"?: number,"open_tax"?: number,"party_snapshot"?: Json | null,"request_hash"?: string,"reversal_entry_id"?: string | null,"status"?: string,"supplier_id"?: string,"tax_amount"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "purchase_claims_company_id_adjust_entry_id_fkey"
+      columns: ["company_id","adjust_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claims_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claims_company_id_claims_account_id_fkey"
+      columns: ["company_id","claims_account_id"]
+isOneToOne: false
+      referencedRelation: "accounts"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claims_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "purchase_claims_company_id_invoice_id_fkey"
+      columns: ["company_id","invoice_id"]
+isOneToOne: false
+      referencedRelation: "purchase_invoices"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claims_company_id_journal_entry_id_fkey"
+      columns: ["company_id","journal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claims_company_id_reversal_entry_id_fkey"
+      columns: ["company_id","reversal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_claims_company_id_supplier_id_fkey"
+      columns: ["company_id","supplier_id"]
+isOneToOne: false
+      referencedRelation: "suppliers"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
+                },"purchase_cost_spreads": {
+                  Row: {
+                    "amount": number,"arrived_qty": number,"branch_id": string,"cogs_amount": number,"company_id": string,"component": string,"cost_version": number,"created_at": string,"created_by": string | null,"id": string,"invoice_id": string,"line_id": string,"live_qty": number,"open_qty": number,"received_amount": number,"returned_qty": number,"source_id": string,"source_type": string,"spread_date": string,"transit_amount": number,"undo": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"arrived_qty": number,"branch_id": string,"cogs_amount": number,"company_id": string,"component": string,"cost_version": number,"created_at": string,"created_by"?: string | null,"id"?: string,"invoice_id": string,"line_id": string,"live_qty": number,"open_qty": number,"received_amount": number,"returned_qty": number,"source_id": string,"source_type": string,"spread_date": string,"transit_amount": number,"undo"?: boolean
+                  }
+                  Update: {
+                    "amount"?: number,"arrived_qty"?: number,"branch_id"?: string,"cogs_amount"?: number,"company_id"?: string,"component"?: string,"cost_version"?: number,"created_at"?: string,"created_by"?: string | null,"id"?: string,"invoice_id"?: string,"line_id"?: string,"live_qty"?: number,"open_qty"?: number,"received_amount"?: number,"returned_qty"?: number,"source_id"?: string,"source_type"?: string,"spread_date"?: string,"transit_amount"?: number,"undo"?: boolean
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "purchase_cost_spreads_company_id_branch_id_fkey"
+      columns: ["company_id","branch_id"]
+isOneToOne: false
+      referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_cost_spreads_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "purchase_cost_spreads_company_id_invoice_id_fkey"
+      columns: ["company_id","invoice_id"]
+isOneToOne: false
+      referencedRelation: "purchase_invoices"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_cost_spreads_company_id_line_id_fkey"
+      columns: ["company_id","line_id"]
+isOneToOne: false
+      referencedRelation: "purchase_invoice_lines"
+      referencedColumns: ["company_id","id"]
+    }
+                  ]
                 },"purchase_invoice_extra_costs": {
                   Row: {
                     "account_id": string,"amount": number,"cash_account_id": string | null,"company_id": string,"currency": string,"description": string | null,"id": string,"invoice_id": string,"line_no": number,"paid_by": string
@@ -2334,14 +2560,14 @@ isOneToOne: false
                   ]
                 },"purchase_returns": {
                   Row: {
-                    "branch_id": string,"cogs_amount": number,"company_id": string,"cost_allocation": Json | null,"created_at": string,"created_by": string | null,"currency": string,"discount_total": number,"exchange_rate": number,"id": string,"inventory_amount": number,"journal_entry_id": string,"kind": string,"notes": string | null,"number": string,"original_invoice_id": string | null,"party_snapshot": Json | null,"request_hash": string,"request_id": string,"return_date": string,"status": string,"subtotal": number,"supplier_id": string,"supplier_ref": string | null,"tax_id": string | null,"tax_total": number,"total": number,"total_base": number,"warehouse_id": string | null
+                    "branch_id": string,"cancel_reason": string | null,"cancel_request_id": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"claim_settlement_id": string | null,"cogs_amount": number,"company_id": string,"cost_allocation": Json | null,"created_at": string,"created_by": string | null,"currency": string,"discount_total": number,"exchange_rate": number,"freight_amount": number,"id": string,"inventory_amount": number,"journal_entry_id": string,"kind": string,"notes": string | null,"number": string,"original_invoice_id": string | null,"party_snapshot": Json | null,"request_hash": string,"request_id": string,"return_date": string,"reversal_entry_id": string | null,"status": string,"subtotal": number,"supplier_id": string,"supplier_ref": string | null,"tax_id": string | null,"tax_total": number,"total": number,"total_base": number,"warehouse_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "branch_id": string,"cogs_amount"?: number,"company_id": string,"cost_allocation"?: Json | null,"created_at"?: string,"created_by"?: string | null,"currency": string,"discount_total"?: number,"exchange_rate": number,"id"?: string,"inventory_amount"?: number,"journal_entry_id": string,"kind": string,"notes"?: string | null,"number": string,"original_invoice_id"?: string | null,"party_snapshot"?: Json | null,"request_hash": string,"request_id": string,"return_date": string,"status"?: string,"subtotal": number,"supplier_id": string,"supplier_ref"?: string | null,"tax_id"?: string | null,"tax_total"?: number,"total": number,"total_base": number,"warehouse_id"?: string | null
+                    "branch_id": string,"cancel_reason"?: string | null,"cancel_request_id"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"claim_settlement_id"?: string | null,"cogs_amount"?: number,"company_id": string,"cost_allocation"?: Json | null,"created_at"?: string,"created_by"?: string | null,"currency": string,"discount_total"?: number,"exchange_rate": number,"freight_amount"?: number,"id"?: string,"inventory_amount"?: number,"journal_entry_id": string,"kind": string,"notes"?: string | null,"number": string,"original_invoice_id"?: string | null,"party_snapshot"?: Json | null,"request_hash": string,"request_id": string,"return_date": string,"reversal_entry_id"?: string | null,"status"?: string,"subtotal": number,"supplier_id": string,"supplier_ref"?: string | null,"tax_id"?: string | null,"tax_total"?: number,"total": number,"total_base": number,"warehouse_id"?: string | null
                   }
                   Update: {
-                    "branch_id"?: string,"cogs_amount"?: number,"company_id"?: string,"cost_allocation"?: Json | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"discount_total"?: number,"exchange_rate"?: number,"id"?: string,"inventory_amount"?: number,"journal_entry_id"?: string,"kind"?: string,"notes"?: string | null,"number"?: string,"original_invoice_id"?: string | null,"party_snapshot"?: Json | null,"request_hash"?: string,"request_id"?: string,"return_date"?: string,"status"?: string,"subtotal"?: number,"supplier_id"?: string,"supplier_ref"?: string | null,"tax_id"?: string | null,"tax_total"?: number,"total"?: number,"total_base"?: number,"warehouse_id"?: string | null
+                    "branch_id"?: string,"cancel_reason"?: string | null,"cancel_request_id"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"claim_settlement_id"?: string | null,"cogs_amount"?: number,"company_id"?: string,"cost_allocation"?: Json | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"discount_total"?: number,"exchange_rate"?: number,"freight_amount"?: number,"id"?: string,"inventory_amount"?: number,"journal_entry_id"?: string,"kind"?: string,"notes"?: string | null,"number"?: string,"original_invoice_id"?: string | null,"party_snapshot"?: Json | null,"request_hash"?: string,"request_id"?: string,"return_date"?: string,"reversal_entry_id"?: string | null,"status"?: string,"subtotal"?: number,"supplier_id"?: string,"supplier_ref"?: string | null,"tax_id"?: string | null,"tax_total"?: number,"total"?: number,"total_base"?: number,"warehouse_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -2349,6 +2575,12 @@ isOneToOne: false
       columns: ["company_id","branch_id"]
 isOneToOne: false
       referencedRelation: "branches"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_returns_company_id_claim_settlement_id_fkey"
+      columns: ["company_id","claim_settlement_id"]
+isOneToOne: false
+      referencedRelation: "purchase_claim_settlements"
       referencedColumns: ["company_id","id"]
     },{
       foreignKeyName: "purchase_returns_company_id_fkey"
@@ -2367,6 +2599,12 @@ isOneToOne: false
       columns: ["company_id","original_invoice_id"]
 isOneToOne: false
       referencedRelation: "purchase_invoices"
+      referencedColumns: ["company_id","id"]
+    },{
+      foreignKeyName: "purchase_returns_company_id_reversal_entry_id_fkey"
+      columns: ["company_id","reversal_entry_id"]
+isOneToOne: false
+      referencedRelation: "journal_entries"
       referencedColumns: ["company_id","id"]
     },{
       foreignKeyName: "purchase_returns_company_id_supplier_id_fkey"
@@ -4816,6 +5054,18 @@ isOneToOne: false
                            },
 "public_document_view":
 { Args: { "p_token": string }; Returns: Json
+                           },
+"purchase_claim_cancel":
+{ Args: { "p_claim_id": string,"p_company_id": string,"p_reason": string,"p_request_id": string }; Returns: Json
+                           },
+"purchase_claim_post":
+{ Args: { "p_claim": Json,"p_company_id": string }; Returns: Json
+                           },
+"purchase_claim_settle":
+{ Args: { "p_company_id": string,"p_settle": Json }; Returns: Json
+                           },
+"purchase_claim_settlement_cancel":
+{ Args: { "p_company_id": string,"p_reason": string,"p_request_id": string,"p_settlement_id": string }; Returns: Json
                            },
 "purchase_invoice_cancel":
 { Args: { "p_company_id": string,"p_invoice_id": string,"p_reason": string }; Returns: Json
