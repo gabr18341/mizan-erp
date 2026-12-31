@@ -4,6 +4,8 @@
 -- same item twice, cartons, batches (known and new), a discount, a tax of each kind, carriage paid from the box or by the supplier, against orders, paid at once, in part
 -- or on credit, of today and of days before, some saved twice; and between them sales, returns (with and without a warehouse), price credits, cancels, payments,
 -- transfers and write-offs; with negative stock allowed (1), refused (2), allowed with stock below zero from the start (3).
+-- After them 180 chains, 60 in each company: one purchase of two or three lines, half of them in dollars, and its returns and price credits in one of six orders, until all of it
+-- is back. The random steps hold no return after a credit of the same purchase, so a fault in how a credit is netted into the returns after it passed them unseen.
 -- No line names a warehouse: that is the only way to buy before T013, and after it the way of every page but the full form of a company with several warehouses.
 -- Needs the test helpers of the group purchases_returns. Everything is rolled back. The papers T013 gives such an invoice are checked here, not printed: they are the one
 -- difference there may be.
@@ -93,8 +95,36 @@ begin
     perform tests.stk_doc(c, tests.tr_k(r, 'main'), tests.tr_k(r, w), tests.tr_k(r, it), - tests.cmp_pick(6), null, null, 'write_off'); return 'write off';
   end if;
 end $$;
+-- one chain: c = a credit without tax, t = with tax, b = of 93 % of what is left, r = one or two of each line back, e = all the rest back; at the end one more credit of 1.00
+create or replace function tests.cmp_chain(r jsonb, i int, p_chain text)
+returns setof text language plpgsql as $$
+declare c uuid := tests.tr_k(r, 'company'); usd boolean := i % 2 = 0; ls jsonb := '[]'; g int; d jsonb; inv uuid; tot numeric; k text; p jsonb; left_ numeric; m text;
+begin
+  for g in 1 .. 1 + tests.cmp_pick(2) loop
+    ls := ls || tests.prt_il(tests.tr_k(r, (array['a', 'bi', 'ci'])[g]), 5 + tests.cmp_pick(5), round((3 + random() * 60)::numeric, tests.cmp_pick(5) - 1),
+           jsonb_build_object('discount', (array['0', '0.1', '0.0725'])[tests.cmp_pick(3)]) || (array[jsonb_build_object('tax_id', r -> 'tax_on'), jsonb_build_object('tax_id', r -> 'tax_in'), '{}'::jsonb])[tests.cmp_pick(3)]);
+  end loop;
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  d := public.purchase_invoice_save_draft(c, jsonb_build_object('warehouse_id', r ->> 'w', 'supplier_id', r ->> (case when usd then 's2' else 's1' end), 'lines', ls) || case when usd then '{"exchange_rate": 2500.55}'::jsonb else '{}'::jsonb end);
+  inv := (d ->> 'id')::uuid; tot := (d ->> 'total')::numeric;
+  return next 'buy ' || public.purchase_invoice_post(c, inv, gen_random_uuid())::text;
+  foreach k in array string_to_array(p_chain, ' ') loop
+    left_ := tot - (select coalesce(sum(x.total), 0) from public.purchase_returns x where x.original_invoice_id = inv);
+    if k in ('r', 'e') then
+      p := jsonb_build_object('lines', (select jsonb_agg(jsonb_build_object('original_line_id', l.id, 'qty', case k when 'e' then q.rest else least(q.rest, tests.cmp_pick(2)) end) order by l.line_no)
+             from public.purchase_invoice_lines l cross join lateral (select l.qty - coalesce((select sum(y.qty) from public.purchase_return_lines y where y.original_line_id = l.id), 0) as rest) q where l.invoice_id = inv and q.rest > 0));
+    else
+      p := jsonb_build_object('kind', 'price_credit', 'amount', case k when 'b' then round(left_ * 0.93, 2) else greatest(round(tot * (0.02 + random() * 0.13)::numeric, 2), 0.01) end) || case k when 't' then jsonb_build_object('tax_id', r ->> 'tax_on') else '{}'::jsonb end;
+    end if;
+    return next k || ' ' || public.purchase_return_post(c, jsonb_build_object('invoice_id', inv) || p, gen_random_uuid())::text;
+  end loop;
+  begin
+    return next 'one more: ' || public.purchase_return_post(c, jsonb_build_object('invoice_id', inv, 'kind', 'price_credit', 'amount', 1), gen_random_uuid())::text;
+  exception when sqlstate 'P0001' then get stacked diagnostics m = pg_exception_detail; return next 'one more: ' || sqlerrm || ' ' || m;
+  end;
+end $$;
 do $$
-declare r jsonb; i int; h int; w text; c uuid; m text; n int;
+declare r jsonb; i int; h int; w text; c uuid; m text; n int; v_said text[];
 begin
   for h in 1 .. 3 loop
     -- moves go by the ids of the items: the fixture again until the ids are in the order of the codes, so both databases post in one order
@@ -131,6 +161,14 @@ begin
       update public.purchase_invoices set posted_at = posted_at + make_interval(secs => i), created_at = created_at + make_interval(secs => i) where company_id = c and posted_at = now();
       insert into tests.cmp_log (w) values (h || ' ' || i || ' ' || w);
     end loop;
+    perform setseed(0.31 * h);
+    for i in 1 .. 60 loop
+      m := (array['c r r e', 'r c r e', 't r c r e', 'c t r r e', 'b r r e', 'r t r c e'])[1 + (i - 1) / 2 % 6];
+      v_said := array(select x from tests.cmp_chain(r, i, m) x);
+      perform tests.as_postgres();
+      insert into tests.cmp_log (w) select h || ' chain ' || i || ' (' || m || ') ' || x from unnest(v_said) with ordinality q(x, o) order by o;
+      update public.purchase_invoices set posted_at = posted_at + make_interval(secs => 1000 + i), created_at = created_at + make_interval(secs => 1000 + i) where company_id = c and posted_at = now();
+    end loop;
     insert into tests.cmp_log (w) select h || ' company ' || c;
   end loop;
 end $$;
@@ -149,13 +187,14 @@ select 'entry', e.number, e.entry_date, e.source_type, e.status, e.description, 
 -- the columns T013 added say «immediate» and nothing else (checked at the end), so they are not printed
 select 'invoice', (to_jsonb(i) - 'receipt_mode' - 'expected_arrival_date' - 'transit_account_id')::text from public.purchase_invoices i order by (select n from tests.cmp_co o where o.id = i.company_id), i.number, i.total, i.created_at;
 select 'line', (to_jsonb(l) - 'warehouse_id')::text from public.purchase_invoice_lines l join public.purchase_invoices i on i.id = l.invoice_id order by (select n from tests.cmp_co o where o.id = l.company_id), i.number, i.total, l.line_no;
-select 'returned', to_jsonb(i)::text from public.purchase_returns i order by (select n from tests.cmp_co o where o.id = i.company_id), i.number;
+-- the columns of an accepted claim are 0 or empty here (checked at the end), so they are not printed
+select 'returned', (to_jsonb(i) - 'claim_settlement_id' - 'freight_amount' - 'reversal_entry_id' - 'cancelled_at' - 'cancelled_by' - 'cancel_reason' - 'cancel_request_id')::text from public.purchase_returns i order by (select n from tests.cmp_co o where o.id = i.company_id), i.number;
 select 'returned line', to_jsonb(l)::text from public.purchase_return_lines l join public.purchase_returns i on i.id = l.return_id order by (select n from tests.cmp_co o where o.id = l.company_id), i.number, l.line_no;
 select 'order line', o.number, o.status, l.line_no, l.received_qty from public.purchase_order_lines l join public.purchase_orders o on o.id = l.order_id order by (select n from tests.cmp_co c where c.id = l.company_id), o.number, l.line_no;
 select 'settled', v.number, a.document_type, coalesce(pi.number, '-'), a.amount from public.voucher_allocations a join public.vouchers v on v.id = a.voucher_id left join public.purchase_invoices pi on pi.id = a.document_id order by (select n from tests.cmp_co c where c.id = a.company_id), v.number, 3, 4, a.amount;
 select 'sequence', s.doc_type, s.prefix, s.next_value from public.document_sequences s where s.doc_type <> 'grn' order by (select n from tests.cmp_co c where c.id = s.company_id), s.doc_type, s.next_value;
 select 'audit', l.table_name, l.action, count(*) from audit.log l where l.company_id in (select id from tests.cmp_co) and l.table_name not in ('receipt_notes', 'receipt_note_lines') and coalesce(l.new_data ->> 'doc_type', '') <> 'grn'
-   and coalesce(l.new_data ->> 'system_key', l.new_data ->> 'key', '') <> 'purchases_in_transit'      -- a new company's chart has T013's account
+   and coalesce(l.new_data ->> 'system_key', l.new_data ->> 'key', '') not in ('purchases_in_transit', 'supplier_claims')      -- a new company's chart has T013's accounts
  group by 2, 3, l.company_id order by (select n from tests.cmp_co c where c.id = l.company_id), 2, 3;
 do $$
 declare c record; f text; v jsonb;
@@ -180,6 +219,10 @@ declare bad int; n int;
 begin
   select count(*) into bad from public.purchase_invoices i where coalesce(to_jsonb(i) ->> 'receipt_mode', 'immediate') <> 'immediate' or to_jsonb(i) ->> 'transit_account_id' is not null;
   if bad > 0 then raise exception 'cmp: % purchases are not immediate', bad; end if;
+  select count(*) into bad from (select w from tests.cmp_log where w like '% chain %one more: %') x where w not like '%"max": 0%' or w not like '%exceeds_invoice%';
+  if bad > 0 then raise exception 'cmp: % chains did not end at nothing', bad; end if;
+  select count(*) into bad from public.purchase_returns x where to_jsonb(x) ->> 'claim_settlement_id' is not null or coalesce((to_jsonb(x) ->> 'freight_amount')::numeric, 0) <> 0 or to_jsonb(x) ->> 'cancelled_at' is not null;
+  if bad > 0 then raise exception 'cmp: % returns of an immediate purchase know of a claim', bad; end if;
   if to_regclass('public.receipt_notes') is null then raise notice 'cmp: a database before T013: no papers'; return; end if;
   execute $q$ select count(*) filter (where p.notes <> 1 or not p.ok), count(*) from (
      select i.id, (select count(*) from public.receipt_notes g where g.invoice_id = i.id) as notes,

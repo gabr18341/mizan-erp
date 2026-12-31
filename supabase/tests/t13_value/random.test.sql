@@ -2,7 +2,7 @@
 -- history is run again without that claim, and stock item by item, 5111, 5113, 1144 and the supplier must be the same, within 0.05 (design §4.6, 11). A cancel is compared only
 -- where quantities alone can tell what left (tests.his_why, the rule of §4.4-F «What the replay may compare»); at the first that is not compared the history ends.
 -- The finer faults are caught by the pinned histories (pins.test.sql), not here. By hand, more of them: scripts/t13-histories.sh.
---   clr_01 .. clr_04 fifty histories each
+--   clr_01 .. clr_04 fifty histories each. The seeds are chosen: with the undo replaced by a plain new split of today, clr_02 and clr_03 fail
 
 -- the item of a document of the history
 create or replace function tests.his_item(h jsonb, p_ops jsonb, j int)
@@ -212,6 +212,6 @@ begin
   return next ok((v ->> 'compared')::int >= 8, 'and enough of them were compared: ' || (v ->> 'compared'));
 end $$;
 create or replace function tests.test_clr_01_random() returns setof text language plpgsql as $$ begin return query select * from tests.clr_run('clr01@x.test', 0.11); end $$;
-create or replace function tests.test_clr_02_random() returns setof text language plpgsql as $$ begin return query select * from tests.clr_run('clr02@x.test', 0.23); end $$;
-create or replace function tests.test_clr_03_random() returns setof text language plpgsql as $$ begin return query select * from tests.clr_run('clr03@x.test', 0.37); end $$;
+create or replace function tests.test_clr_02_random() returns setof text language plpgsql as $$ begin return query select * from tests.clr_run('clr02@x.test', 0.47); end $$;
+create or replace function tests.test_clr_03_random() returns setof text language plpgsql as $$ begin return query select * from tests.clr_run('clr03@x.test', 0.83); end $$;
 create or replace function tests.test_clr_04_random() returns setof text language plpgsql as $$ begin return query select * from tests.clr_run('clr04@x.test', 0.59); end $$;
