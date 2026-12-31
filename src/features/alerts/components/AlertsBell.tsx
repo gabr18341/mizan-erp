@@ -72,8 +72,8 @@ export function useAlertItems(input: {
 }
 
 /** The bell: the number of alerts on it (none: no count). It opens the panel; hovering or focusing it fetches the panel's code. */
-export function AlertsBell({ items, onOpen, onWarm, side }: { items: AlertItem[]; onOpen: () => void; onWarm?: () => void; side?: boolean }) {
+export function AlertsBell({ items, onOpen, onWarm }: { items: AlertItem[]; onOpen: () => void; onWarm?: () => void }) {
   const t = useTranslations("alerts");
   const n = items.length;
-  return <BellButton label={n ? t("bellWithCount", { count: n }) : t("bell")} count={n} onClick={onOpen} onWarm={onWarm} place={side ? "side" : "bar"} />;
+  return <BellButton label={n ? t("bellWithCount", { count: n }) : t("bell")} count={n} onClick={onOpen} onWarm={onWarm} />;
 }

@@ -893,6 +893,7 @@
     "joinedOk": "حسناً"
   },
   "shell": {
+    "context": "الشركة والفرع",
     "company": "الشركة",
     "branch": "الفرع",
     "allBranches": "كل الفروع",
