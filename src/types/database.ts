@@ -2014,14 +2014,14 @@ isOneToOne: false
                   ]
                 },"purchase_claim_settlements": {
                   Row: {
-                    "amount": number,"amount_base": number,"cancel_date": string | null,"cancel_reason": string | null,"cancel_request_id": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"claim_id": string,"client_request_id": string,"company_id": string,"created_at": string,"created_by": string | null,"freight_amount": number,"id": string,"journal_entry_id": string,"line_no": number,"line_shares": Json,"outcome": string,"purchase_return_id": string | null,"request_hash": string,"reversal_entry_id": string | null,"settle_date": string,"status": string,"supplier_ref": string | null,"tax_amount": number,"updated_at": string
+                    "amount": number,"amount_base": number,"cancel_date": string | null,"cancel_reason": string | null,"cancel_request_id": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"claim_id": string,"client_request_id": string,"company_id": string,"created_at": string,"created_by": string | null,"freight_amount": number,"id": string,"journal_entry_id": string,"line_no": number,"line_shares": NonNullable<Json>,"outcome": string,"purchase_return_id": string | null,"request_hash": string,"reversal_entry_id": string | null,"settle_date": string,"status": string,"supplier_ref": string | null,"tax_amount": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"amount_base": number,"cancel_date"?: string | null,"cancel_reason"?: string | null,"cancel_request_id"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"claim_id": string,"client_request_id": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"freight_amount"?: number,"id"?: string,"journal_entry_id": string,"line_no": number,"line_shares": Json,"outcome": string,"purchase_return_id"?: string | null,"request_hash": string,"reversal_entry_id"?: string | null,"settle_date": string,"status"?: string,"supplier_ref"?: string | null,"tax_amount": number,"updated_at"?: string
+                    "amount": number,"amount_base": number,"cancel_date"?: string | null,"cancel_reason"?: string | null,"cancel_request_id"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"claim_id": string,"client_request_id": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"freight_amount"?: number,"id"?: string,"journal_entry_id": string,"line_no": number,"line_shares": NonNullable<Json>,"outcome": string,"purchase_return_id"?: string | null,"request_hash": string,"reversal_entry_id"?: string | null,"settle_date": string,"status"?: string,"supplier_ref"?: string | null,"tax_amount": number,"updated_at"?: string
                   }
                   Update: {
-                    "amount"?: number,"amount_base"?: number,"cancel_date"?: string | null,"cancel_reason"?: string | null,"cancel_request_id"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"claim_id"?: string,"client_request_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"freight_amount"?: number,"id"?: string,"journal_entry_id"?: string,"line_no"?: number,"line_shares"?: Json,"outcome"?: string,"purchase_return_id"?: string | null,"request_hash"?: string,"reversal_entry_id"?: string | null,"settle_date"?: string,"status"?: string,"supplier_ref"?: string | null,"tax_amount"?: number,"updated_at"?: string
+                    "amount"?: number,"amount_base"?: number,"cancel_date"?: string | null,"cancel_reason"?: string | null,"cancel_request_id"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"claim_id"?: string,"client_request_id"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"freight_amount"?: number,"id"?: string,"journal_entry_id"?: string,"line_no"?: number,"line_shares"?: NonNullable<Json>,"outcome"?: string,"purchase_return_id"?: string | null,"request_hash"?: string,"reversal_entry_id"?: string | null,"settle_date"?: string,"status"?: string,"supplier_ref"?: string | null,"tax_amount"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -2579,7 +2579,7 @@ isOneToOne: false
     },{
       foreignKeyName: "purchase_returns_company_id_claim_settlement_id_fkey"
       columns: ["company_id","claim_settlement_id"]
-isOneToOne: true
+isOneToOne: false
       referencedRelation: "purchase_claim_settlements"
       referencedColumns: ["company_id","id"]
     },{
