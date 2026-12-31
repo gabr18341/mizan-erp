@@ -301,6 +301,15 @@ purchase_returns / purchase_return_lines   (+ batch_id إلزامي للمتتب
 - الحارس `private.purchase_document_guard` يمنع كل تعديل غير المسمّى في معاملات المشغّل، والحذف.
 - كلها تُقرأ تحت RLS (قسراً) وتكتبها الدوال وحدها، وتخفيها `audit_log_list` كاملة عمن لا يملك `inventory.cost.view`.
 
+### 4.y الاستلام اللاحق (T013، migrations 20270131000001 إلى 20270131000005)
+
+- `purchase_invoices.receipt_mode`: `immediate` (كل ما سبق) أو `later`؛ `expected_arrival_date` للاحقة وحدها؛ `transit_account_id` حساب المفتاح `purchases_in_transit` لحظة الترحيل، وكل قيد لاحق للفاتورة يقرؤه منها.
+- `purchase_line_receipts`: صف لكل سطر من فاتورة لاحقة مرحّلة، بالوحدة الأساسية: `ordered_qty = received_qty + short_qty + open_qty` دائماً (`short_qty` صفر حتى المطالبات). يقرؤه من يستلم في الفرع، أو من يقرأ المشتريات.
+- `purchase_line_costs`: مال السطر نفسه (`goods_total/transit`, `expense_total/transit`) لمن يملك `inventory.cost.view` وحده. `purchase_invoice_receipts`: حالة الفاتورة `none/partial/done` وكمياتها، كل سطر بوحدته. `receipt_note_line_costs`: ما حمله كل سطر إذن.
+- **الثابت:** رصيد 1144 = Σ (`goods_transit + expense_transit`) بالقرش بعد كل مستند، ويصير صفراً حين يصل كل شيء. لا يكتب عليه غيرها: لا سند يدوي ولا رصيد افتتاحي ولا ربط (`account_mapping_set`).
+- `purchase_order_lines.in_transit_qty`: ما فُوتر لاحقاً ولم يصل. المنتظر من الأمر = `qty - received_qty - in_transit_qty`.
+- إلغاء الفاتورة (بعد إلغاء أذونها) يحذف صفوفها الثلاثة؛ والسجل يحفظها.
+
 ## 5. الموارد البشرية (PRD 06)
 
 ```text

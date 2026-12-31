@@ -90,3 +90,64 @@ private.apply_stock_move(p_company_id, v_doc.branch_id, r.warehouse_id, r.item_i
 'note', dn.note,
 +++ is
 'note', coalesce(dn.note, rn.note),
+
+=== T13-2 private.apply_stock_move
+--- was
+and not (p_move_type = 'purchase_return' and p_source_type = 'purchase_invoice')
++++ is
+and not (p_move_type = 'purchase_return' and p_source_type in ('purchase_invoice', 'receipt_note'))
+
+=== T13-2 private.apply_stock_move
+--- was
+           last_cost_base = case when v_in and not v_cost_null then v_c
+
++++ is
+           last_cost_base = case when v_in and (not v_cost_null or (p_move_type = 'purchase_receipt' and p_source_type = 'receipt_note')) then v_c
+
+
+=== T13-2 public.purchase_invoice_post
+--- was
+private.stock_doc_date_errors(p_company_id, g.wh, v_date, g.ls)
++++ is
+private.stock_doc_date_errors(p_company_id, g.wh, v_date, case when v_later then '[]'::jsonb else g.ls end)
+
+=== T13-2 public.purchase_invoice_post
+--- was
+      if v_ucb > r.ol_qty then
+
++++ is
+      if v_ucb + greatest(r.in_transit_qty - 0.000001, 0) > r.ol_qty then
+
+
+=== T13-2 public.purchase_order_from_shortages
+--- was
+                      and l.received_qty < l.qty) as on_order,
++++ is
+                      and l.received_qty < l.qty)
+           -- or bought, with or without an order, and not received yet
+           or exists (select 1 from public.purchase_line_receipts x where x.company_id = p_company_id and x.warehouse_id = p_warehouse_id and x.item_id = b.item_id and x.open_qty > 0) as on_order,
+
+=== T13-2 public.report_stock_slips
+--- was
+(k.st = 'purchase_invoice' and not k.inn) or (k.st = 'delivery_note' and k.inn),
++++ is
+(k.st in ('purchase_invoice', 'receipt_note') and not k.inn) or (k.st = 'delivery_note' and k.inn),
+
+=== T13-2 public.report_stock_slips
+--- was
+(k.st = 'purchase_invoice' and not k.inn) or (k.st = 'delivery_note' and k.inn)),
++++ is
+(k.st in ('purchase_invoice', 'receipt_note') and not k.inn) or (k.st = 'delivery_note' and k.inn)),
+
+=== T13-2 public.report_stock_slips
+--- was
+       where k.st = 'purchase_invoice' and k.inn and n.company_id = p_company_id and n.kind = 'immediate' and n.invoice_id = k.sid and n.warehouse_id = k.wh) rn
++++ is
+       where n.company_id = p_company_id
+         and ((k.st = 'receipt_note' and n.id = k.sid) or (k.st = 'purchase_invoice' and k.inn and n.kind = 'immediate' and n.invoice_id = k.sid and n.warehouse_id = k.wh))) rn
+
+=== T13-2 public.report_stock_slips
+--- was
+case when k.st = 'delivery_note' and not k.inn then sum(dl.remaining)
++++ is
+case when (k.st = 'delivery_note' and not k.inn) or (k.st = 'receipt_note' and k.inn) then sum(dl.remaining)

@@ -139,3 +139,32 @@ describe("the count's review and late sales (T014): the database's own figures",
     await expect(stockRepo.lateCounts(C)).rejects.toThrow("read failed: stock_count_late_sales");
   });
 });
+
+// T013, fix round 2 (R2): the note may be in the database although no answer came from it
+describe("receiptNotePost: an answer that is not the database's own is a lost one", () => {
+  const post = async (error: object, status: number) => {
+    db.rpc.mockResolvedValue({ data: null, error, status });
+    return stockRepo.receiptNotePost(C, {});
+  };
+  beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => {}); });
+  it.each([
+    ["the gateway's page (504)", { message: "<html>gateway</html>" }, 504],
+    ["a gateway's own JSON", { message: "upstream timed out" }, 502],
+    ["a cut connection, whatever code the socket gives it", { message: "TypeError: fetch failed", code: "EPIPE", details: "x" }, 0],
+    ["the API lost the database", { message: "Database client error", code: "PGRST001", details: null }, 503],
+    ["the database's connection broke", { message: "terminating connection", code: "57P01", details: null }, 500],
+  ])("%s", async (_, error, status) => {
+    expect(await post(error, status)).toEqual({ ok: false, code: "UNKNOWN", detail: { reason: "network" } });
+  });
+  it.each([
+    ["an error of the database: all of it was undone", { message: "deadlock detected", code: "40P01", details: null }, 500, { ok: false, code: "UNKNOWN" }],
+    ["a refusal", { message: "NOT_FOUND", code: "P0001", details: null }, 400, { ok: false, code: "NOT_FOUND" }],
+    ["too many requests", { message: "x", details: null }, 429, { ok: false, code: "RATE_LIMITED" }],
+  ])("not %s", async (_, error, status, answer) => {
+    expect(await post(error, status)).toEqual(answer);
+  });
+  it("any other RPC answers as before", async () => {
+    db.rpc.mockResolvedValue({ data: null, error: { message: "<html>gateway</html>" }, status: 504 });
+    expect(await stockRepo.receiptNoteReverse(C, C, "x", C)).toEqual({ ok: false, code: "UNKNOWN" });
+  });
+});

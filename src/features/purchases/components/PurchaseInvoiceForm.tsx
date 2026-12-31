@@ -43,6 +43,7 @@ import { lazyRetry } from "@/components/ui/lazy-retry";
 import { useItemSearch } from "./use-item-search";
 import { money } from "./format";
 import { carryBranch, hrefWithBranch } from "@/lib/branch/current-branch";
+import { receiveHref } from "@/lib/inventory/receipt-links";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { useErrorState } from "@/lib/hooks/useErrorState";
 
@@ -50,6 +51,7 @@ import { useErrorState } from "@/lib/hooks/useErrorState";
 const PriceSuggestions = lazyRetry(() => import("./PriceSuggestions").then((m) => m.PriceSuggestions));
 // the accountant's parts (the supplier's number and date, the rate, the extra costs): not in the merchant's quick form (M-10)
 const InvoiceHeaderFields = lazyRetry(() => import("./InvoiceFullParts").then((m) => m.InvoiceHeaderFields));
+const ReceiptModeFields = lazyRetry(() => import("./InvoiceFullParts").then((m) => m.ReceiptModeFields));
 const ExtrasCard = lazyRetry(() => import("./InvoiceFullParts").then((m) => m.ExtrasCard));
 const SupplierCreditNotice = lazyRetry(() => import("./SupplierCreditNotice").then((m) => m.SupplierCreditNotice));
 const SupplierQuickAdd = lazyRetry(() => import("./SupplierQuickAdd").then((m) => m.SupplierQuickAdd));
@@ -63,11 +65,11 @@ type Line = {
 };
 export type Extra = { key: string; description: string; amount: string; paidBy: "cash" | "supplier"; cashAccountId: string };
 type PayMode = "credit" | "paid" | "part";
-type Posted = { id: string; number: string; suggestions: PriceSuggestion[]; replayed: boolean };
+type Posted = { id: string; number: string; suggestions: PriceSuggestion[]; replayed: boolean; /** T013: nothing of it is in stock yet */ later: boolean };
 
 let seq = 0;
 const nextKey = () => `l${++seq}`;
-const SHOWN = ["supplier_id", "warehouse_id", "supplier_invoice_no", "supplier_invoice_date", "invoice_date", "due_date", "exchange_rate", "order_id"] as const;
+const SHOWN = ["supplier_id", "warehouse_id", "supplier_invoice_no", "supplier_invoice_date", "invoice_date", "due_date", "exchange_rate", "order_id", "receipt_mode", "expected_arrival_date"] as const;
 
 /**
  * A purchase invoice (PRD 05 §4). `quick` is «اشتريت بضاعة» for the merchant on a phone: supplier, items by barcode, quantity, price and
@@ -84,7 +86,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   place: DocumentPlace;
   /** today's USD rate (a back-dated invoice is posted at the rate of its date, Review Focus 1) */
   usdRate: string | null; today: string;
-  can: { manageSuppliers: boolean; prices: boolean; itemsManage: boolean; rateOverride: boolean; openInvoice: boolean; /** may read what we owe a supplier (T009: his credit limit's notice) */ debts?: boolean };
+  can: { manageSuppliers: boolean; prices: boolean; itemsManage: boolean; rateOverride: boolean; openInvoice: boolean; /** T013: may receive goods */ receive?: boolean; /** may read what we owe a supplier (T009: his credit limit's notice) */ debts?: boolean };
   /** a saved draft to continue */
   draft?: PurchaseInvoiceDetail | null;
   /** an order this invoice receives (opened from the order's «سجّل فاتورة المورد») */
@@ -100,6 +102,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const t = useTranslations("purchases.invoice");
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
+  const tr = useTranslations("purchases.receipt");
   const ts = useTranslations("purchases.suppliers");
   const ui = useUiMessages();
   const at = usePlace(place);
@@ -137,6 +140,9 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   const [rate, setRate] = useState(draft?.exchangeRate !== null && draft?.exchangeRate !== undefined ? String(draft.exchangeRate) : "");
   const [orderId, setOrderId] = useState(draft?.orderId ?? order?.id ?? "");
   const [notes, setNotes] = useState(draft?.notes ?? "");
+  /** T013: its goods are received later, by receipt notes (the full form alone asks: the quick one records what is in hand) */
+  const [later, setLater] = useState(draft?.receiptMode === "later");
+  const [arrival, setArrival] = useState(draft?.expectedArrivalDate ?? "");
   const [lines, setLines] = useState<Line[]>(() => initialLines(draft, order));
   const [extras, setExtras] = useState<Extra[]>(() => (draft?.extraCosts ?? []).map((x) => ({ key: nextKey(), description: x.description ?? "", amount: String(x.amount), paidBy: x.paidBy, cashAccountId: x.cashAccountId ?? "" })));
   const draftPaid = draft?.draftPayments ?? [];
@@ -238,13 +244,16 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       ...(invoiceDate ? { invoiceDate } : {}),
       // M2: the full form always says what it shows (a day, or null = automatic); the quick form has no due date and sends none (automatic)
       ...(full ? { dueDate: dueDatePayload(due), supplierInvoiceDate: supplierDate || null } : {}),
+      // T013: always said; a body without it is an older page's
+      receiptMode: later ? "later" as const : "immediate" as const, expectedArrivalDate: later ? arrival || null : null,
       ...(currency === "USD" && typed(rate) ? { exchangeRate: typed(rate) } : {}),
       ...(orderId ? { orderId } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
       lines: lines.map((l) => ({
         itemId: l.itemId, unitId: l.unitId, qty: typed(l.qty), unitCost: typed(l.unitCost),
         ...(l.discount.trim() ? { discountPercent: typed(l.discount) } : {}), ...(l.taxId ? { taxId: l.taxId } : {}),
-        ...(l.batchNo.trim() ? { batchNo: l.batchNo.trim() } : {}), ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
+        // a later purchase: the batch is written when it arrives
+        ...(l.batchNo.trim() && !later ? { batchNo: l.batchNo.trim() } : {}), ...(l.expiryDate && !later ? { expiryDate: l.expiryDate } : {}),
         ...(l.orderLineId ? { orderLineId: l.orderLineId } : {}), 
         // on EVERY line, null = the invoice's: a body without it is an older page's (ref 44)
         warehouseId: ownOf(l) ?? null,
@@ -281,7 +290,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       if (!(Number(typed(l.qty)) > 0)) problems.push(t("field.qty"));
       if (typed(l.unitCost) === "" || !(Number(typed(l.unitCost)) >= 0)) problems.push(t("field.cost"));
       if (percentToFraction(l.discount) === null) problems.push(t("field.discount"));
-      if (l.trackBatches && (!l.batchNo.trim() || !l.expiryDate)) problems.push(t("field.batch"));
+      if (l.trackBatches && !later && (!l.batchNo.trim() || !l.expiryDate)) problems.push(t("field.batch"));
       if (ownOf(l) && !places.some((w) => w.id === ownOf(l))) problems.push(at.chooseWarehouse);
       if (problems.length) out.lines[i + 1] = problems.join(" · ");
     });
@@ -333,13 +342,14 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
       if (res.data.draftId) { setDraftId(res.data.draftId); version.current = res.data.version; }
       if (res.data.failed) return failed(res.data.failed);
       created();
-      const p = (res.data.post ?? {}) as { id?: string; number?: string; price_suggestions?: PriceSuggestion[]; replayed?: boolean };
+      const p = (res.data.post ?? {}) as { id?: string; number?: string; price_suggestions?: PriceSuggestion[]; replayed?: boolean; receipt_mode?: string };
+      const waits = p.receipt_mode === "later";
       settled();
       setLost(false);
       setPosted({ id: String(p.id ?? res.data.draftId), number: String(p.number ?? ""), suggestions: Array.isArray(p.price_suggestions) ? p.price_suggestions : [],
-        replayed: p.replayed === true });
+        replayed: p.replayed === true, later: waits });
       const doc = { id: String(p.id ?? res.data.draftId), label: String(p.number ?? ""), href: carryBranch(`/${companyId}/purchases/invoices/${p.id ?? res.data.draftId}`, window.location.search) };
-      notify.success(p.replayed === true ? t("postedAgain", { number: String(p.number ?? "") }) : t("posted", { number: String(p.number ?? "") }), { doc });
+      notify.success(p.replayed === true ? t("postedAgain", { number: String(p.number ?? "") }) : (waits ? tr : t)("posted", { number: String(p.number ?? "") }), { doc });
       notify.warnings(res.warnings.map((w) => purchaseWarning(tp, w)), doc, { op: "post" });
       router.refresh();
       return;
@@ -376,8 +386,9 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
   if (posted) {
     return (
       <Stack gap="lg">
-        <Text testId="purchase-posted">{posted.replayed ? t("postedAgain", { number: posted.number }) : t("posted", { number: posted.number })}</Text>
+        <Text testId="purchase-posted">{posted.replayed ? t("postedAgain", { number: posted.number }) : (posted.later ? tr : t)("posted", { number: posted.number })}</Text>
         <Actions>
+          {posted.later && can.receive ? <Button icon="box" href={carryBranch(receiveHref(companyId, posted.id), window.location.search)}>{tr("receive")}</Button> : null}
           {can.openInvoice ? <Button variant="ghost" href={carryBranch(`/${companyId}/purchases/invoices/${posted.id}`, window.location.search)}>{t("openInvoice")}</Button> : null}
           {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
         </Actions>
@@ -440,6 +451,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
                 if (p.dueDate !== undefined) setDue(editDueDate(p.dueDate)); }} />
           ) : null}
           {order ? <Text variant="meta">{t("fromOrder", { number: order.number })}</Text> : null}
+          {full ? <ReceiptModeFields later={later} arrival={arrival} errors={errors.fields} onChange={(p) => { edited(); if (p.later !== undefined) setLater(p.later); if (p.arrival !== undefined) setArrival(p.arrival); }} /> : null}
           {/* an open order of the chosen supplier to receive: its lines fill the invoice */}
           {full && !order && supplierId && openOrders.some((o) => o.supplierId === supplierId) ? (
             <Select label={t("order")} value={orderId} onChange={(e) => void chooseOrder(e.target.value)} error={errors.fields.order_id}
@@ -471,7 +483,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
                   value={l.discount} inputMode="decimal" dir="ltr" placeholder="0" onChange={(e) => patch(l.key, { discount: e.target.value })} /> },
                 { key: "tax", header: t("tax"), size: "m", hidden: !full || taxes.every((x) => !x.active), cell: (l) => <Select label={t("taxOf", { item: l.itemName })} value={l.taxId}
                   onChange={(e) => patch(l.key, { taxId: e.target.value })} options={[{ value: "", label: t("noTax") }, ...taxes.filter((x) => x.active || x.id === l.taxId).map((x) => ({ value: x.id, label: `${x.rate}%${x.inclusive ? ` ${t("inclusive")}` : ""}` }))]} /> },
-                { key: "batch", header: t("batch"), size: "l", hidden: !lines.some((l) => l.trackBatches), cell: (l) => (l.trackBatches ? (
+                { key: "batch", header: t("batch"), size: "l", hidden: later || !lines.some((l) => l.trackBatches), cell: (l) => (l.trackBatches ? (
                   <Stack>
                     <CellInput label={t("batchOf", { item: l.itemName })} value={l.batchNo} dir="ltr" onChange={(e) => patch(l.key, { batchNo: e.target.value })} />
                     <CellInput label={t("expiryOf", { item: l.itemName })} type="date" value={l.expiryDate} dir="ltr" onChange={(e) => patch(l.key, { expiryDate: e.target.value })} />
@@ -486,6 +498,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
                 { key: "remove", header: t("remove"), kind: "actions", cell: (l) => <Button type="button" variant="ghost" icon="trash" onClick={() => { edited(); setLines((ls) => ls.filter((x) => x.key !== l.key)); }}>{t("remove")}</Button> },
               ]} />
           )}
+          {later && lines.some((l) => l.trackBatches) ? <Text variant="meta">{tr("batchLater")}</Text> : null}
           {lines.some((l) => l.discount.trim() !== "") ? <Text variant="meta">{t("discountNote")}</Text> : null}
         </Stack>
       </Card>
@@ -536,6 +549,7 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
           {full ? t("post") : t("postQuick")}
         </Button>
         {full ? <Button type="button" data-saves onClick={() => { if (!stopAtUnreadDate()) void saveDraft(); }} pending={pending === "draft"} disabled={pending !== null || lines.length === 0 || !supplierId}>{t("saveDraft")}</Button> : null}
+        {full ? null : <Button variant="ghost" href={hrefWithBranch(`/${companyId}/purchases/invoices/new`, place.shell)}>{tr("quickLink")}</Button>}
         {back ? <Button variant="ghost" href={back}>{t("returnBack")}</Button> : null}
       </Actions>
 
@@ -552,9 +566,11 @@ function PurchaseInvoiceFormBody({ companyId, mode, suppliers: initialSuppliers,
 }
 
 function orderLines(o: OrderDetail): Line[] {
-  return o.lines.filter((l) => l.receivedQty < l.qty).map((l) => ({
+  // T013: what a posted later purchase already brings is not bought twice
+  const awaited = (l: OrderDetail["lines"][number]) => Number((l.qty - l.receivedQty - (l.inTransitQty ?? 0)).toFixed(6));
+  return o.lines.filter((l) => awaited(l) > 0).map((l) => ({
     key: nextKey(), itemId: l.itemId, itemCode: l.itemCode, itemName: l.itemName, units: [{ unitId: l.unitId, name: l.unitName, factor: String(l.factor) }], unitId: l.unitId,
-    qty: String(Math.max(0, Number((l.qty - l.receivedQty).toFixed(6)))), unitCost: l.unitCost === null ? "" : String(l.unitCost), discount: "", taxId: "", batchNo: "",
+    qty: String(awaited(l)), unitCost: l.unitCost === null ? "" : String(l.unitCost), discount: "", taxId: "", batchNo: "",
     expiryDate: "", trackBatches: l.trackBatches, orderLineId: l.id,
   }));
 }

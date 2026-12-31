@@ -4,7 +4,7 @@
 
 /** What a slip comes from; the values of the RPC's `source`, in the order the filter lists them. `other` = a source this version does not know. */
 export const SLIP_SOURCES = ["sales_invoice", "pos", "sales_return", "purchase_invoice", "purchase_return", "stock_transfer", "stock_count", "write_off", "opening",
-  "manual_issue", "manual_receipt", "delivery_note", "other"] as const;
+  "manual_issue", "manual_receipt", "delivery_note", "receipt_note", "other"] as const;
 export type SlipSource = (typeof SLIP_SOURCES)[number];
 export const SLIP_DIRECTIONS = ["in", "out"] as const;
 export type SlipDirection = (typeof SLIP_DIRECTIONS)[number];
@@ -16,7 +16,7 @@ export type SlipLine = {
   key: string; itemId: string; code: string; nameAr: string; nameEn: string | null; batchNo: string | null; expiryDate: string | null;
   /** in the unit of the document's line when it is whole in it, else in the base unit */
   qty: string; unitAr: string; unitEn: string | null; baseQty: string; baseUnitAr: string; baseUnitEn: string | null;
-  /** a delivery note's line (T012): what was left of the invoice line after it, in the line's unit */
+  /** a line of a delivery note (T012) or of a later purchase's receipt note (T013): what was left of the invoice line after it, in the line's unit */
   remaining?: string;
   value?: string;
 };

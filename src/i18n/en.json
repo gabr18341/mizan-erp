@@ -181,15 +181,18 @@
       "base_unit_id": {
         "has_moves": "The item has stock movements, so its base unit cannot change",
         "open_documents": "The item is on open documents: {documents} — their quantities are in the current base unit, so it cannot change until they are posted or cancelled",
-        "has_unit_amounts": "The lowest sale price, the reorder quantity, the weight or the volume is recorded for one of the previous base unit — write it for the new one or clear it"
+        "has_unit_amounts": "The lowest sale price, the reorder quantity, the weight or the volume is recorded for one of the previous base unit — write it for the new one or clear it",
+        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or cancel the invoice if nothing of it arrived."
       },
       "track_batches": {
         "has_moves": "The item has stock movements, so batch tracking cannot change",
-        "open_documents": "The item is on open documents: {documents} — batch tracking cannot change until they are posted or cancelled"
+        "open_documents": "The item is on open documents: {documents} — batch tracking cannot change until they are posted or cancelled",
+        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or cancel the invoice if nothing of it arrived."
       },
       "kind": {
         "has_moves": "The item has stock movements, so its type cannot change",
-        "open_documents": "The item is on open documents: {documents} — its type cannot change until they are posted or cancelled"
+        "open_documents": "The item is on open documents: {documents} — its type cannot change until they are posted or cancelled",
+        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or cancel the invoice if nothing of it arrived."
       },
       "units": {
         "referenced": "One of the units is used in documents or movements, so it cannot be removed or have its factor changed"
@@ -205,15 +208,18 @@
         "has_children": "This category has active sub-categories — deactivate them first",
         "has_stock": "This warehouse holds stock (positive or negative), so it cannot be stopped — move it with a transfer or correct it with a count, then stop it",
         "open_documents": "This warehouse has open documents: {documents} — post or cancel them, then stop the warehouse",
-        "open_documents_purchase_draft": "This warehouse is used by a saved purchase invoice ({documents}): post it or change its warehouse first."
+        "open_documents_purchase_draft": "This warehouse is used by a saved purchase invoice ({documents}): post it or change its warehouse first.",
+        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or cancel the invoice if nothing of it arrived."
       },
       "allows_fractions": {
         "fractions_in_use": "Fractions cannot be turned off for this unit yet: it still has fractional quantities{documents_count, plural, =0 {} one { in the open document {documents}} other { in the open documents {documents}}}{balances, plural, =0 {} one { and in the balance of one item} other { and in the balances of # items}} — finish or cancel those documents and correct the balances with a count, then try again",
-        "fractional_factors": "Fractions cannot be turned off for this unit yet: it is the base unit of items with a fractional unit factor: {items}. Make the smallest unit the base of those items or make their factors whole numbers, then try again"
+        "fractional_factors": "Fractions cannot be turned off for this unit yet: it is the base unit of items with a fractional unit factor: {items}. Make the smallest unit the base of those items or make their factors whole numbers, then try again",
+        "fractions_in_use_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or cancel the invoice if nothing of it arrived."
       },
       "is_weighed": {
         "has_moves": "The item has stock movements, so it cannot stop being weighed (its balance may hold fractions its base unit does not take)",
-        "open_documents": "The item is on open documents: {documents} — it cannot stop being weighed until they are posted or cancelled"
+        "open_documents": "The item is on open documents: {documents} — it cannot stop being weighed until they are posted or cancelled",
+        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or cancel the invoice if nothing of it arrived."
       },
       "has_deliveries": "Some of this invoice was delivered: reverse its delivery notes first."
     },
@@ -2403,7 +2409,8 @@
         "inventory_loss": "Inventory losses (write-offs and shortages)",
         "inventory_adjust": "Inventory adjustments",
         "fx_loss": "Exchange losses",
-        "salaries_expense": "Salaries expense"
+        "salaries_expense": "Salaries expense",
+        "purchases_in_transit": "Purchases on the way"
       }
     }
   },
@@ -2435,7 +2442,8 @@
       "lossValue": "Loss value",
       "netValue": "Net",
       "woValue": "Net written-off value",
-      "reservedValue": "Sold and not delivered (outside this value): <value></value>"
+      "reservedValue": "Sold and not delivered (outside this value): <value></value>",
+      "purchasesInTransitValue": "Purchases on the way (outside this value): <value></value>"
     },
     "vouchers": {
       "unitCost": "Unit cost",
@@ -2485,7 +2493,9 @@
       "slips": "Stock slips",
       "slipsDesc": "Everything that entered or left the warehouses, from any document, printed for signing.",
       "deliveries": "Sales not delivered",
-      "deliveriesDesc": "What was sold and is still to be handed over: deliver it with a numbered note."
+      "deliveriesDesc": "What was sold and is still to be handed over: deliver it with a numbered note.",
+      "receipts": "Awaited purchases",
+      "receiptsDesc": "What you bought and has not arrived yet: receive it against a numbered note."
     },
     "lookup": {
       "title": "Search results",
@@ -3493,7 +3503,8 @@
       "kind": {
         "in": "Receipt slip",
         "out": "Issue slip",
-        "delivery": "Delivery note"
+        "delivery": "Delivery note",
+        "receipt": "Receipt note"
       },
       "direction": {
         "in": "In",
@@ -3512,7 +3523,8 @@
         "manual_issue": "Manual issue",
         "manual_receipt": "Manual receipt",
         "delivery_note": "Delivery note",
-        "other": "Another source"
+        "other": "Another source",
+        "receipt_note": "Receipt note"
       },
       "reversal": "Reversal",
       "shiftOf": "Shift {terminal} · {at}",
@@ -3786,7 +3798,175 @@
         "immediate": "This note belongs to an invoice whose goods came in with it: cancel the invoice or record a return.",
         "reversedNotice": "This note was cancelled with its invoice on {date}: {reason}",
         "noPapers": "This invoice has no receipt note in force.",
-        "backToInvoice": "Back to the invoice"
+        "backToInvoice": "Back to the invoice",
+        "saved": "The receipt note is issued. Print it for the person handing over to sign.",
+        "reversedNow": "The note is cancelled; its goods are awaited from the supplier again.",
+        "reversedLater": "This note was cancelled on {date}: {reason}",
+        "receiveRest": "Receive the rest",
+        "all": "All not received",
+        "reverse": "Cancel the note",
+        "reverseTitle": "Cancel receipt note {number}",
+        "reverseConfirm": "The goods leave “{warehouse}” and are awaited from the supplier again; they can be received with a new note. The supplier’s account does not change.",
+        "reason": "Reason",
+        "back": "Back",
+        "changed": "This document changed; this is how it stands now."
+      },
+      "title": "Purchases not received",
+      "eyebrow": "Inventory",
+      "intro": "Items whose invoices are recorded and which have not arrived yet. Receive each against a numbered note, at once or in parts.",
+      "total": "{lines, plural, =0 {No items} one {1 item} other {# items}} on {invoices, plural, =0 {no invoices} one {1 invoice} other {# invoices}}",
+      "totalValue": "worth <value></value>",
+      "empty": "No purchase is waiting to be received.",
+      "emptyFiltered": "No purchase waiting to be received matches these filters.",
+      "pages": "Pages of the report",
+      "first": "From the start",
+      "next": "Next",
+      "badAfter": "This page link no longer works: clear the filters or start from the beginning.",
+      "download": "Download Excel (CSV)",
+      "receive": "Receive",
+      "all": "All not received",
+      "columns": {
+        "supplier": "Supplier",
+        "invoice": "Invoice",
+        "date": "Invoice date",
+        "expected": "Expected arrival",
+        "item": "Item",
+        "code": "Code",
+        "warehouse": "Warehouse",
+        "unit": "Unit",
+        "ordered": "On the invoice",
+        "received": "Arrived",
+        "remaining": "Remaining",
+        "days": "Days waiting",
+        "value": "Value",
+        "actions": "Receiving",
+        "now": "Receive now"
+      },
+      "filters": {
+        "warehouse": "Warehouse",
+        "allWarehouses": "All warehouses",
+        "item": "Item code",
+        "days": "Waiting for",
+        "anyDays": "Any time",
+        "daysMore": "{days} days or more",
+        "show": "Show",
+        "clear": "Clear the filters",
+        "invalid": "Not a valid value: correct it or clear it.",
+        "otherWarehouse": "Not a warehouse of the current branch: pick from the list or change the branch.",
+        "noItem": "No item has this code.",
+        "supplier": "Supplier",
+        "allSuppliers": "All suppliers"
+      },
+      "form": {
+        "title": "Receive invoice {number}",
+        "intro": "Enter what arrived at the warehouse now. The rest is received with another note.",
+        "warehouse": "Receive into",
+        "warehouseHint": "Each warehouse has its own note.",
+        "qty": "Quantity received",
+        "unit": "Unit of",
+        "batchNo": "Batch number",
+        "expiry": "Expiry date",
+        "addBatch": "Add a batch",
+        "addUnit": "Add a quantity in another unit",
+        "dropPart": "Remove line {n}",
+        "date": "Receipt date",
+        "deliveredBy": "Handed over by (optional)",
+        "notes": "Note (optional)",
+        "submit": "Receive and issue the note",
+        "submitting": "Issuing the note…",
+        "none": "Enter a quantity for at least one item.",
+        "fix": "Correct the marked lines first.",
+        "invalid": "Not a valid quantity: enter a positive number.",
+        "over": "More than remains ({remaining}): record the excess with a manual addition slip.",
+        "batch": "Enter the batch number and its expiry date.",
+        "twice": "The batch or unit is repeated: put both quantities on one line.",
+        "nothing": "Nothing is left to receive on this invoice.",
+        "notLater": "The goods of this invoice came in with it.",
+        "notPosted": "This invoice is not in force now, so nothing of it is received.",
+        "openInvoice": "Open the invoice",
+        "posted": "Receipt note {number} is issued and the goods are in stock.",
+        "openNote": "Open the note",
+        "lost": "The server’s answer did not arrive; the note may have been recorded. Press “Receive and issue the note” again: the same request goes as it is on the screen, and is never recorded twice.",
+        "lostNoRight": "{why, select, SUBSCRIPTION_READ_ONLY {Your earlier attempt may have been recorded. Ask the company owner to renew the subscription, then press “Receive and issue the note” again: the same request goes, and is never recorded twice.} other {Your earlier attempt may have been recorded. Ask the company owner to give you the right back, then press “Receive and issue the note” again: the same request goes, and is never recorded twice.}}",
+        "lostOther": "An earlier attempt by another member on this device may have been recorded; their request is not sent in your name. Check what is left now before you receive.",
+        "otherMember": "Another member signed in on this device, so this request was not sent. Check the quantities, then press again: the note is recorded in the name of who is signed in now.",
+        "gone": "All received",
+        "lineDone": "All that was left of this item has been received: clear the quantity.",
+        "warehouseDone": "Everything of this invoice for “{warehouse}” has been received; nothing is left there.",
+        "warehouseEmpty": "Nothing of this invoice is left to receive in the warehouse you opened.",
+        "chooseFirst": "The goods of this invoice are for more than one warehouse. Choose the one you are receiving into now.",
+        "otherWarehouse": "Receive into another warehouse",
+        "pickWarehouse": "Choose the warehouse"
+      },
+      "warning": {
+        "EXPIRED_ON_ARRIVAL": "“{item}” arrived expired ({expiry_date}) and is in stock.",
+        "other": "The note was issued with a warning. Check it."
+      },
+      "errors": {
+        "hasReturns": "Some goods of this note were returned to the supplier, so it cannot be cancelled. What is left goes back with a return.",
+        "consumed": "{received} of “{item}” were received and {available} are available now: some were sold or moved, so the note cannot be cancelled.",
+        "batchRequired": "Enter the batch number and its expiry date.",
+        "changed": "This document changed; this is how it stands now.",
+        "invoice_id": {
+          "not_posted": "This invoice is not in force now. Refresh the page.",
+          "not_later": "The goods of this invoice came in with it.",
+          "required": "Choose the invoice.",
+          "invalid": "We could not find this invoice."
+        },
+        "warehouse_id": {
+          "not_in_invoice": "Nothing of this invoice is for this warehouse.",
+          "required": "Choose the warehouse.",
+          "invalid": "Choose the warehouse."
+        },
+        "note_date": {
+          "invalid": "Not a valid date.",
+          "future": "The receipt date is after today.",
+          "before_invoice": "The receipt date is before the invoice date ({invoice_date}).",
+          "before_cost_change": "{what, select, expense {An expense was added} reversal {A receipt was cancelled} other {A claim was cancelled}} on {date}: use that day or a later one.",
+          "required": "Enter the receipt date."
+        },
+        "invoice_line_id": {
+          "not_found": "We could not find this line on the invoice. Refresh the page.",
+          "other_warehouse": "This line is for another warehouse.",
+          "duplicate": "The line is repeated.",
+          "invalid": "We could not find this line on the invoice. Refresh the page."
+        },
+        "unit_id": {
+          "not_found": "Not one of this item’s units: choose another.",
+          "invalid": "Choose the unit."
+        },
+        "qty": {
+          "invalid": "Not a valid quantity.",
+          "exceeds_remaining": "More than remains: {ordered} on the invoice, {received} arrived, {short} closed, so {remaining} remain. Record the excess with a manual addition slip."
+        },
+        "expiry_date": {
+          "batch_expiry_mismatch": "The same batch is recorded with another expiry date ({existing}).",
+          "invalid": "Not a valid expiry date.",
+          "not_tracked": "This item does not track batches: remove the expiry date."
+        },
+        "batch_no": {
+          "not_tracked": "This item does not track batches: remove the batch number.",
+          "invalid": "Not a valid batch number (60 characters at most)."
+        },
+        "note_id": {
+          "immediate": "This note belongs to an invoice whose goods came in with it: cancel the invoice or record a return."
+        },
+        "reason": {
+          "required": "Enter the reason.",
+          "invalid": "The reason is too long: 400 characters at most.",
+          "too_long": "The reason is too long: 400 characters at most."
+        },
+        "lines": {
+          "required": "Enter a quantity for at least one item.",
+          "invalid": "Enter a quantity for at least one item.",
+          "too_many_lines": "200 lines at most."
+        },
+        "delivered_by": {
+          "too_long": "The name is too long: 120 characters at most."
+        },
+        "notes": {
+          "too_long": "The note is too long: 400 characters at most."
+        }
       }
     }
   },
@@ -4072,7 +4252,8 @@
       "now": "Now",
       "nowThree": "{physical} in stock, {reserved} of it reserved, {available} available"
     },
-    "window": "From {from} to {to}"
+    "window": "From {from} to {to}",
+    "toUnreceived": "Purchases not received"
   },
   "share": {
     "metaTitle": "Shared document",
@@ -6819,7 +7000,10 @@
       "total": "Total",
       "status": "Status",
       "draft": "Draft",
-      "supplierDate": "Supplier's invoice date"
+      "supplierDate": "Supplier's invoice date",
+      "receipt": "Receiving",
+      "unreceived": "Awaiting receipt",
+      "noUnreceived": "No invoice is awaiting receipt."
     },
     "prices": {
       "title": "Sale prices after this purchase",
@@ -6904,7 +7088,8 @@
       "supplierAdded": "Supplier “{name}” was added and chosen for this order.",
       "closed": "The purchase order was closed.",
       "draftCancelled": "The draft was cancelled.",
-      "markedSent": "The purchase order is now marked «sent»."
+      "markedSent": "The purchase order is now marked «sent».",
+      "inTransit": "On the way"
     },
     "shortages": {
       "title": "Turn shortages into orders",
@@ -7375,11 +7560,13 @@
       },
       "expiry_date": {
         "batch_expiry_mismatch": "The same batch is recorded with another expiry date ({existing}).",
-        "required": "Write the expiry date."
+        "required": "Write the expiry date.",
+        "chosen_at_receipt": "The batch number is entered on receipt."
       },
       "batch_no": {
         "not_tracked": "This item keeps no batches: remove the batch number.",
-        "required": "Write the batch number."
+        "required": "Write the batch number.",
+        "chosen_at_receipt": "The batch number is entered on receipt."
       },
       "batch_id": {
         "not_original": "Not the batch the invoice received."
@@ -7450,7 +7637,11 @@
       },
       "lines": {
         "needs_lines": "Send the items with this change.",
-        "stale": "This page is older than the system, and saving from it would lose the items’ warehouses or weights. Refresh the page, then save."
+        "stale": "This page is older than the system, and saving from it would lose the items’ warehouses or weights. Refresh the page, then save.",
+        "stale_has_receipts": "Some of this invoice was received: cancel its receipt notes first ({numbers}).",
+        "stale_later_invoice": "Returns and credit notes for an invoice received in parts come with the next update.",
+        "stale_has_invoices": "This order has a posted invoice ({numbers}), so its items cannot change. For anything else open a new order.",
+        "stale_has_invoices_draft": "This order has a saved purchase invoice ({numbers}): post it or cancel it first."
       },
       "name": {
         "duplicate": "A supplier with the same name and phone exists."
@@ -7503,7 +7694,46 @@
         "branch_mismatch": "This warehouse cannot receive goods in the invoice’s branch: choose another.",
         "invalid": "This warehouse cannot receive goods in the invoice’s branch: choose another.",
         "unknown": "This is not ready on the server yet. Try again in a little while."
+      },
+      "receipt_mode": {
+        "invalid": "Choose: received now or received later.",
+        "unknown": "This feature is not ready on the server yet. Try again shortly."
+      },
+      "expected_arrival_date": {
+        "invalid": "The arrival date is not a valid day.",
+        "later_only": "The arrival date is for an invoice received later.",
+        "unknown": "This feature is not ready on the server yet. Try again shortly."
       }
+    },
+    "receipt": {
+      "legend": "Receiving",
+      "immediate": "Received now",
+      "later": "Received later",
+      "laterHint": "Received later: the debt to the supplier is recorded now; the goods enter the warehouse with a receipt note when they arrive, at once or in parts.",
+      "notYet": "Returns, credit notes and claims for such an invoice come with the next update.",
+      "expected": "Expected arrival",
+      "expectedHint": "Optional.",
+      "batchLater": "The batch number and its expiry date are entered on receipt.",
+      "quickLink": "Receiving it later? Use the full invoice",
+      "posted": "Invoice {number} was recorded. The goods are not in stock yet: receive them when they arrive.",
+      "receive": "Receive",
+      "cancelWarning": "Its entry and the debt to the supplier are reversed. Nothing of it is in stock.",
+      "cancelDetail": "Refused while a receipt note of it is in force, or when it was paid.",
+      "costAtPost": "Cost when posted",
+      "noReturns": "Returns and credit notes for an invoice received in parts come with the next update.",
+      "state": {
+        "none": "Not received",
+        "partial": "Partly received ({received} of {ordered})",
+        "done": "Received",
+        "short": "Received short ({received} of {ordered})",
+        "closed": "Closed; nothing of it arrived"
+      },
+      "quantities": "Quantities",
+      "ordered": "On the invoice",
+      "arrived": "Arrived",
+      "short": "Closed",
+      "open": "Remaining",
+      "noneYet": "Nothing of it has arrived yet."
     }
   },
   "hr": {
@@ -8554,6 +8784,7 @@
   "closedSession": {
     "title": "Your session on this device was closed",
     "text": "Nothing was saved, and what you typed is still on this page. Sign in in a new tab, then come back here and press save again.",
+    "textMaybe": "The answer to your earlier attempt did not arrive; it may have been recorded. What you typed is still on this page: sign in in a new tab, then come back here and press the same button again. It is never recorded twice.",
     "signIn": "Sign in in a new tab",
     "stay": "Stay on the page",
     "backTitle": "You are signed in again",
@@ -8682,7 +8913,9 @@
       "companies_insert": "Company created",
       "subscription_request_submit": "Subscription request {doc} sent",
       "subscription_request_approve": "Subscription request {doc} approved by Mizan",
-      "subscription_request_reject": "Subscription request {doc} rejected by Mizan"
+      "subscription_request_reject": "Subscription request {doc} rejected by Mizan",
+      "receipt_note_post": "Goods received on note {doc}",
+      "receipt_note_reverse": "Receipt note {doc} cancelled"
     },
     "noun": {
       "sync_issues": "a till document for review",
@@ -8870,7 +9103,8 @@
       "payroll_runs": "Payrolls",
       "company_members": "Members",
       "company_role_overrides": "Role permissions",
-      "import_jobs": "Imports"
+      "import_jobs": "Imports",
+      "receipt_notes": "Receipt notes"
     }
   }
 }
