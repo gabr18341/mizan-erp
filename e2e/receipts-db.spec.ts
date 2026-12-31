@@ -652,20 +652,17 @@ test("the answer is lost, then the renewal of the session is refused: after the 
   const w = await world(page);
   const invoice = await boughtLater(w);
   const sent = await sentAndLost(page, w, invoice, "4");
-  // from the other warehouse's form, once this one is chosen, nothing but the kept request
-  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.back}`);
-  await expect(receiving(page).qty).toHaveValue("6", { timeout: 20_000 });
-  await hydrated(receiving(page).send);
-  await (await openOptions(selectField(page.locator("#main"), "المخزن الذي يُستلم فيه"))).getByRole("option", { name: "الرئيسي" }).click(); // the field leaves with the choice
-  await comesBackLocked(page, "4");
-  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
-  await comesBackLocked(page, "4");
-  await hydrated(receiving(page).send);
   await renewalRefused(page);
   await receiving(page).send.click();
   await expect(closedDialog(page)).toContainText("ربما سُجّلت", { timeout: 20_000 });
   await signInAgain(page, w);
   await page.reload(); // whether the refused press left the form on the page or not
+  await comesBackLocked(page, "4");
+  // from the other warehouse's form, once this one is chosen, nothing but the kept request
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.back}`);
+  await expect(receiving(page).qty).toHaveValue("6", { timeout: 20_000 });
+  await hydrated(receiving(page).send);
+  await (await openOptions(selectField(page.locator("#main"), "المخزن الذي يُستلم فيه"))).getByRole("option", { name: "الرئيسي" }).click(); // the field leaves with the choice
   await comesBackLocked(page, "4");
   await clickHydrated(receiving(page).send);
   await noteOpened(page);
