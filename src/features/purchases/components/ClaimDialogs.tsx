@@ -65,7 +65,6 @@ function useClaimPress(currency: Currency, shown: readonly string[], items: Reco
 /** «أغلق الباقي»: the quantity and the reason of each item that will not come, and what the supplier said of it, if he did. */
 export function CloseRestDialog({ companyId, invoice, lines: now, open, onClose, onDone }: Common & { invoice: { id: string; currency: Currency }; lines: ClaimableLine[] }) {
   const t = useTranslations("purchases.claims");
-  const c = useTranslations("common");
   const ui = useUiMessages();
   const notify = useNotify();
   const { press, pending, lost, errors, setErrors, earlier } = useClaimPress(invoice.currency, ["claim_date", "supplier_ref", "notes"]);
@@ -105,7 +104,7 @@ export function CloseRestDialog({ companyId, invoice, lines: now, open, onClose,
   }
   return (
     <FormDialog open={open} wide title={t("closeTitle")} description={t("closeIntro")} onClose={onClose} onSubmit={submit} pending={pending} stall={{ message: ui.stalled }}
-      error={errors.form} refusal={errors.refusal} submitLabel={t("closeSubmit")} cancelLabel={c("cancel")}>
+      error={errors.form} refusal={errors.refusal} submitLabel={t("closeSubmit")} cancelLabel={t("back")}>
       <RecordedBefore answer={earlier} list={`/${companyId}/purchases/claims?tab=all`} open={(id) => `/${companyId}/purchases/claims/${id}`} />
       <DataTable label={t("lines")} rows={form.rows} rowKey={(r) => r.lineId} editable gridFrom="md" errorSummary={ui.tableErrors} rowError={(r) => errors.lines[sent.indexOf(r.lineId) + 1]}
         rowAttrs={(r) => ({ "data-testid": `claim-line-${r.lineId}` })} columns={[
@@ -129,7 +128,6 @@ export function CloseRestDialog({ companyId, invoice, lines: now, open, onClose,
 /** «سجّل رد المورد»: he accepts all of what is open or a part (a credit note is made), or refuses it (a loss). */
 export function SettleDialog({ companyId, claim, items, open, onClose, onDone }: Common & { claim: ClaimRow; items?: Record<string, string> }) {
   const t = useTranslations("purchases.claims");
-  const c = useTranslations("common");
   const ui = useUiMessages();
   const notify = useNotify();
   const { press, pending, errors, setErrors, earlier } = useClaimPress(claim.currency, ["amount", "settle_date", "supplier_ref"], items);
@@ -153,7 +151,7 @@ export function SettleDialog({ companyId, claim, items, open, onClose, onDone }:
   }
   return (
     <FormDialog open={open} title={t("settleTitle", { number: claim.number })} onClose={onClose} onSubmit={submit} pending={pending} stall={{ message: ui.stalled }}
-      error={errors.form} refusal={errors.refusal} submitLabel={t("settleSubmit")} cancelLabel={c("cancel")}>
+      error={errors.form} refusal={errors.refusal} submitLabel={t("settleSubmit")} cancelLabel={t("back")}>
       <RecordedBefore answer={earlier} list={`/${companyId}/purchases/claims/${claim.id}`} />
       <RadioGroup legend={t("supplierSaid")} name={`settle-${claim.id}`} value={outcome} onChange={(v) => { setErrors(NO_PURCHASE_ERRORS); setOutcome(v as typeof outcome); }}
         options={(["accepted", "rejected"] as const).map((x) => ({ value: x, label: t(`said.${x}`) }))} />

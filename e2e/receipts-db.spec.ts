@@ -254,10 +254,10 @@ test("bought now, received later: the storekeeper receives on a phone, an answer
   const notes = must(await w.db.from("receipt_notes").select("id,status").eq("company_id", w.id), "notes") as { id: string }[];
   expect(notes).toHaveLength(1);
 
-  // the owner: how much arrived; no return yet; the Excel file; then the note is cancelled and its goods are awaited again
+  // the owner: how much arrived; what arrived can go back (T013 PR 3); the Excel file; then the note is cancelled and its goods are awaited again
   await page.goto(`/${w.id}/purchases/invoices/${invoice}`);
   await expect(page.getByText("استُلمت جزئيًا (4 من 10)")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole("link", { name: "أرجع بضاعة" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "أرجع بضاعة" })).toHaveCount(1);
   const csv = await (await page.request.get(`/api/inventory/receipts/export?company=${w.id}`)).text();
   expect(csv.trim().split("\r\n")).toHaveLength(2);
   expect(csv).not.toContain("18000");
