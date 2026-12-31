@@ -6,7 +6,7 @@
 //  * a line that is done meanwhile stays, with nothing left of it: what the person sees, and what a refusal names, does not disappear.
 import type { ActionResult, ErrorCode } from "@/lib/actions/result";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
-import type { ReceiptLine, ReceiptLoad, ReceiptWarehouse } from "@/types/receipt";
+import type { ReceiptLine, ReceiptLoad, ReceiptNoteInput, ReceiptWarehouse } from "@/types/receipt";
 import { firstPart } from "./receipts";
 import type { ReceiptPart } from "./receipts";
 
@@ -52,8 +52,40 @@ export function reread(form: ReceiveForm, load: ReceiptLoad): ReceiveForm {
   })) };
 }
 
+/**
+ * The form as a kept request left it: its quantities, whatever is left now. The server names only what is still to arrive, so a line, or the warehouse, that this very
+ * request may have finished stands under `gone` until it is judged. `gone` null = the request recorded nothing: only what can still be received comes back.
+ */
+export function restored(load: ReceiptLoad, body: ReceiptNoteInput, gone: { nameAr: string; nameEn: string | null } | null): ReceiveForm | null {
+  const id = body.warehouseId;
+  const now = load.warehouses.find((x) => x.warehouseId === id) ?? (gone && { ...gone, warehouseId: id, earliestDate: null, lines: [] });
+  if (!now) return null;
+  const parts: Record<string, ReceiptPart[]> = Object.fromEntries(now.lines.map((l) => [l.invoiceLineId, []]));
+  const lines = [...now.lines];
+  body.lines.forEach((l, i) => {
+    if (!parts[l.invoiceLineId]) {
+      if (!gone) return;
+      parts[l.invoiceLineId] = [];
+      lines.push({ ...gone, invoiceLineId: l.invoiceLineId, lineNo: 0, itemId: "", code: "", unitId: l.unitId, units: [{ unitId: l.unitId, nameAr: "", nameEn: null, factor: "1", allowsFractions: true }],
+        ordered: "", received: "", short: "0", remaining: "0", remainingBase: "0", trackBatches: !!l.batchNo });
+    }
+    parts[l.invoiceLineId].push({ key: `k${i}`, unitId: l.unitId, qty: l.qty, batchNo: l.batchNo ?? "", expiryDate: l.expiryDate ?? "" });
+  });
+  for (const l of now.lines) if (parts[l.invoiceLineId].length === 0) parts[l.invoiceLineId].push({ ...firstPart(l), qty: "" });
+  return { chosen: id, opened: { [id]: { ...now, lines, parts } } };
+}
+/** The request was judged: what stood on the screen for its sake alone leaves. */
+export function settled(form: ReceiveForm): ReceiveForm {
+  return { chosen: form.chosen, opened: Object.fromEntries(Object.entries(form.opened).flatMap(([id, w]) => {
+    const lines = w.lines.filter((l) => l.itemId !== "");
+    return lines.length > 0 ? [[id, { ...w, lines, parts: Object.fromEntries(lines.map((l) => [l.invoiceLineId, w.parts[l.invoiceLineId]])) }]] : [];
+  })) };
+}
+
+/** Refusals that another person lifts: the owner gives the right back, or renews the subscription. */
+export const NO_RIGHT: readonly ErrorCode[] = ["NOT_A_MEMBER", "INSUFFICIENT_PERMISSION", "BRANCH_OUT_OF_SCOPE", "SUBSCRIPTION_READ_ONLY"];
 /** Answers given before the server looks for the note an earlier press of the same request made (receipt_note_post: the session and the rights come first), or by no judge at all. */
-const UNJUDGED: readonly ErrorCode[] = ["NOT_AUTHENTICATED", "MFA_REQUIRED", "RATE_LIMITED", "UNKNOWN", "NOT_A_MEMBER", "INSUFFICIENT_PERMISSION", "BRANCH_OUT_OF_SCOPE", "SUBSCRIPTION_READ_ONLY"];
+const UNJUDGED: readonly ErrorCode[] = ["NOT_AUTHENTICATED", "MFA_REQUIRED", "RATE_LIMITED", "UNKNOWN", ...NO_RIGHT];
 /** Does this answer settle the request that was sent? Else what an earlier press of it recorded is still not known, and only the same request may go again. */
 export const judges = (res: ActionResult<unknown>): boolean => res.ok || !UNJUDGED.includes(res.code);
 

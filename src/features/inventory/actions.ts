@@ -64,7 +64,8 @@ export async function reverseDeliveryAction(input: z.input<typeof deliveryRevers
 }
 // ---------------------------------------------------------------- receipts of purchases (T013)
 export async function postReceiptAction(input: z.input<typeof receiptNoteSchema>) {
-  return run(receiptNoteSchema, input, stockService.postReceipt);
+  return run(receiptNoteSchema, input, async (note) =>
+    note.by && note.by !== (await inventoryService.currentUserId()) ? fail("NOT_AUTHENTICATED", { reason: "other_user" }) : stockService.postReceipt(note));
 }
 export async function reverseReceiptAction(input: z.input<typeof receiptReverseSchema>) {
   return run(receiptReverseSchema, input, stockService.reverseReceipt);

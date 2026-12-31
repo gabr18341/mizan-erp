@@ -28,8 +28,8 @@ export type UnreceivedRow = NamedAr & {
 export type UnreceivedList = { rows: UnreceivedRow[]; lines: number; invoices: number; value?: string; next: { date: string; line_id: string } | null };
 export type UnreceivedFilters = { branchId?: string | null; warehouseId?: string; itemId?: string; supplierId?: string; minDays?: number; limit?: number; after?: unknown };
 
-/** What the receiving form sends: one warehouse of one purchase. */
+/** What the receiving form sends: one warehouse of one purchase. `by` = the member whose screen it was written on: it is never recorded in the name of another who signed in since. */
 export type ReceiptNoteInput = {
-  companyId: string; requestId: string; invoiceId: string; warehouseId: string; noteDate?: string; deliveredBy?: string; notes?: string;
+  companyId: string; requestId: string; invoiceId: string; warehouseId: string; by?: string; noteDate?: string; deliveredBy?: string; notes?: string;
   lines: { invoiceLineId: string; unitId: string; qty: string; batchNo?: string; expiryDate?: string }[];
 };

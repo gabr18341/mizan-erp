@@ -300,7 +300,7 @@ export const deliveryReverseSchema = z.object({ companyId: z.uuid(), noteId: z.u
 // ---------------------------------------------------------------- receipts of purchases (T013)
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const receiptNoteSchema = z.object({
-  companyId: z.uuid(), requestId: z.uuid(), invoiceId: z.uuid(), warehouseId: z.uuid(), noteDate: day.optional(),
+  companyId: z.uuid(), requestId: z.uuid(), invoiceId: z.uuid(), warehouseId: z.uuid(), by: z.uuid().optional(), noteDate: day.optional(),
   deliveredBy: z.string().trim().max(120).optional().transform((s) => s || undefined), notes: z.string().trim().max(400).optional().transform((s) => s || undefined),
   lines: z.array(z.object({ invoiceLineId: z.uuid(), unitId: z.uuid(), qty: deliveredQty, batchNo: z.string().trim().min(1).max(60).optional(), expiryDate: day.optional() })).min(1).max(200),
 });

@@ -5,9 +5,10 @@ const svc = vi.hoisted(() => ({
   saveItem: vi.fn(), bulkPrice: vi.fn(), validateImport: vi.fn(), applyImport: vi.fn(), generateBarcode: vi.fn(), setBranchPrice: vi.fn(),
   saveCategory: vi.fn(), saveUnit: vi.fn(), savePriceList: vi.fn(),
 }));
-vi.mock("../service", () => ({ inventoryService: svc }));
+const stock = vi.hoisted(() => ({ postReceipt: vi.fn() }));
+vi.mock("../service", () => ({ inventoryService: svc, stockService: stock }));
 
-import { bulkPriceAction, importItemsAction, saveItemAction, validateImportAction } from "../actions";
+import { bulkPriceAction, importItemsAction, postReceiptAction, saveItemAction, validateImportAction } from "../actions";
 
 const C = "11111111-1111-4111-8111-111111111111";
 const U = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
@@ -51,5 +52,19 @@ describe("inventory actions", () => {
     svc.applyImport.mockResolvedValue({ ok: true, data: { id: "j" }, warnings: [] });
     await importItemsAction({ companyId: C, rows, requestId: "6f1c9c3e-1111-4111-8111-111111111111", fileName: "a.csv" });
     expect(svc.applyImport).toHaveBeenCalled();
+  });
+});
+
+describe("a receipt note is recorded in the name of the person whose screen it was written on", () => {
+  const note = { companyId: C, requestId: U, invoiceId: U, warehouseId: U, lines: [{ invoiceLineId: U, unitId: U, qty: "4" }] };
+  it("another person signed in meanwhile: refused before anything is sent", async () => {
+    svc.currentUserId.mockResolvedValue(C);
+    expect(await postReceiptAction({ ...note, by: U })).toEqual({ ok: false, code: "NOT_AUTHENTICATED", detail: { reason: "other_user" } });
+    expect(stock.postReceipt).not.toHaveBeenCalled();
+  });
+  it("the same person, or a page that does not say who", async () => {
+    svc.currentUserId.mockResolvedValue(U);
+    stock.postReceipt.mockResolvedValue({ ok: true, data: { id: U }, warnings: [] });
+    for (const x of [{ by: U }, {}]) expect(await postReceiptAction({ ...note, ...x })).toMatchObject({ ok: true });
   });
 });

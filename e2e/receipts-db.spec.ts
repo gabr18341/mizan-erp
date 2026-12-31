@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { clickHydrated, hydrated } from "./hydration";
 import { expectNotice } from "./notice";
 import { openOptions, pickOption, selectField } from "./search-select";
@@ -596,4 +596,184 @@ test("a colleague cancels a note while the form is open: what is left rises and 
   await clickHydrated(send);
   await expect.poll(() => stock(w), { timeout: 20_000 }).toEqual([5, 0]);
   expect(sent.map((s) => [s.warehouseId, s.lines.map((l) => l.qty)])).toEqual([[w.main, ["5"]]]);
+});
+
+/** The session's token has run out and Supabase Auth refuses to renew it (its refresh token is unknown there): what a session closed elsewhere comes to. The cookies stay until the app finds out. */
+async function renewalRefused(page: Page) {
+  const mine = (await page.context().cookies()).filter((c) => /^sb-.+-auth-token(\.\d+)?$/.test(c.name)).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+  const session = JSON.parse(Buffer.from(mine.map((c) => c.value).join("").slice("base64-".length), "base64url").toString()) as object;
+  const value = "base64-" + Buffer.from(JSON.stringify({ ...session, refresh_token: "goneGoneGone", expires_in: 0, expires_at: Math.floor(Date.now() / 1000) - 60 })).toString("base64url");
+  const { name, expires, httpOnly, sameSite, secure, domain, path } = mine[0], base = name.replace(/\.\d+$/, "");
+  await page.context().clearCookies({ name: /^sb-/ });
+  await page.context().addCookies((value.match(/.{1,3000}/g) ?? []).map((v, i, all) => ({ name: all.length > 1 ? `${base}.${i}` : base, value: v, expires, httpOnly, sameSite, secure, domain, path })));
+}
+/** The cookies of a storekeeper of the company, signed in on a device of their own. */
+async function storekeeper(page: Page, browser: Browser, w: World) {
+  await page.goto(`/${w.id}/settings/members`);
+  await page.getByLabel("بريد العضو").fill(testEmail("keeper"));
+  await page.getByLabel("الدور").selectOption({ label: "أمين مخزن" });
+  await page.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
+  await page.getByRole("button", { name: "أرسل الدعوة" }).click();
+  const keeper = await (await browser.newContext()).newPage();
+  await joinByInvite(keeper, await page.getByLabel("رابط الدعوة (ينتهي بعد 7 أيام)").inputValue(), PASSWORD);
+  await expect(keeper.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
+  return keeper.context().cookies();
+}
+/** 10 wait in the first warehouse; `typed` of them are sent, recorded, and the answer is lost. */
+async function sentAndLost(page: Page, w: World, invoice: string, typed: string) {
+  page.on("dialog", (d) => void d.accept()); // the browser asks before a page with something typed is reloaded
+  const sent = await sentNotes(page, w, true);
+  const { qty, send } = receiving(page);
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill(typed);
+  await page.getByLabel("اسم المسلِّم (اختياري)").fill("السائق");
+  await send.click();
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(1);
+  await expect(page.getByText("لم يصل جواب الخادم", { exact: false })).toBeVisible({ timeout: 20_000 });
+  return sent;
+}
+/** The form came back as it was sent, and only the same request can go. */
+async function comesBackLocked(page: Page, qty: string) {
+  await expect(page.getByText("لم يصل جواب الخادم", { exact: false })).toBeVisible({ timeout: 20_000 });
+  const field = page.getByLabel(/^الكمية المستلمة/);
+  await expect(field).toHaveCount(1);
+  await expect(field).toHaveValue(qty);
+  await expect(field).toBeDisabled();
+  await expect(page.getByLabel("اسم المسلِّم (اختياري)")).toHaveValue("السائق");
+  await expect(page.getByText("أكثر من الباقي", { exact: false })).toHaveCount(0);
+}
+const noteOpened = (page: Page) => expect(page).toHaveURL(/\/inventory\/receipts\/[0-9a-f-]{36}/, { timeout: 20_000 });
+
+test("the answer is lost, then the renewal of the session is refused: after the sign-in and a reload the form comes back as it was sent, and there is one note", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  const sent = await sentAndLost(page, w, invoice, "4");
+  await renewalRefused(page);
+  await receiving(page).send.click();
+  await expect(closedDialog(page)).toContainText("ربما سُجّلت", { timeout: 20_000 });
+  await signInAgain(page, w);
+  await page.reload(); // whether the refused press left the form on the page or not
+  await comesBackLocked(page, "4");
+  await clickHydrated(receiving(page).send);
+  await noteOpened(page);
+  expect(sent).toHaveLength(3);
+  expect([sent[1], sent[2]]).toEqual([sent[0], sent[0]]);
+  expect([await noteCount(w), await stock(w)]).toEqual([1, [4, 0]]);
+  // judged: nothing is kept any more, the next receipt is a new one
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(receiving(page).qty).toHaveValue("6", { timeout: 20_000 });
+  await clickHydrated(receiving(page).send);
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(2);
+  expect(sent[3].requestId).not.toBe(sent[0].requestId);
+});
+
+test("the first press meets a refused renewal: nothing is recorded, and what was typed comes back after the sign-in, free to change", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  page.on("dialog", (d) => void d.accept());
+  const { qty, send } = receiving(page);
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("4");
+  await renewalRefused(page);
+  await send.click();
+  await expect(closedDialog(page)).toContainText("لم يُحفظ شيء", { timeout: 20_000 });
+  expect(await noteCount(w)).toBe(0);
+  await signInAgain(page, w);
+  await page.reload();
+  await expect(qty).toHaveValue("4", { timeout: 20_000 });
+  await expect(qty).toBeEnabled();
+  await hydrated(send);
+  await qty.fill("3");
+  await send.click();
+  await expect.poll(() => stock(w), { timeout: 20_000 }).toEqual([3, 0]);
+  expect(await noteCount(w)).toBe(1);
+});
+
+test("the answer is lost and the page reloaded, though all of the warehouse's goods came: the same request goes again; storage that cannot be read opens the form as ever", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  const sent = await sentAndLost(page, w, invoice, "10");
+  await page.reload();
+  await comesBackLocked(page, "10");
+  await clickHydrated(receiving(page).send);
+  await noteOpened(page);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  expect([await noteCount(w), await stock(w)]).toEqual([1, [10, 0]]);
+  // the other warehouse's form, with something broken under its key
+  const user = (await w.db.auth.getUser()).data.user!.id;
+  await page.evaluate((key) => window.sessionStorage.setItem(key, '{"lost":true,"body":{"lines":'), `mizan-receipt:${w.id}:${invoice}:${w.back}:${user}`);
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.back}`);
+  await expect(receiving(page).qty).toHaveValue("6", { timeout: 20_000 });
+  await expect(receiving(page).qty).toBeEnabled();
+});
+
+test("another member signs in on the device after a lost answer: the request is never sent in their name; they are told, and see what is truly left; it waits for its own", async ({ page, browser }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(240_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  const theirs = await storekeeper(page, browser, w);
+  const mine = await page.context().cookies();
+  const sent = await sentAndLost(page, w, invoice, "4");
+  const { qty, send } = receiving(page);
+  const told = page.getByTestId("receipt-other-member");
+  await page.context().clearCookies({ name: /^sb-/ });
+  await page.context().addCookies(theirs);
+  await send.click();
+  await expect(told).toContainText("لعضو آخر", { timeout: 20_000 });
+  await expect(qty).toHaveValue("6", { timeout: 20_000 });
+  await expect(qty).toBeEnabled();
+  expect(await noteCount(w)).toBe(1);
+  await page.reload();
+  await expect(told).toContainText("لعضو آخر", { timeout: 20_000 });
+  await expect(qty).toHaveValue("6");
+  await hydrated(send);
+  await qty.fill("5");
+  await send.click();
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(2);
+  expect(sent[2].requestId).not.toBe(sent[0].requestId);
+  // the one who pressed comes back: the request is judged, and adds nothing
+  await page.context().clearCookies({ name: /^sb-/ });
+  await page.context().addCookies(mine);
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await comesBackLocked(page, "4");
+  await clickHydrated(send);
+  await noteOpened(page);
+  expect(sent[3]).toEqual(sent[0]);
+  expect([await noteCount(w), await stock(w)]).toEqual([2, [9, 0]]);
+});
+
+test("the person comes back to the page after the session ended, before any press: the page stays with what is typed, and the dialog says it", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  const { qty, send } = receiving(page);
+  const here = `/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`;
+  await page.goto(here);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("4");
+  await renewalRefused(page);
+  await focusAgain(page);
+  await expect(closedDialog(page)).toContainText("لم يُحفظ شيء", { timeout: 20_000 });
+  await closedDialog(page).getByRole("button", { name: "ابقَ في الصفحة" }).click();
+  await focusAgain(page);
+  expect(page.url()).toContain(here);
+  await expect(qty).toHaveValue("4");
+  await signInAgain(page, w);
+  await send.click();
+  await expect.poll(() => stock(w), { timeout: 20_000 }).toEqual([4, 0]);
+  expect(await noteCount(w)).toBe(1);
 });

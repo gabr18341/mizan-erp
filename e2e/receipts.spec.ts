@@ -269,6 +269,27 @@ test("receiving: an answer that says only that the session is over does not sett
   expect([sent[1], sent[2]]).toEqual([sent[0], sent[0]]);
 });
 
+for (const [code, words] of [["INSUFFICIENT_PERMISSION", "أن يعيد لك الصلاحية"], ["SUBSCRIPTION_READ_ONLY", "تجديد الاشتراك"]] as const) {
+  test(`receiving: a lost answer, then ${code}: the sentence says whom to ask, and that the earlier attempt may be recorded`, async ({ page }) => {
+    let presses = 0;
+    await page.route("**/design/receipts/**", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      if (++presses === 1) return route.abort();
+      const answer = await route.fetch();
+      return route.fulfill({ response: answer, body: (await answer.text()).replace('"NOT_AUTHENTICATED"', `"${code}"`) });
+    });
+    await page.goto(at("receive"));
+    const send = page.getByRole("button", { name: "استلم وأصدر الإذن" });
+    await hydrated(send);
+    await send.click();
+    await expect(page.getByText("لم يصل جواب الخادم", { exact: false })).toBeVisible();
+    await send.click();
+    await expect(page.getByText(words, { exact: false })).toContainText("ربما سُجّل الإذن في محاولتك السابقة");
+    await expect(page.getByText("لم يصل جواب الخادم", { exact: false })).toHaveCount(0);
+    await expect(page.getByLabel(`الكمية المستلمة ${SUGAR}`, { exact: false })).toBeDisabled();
+  });
+}
+
 test("receiving: an emptied date is said at the field and nothing is sent; no date is taken for today in silence", async ({ page }) => {
   const sent = await lost<{ noteDate?: string }>(page);
   await page.goto(at("receive"));

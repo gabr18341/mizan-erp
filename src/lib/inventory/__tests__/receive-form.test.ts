@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fail, ok } from "@/lib/actions/result";
 import type { ReceiptLine, ReceiptLoad } from "@/types/receipt";
-import { choose, hasRest, judges, openForm, reread, setParts } from "../receive-form";
+import { choose, hasRest, judges, openForm, reread, restored, setParts, settled } from "../receive-form";
 import { receiptParts } from "../receipts";
 
 const line = (id: string, left: number, ordered = 10): ReceiptLine => ({ invoiceLineId: id, lineNo: 1, itemId: `i-${id}`, code: id, nameAr: id, nameEn: null, unitId: "pc", units: [{ unitId: "pc", nameAr: "حبة", nameEn: null, factor: "1", allowsFractions: false }],
@@ -75,5 +75,30 @@ describe("which answer judges the request that was sent", () => {
   });
   it("not one given before the server looked for the note an earlier press made: it may be there", () => {
     for (const code of ["NOT_AUTHENTICATED", "MFA_REQUIRED", "RATE_LIMITED", "UNKNOWN", "NOT_A_MEMBER", "INSUFFICIENT_PERMISSION", "BRANCH_OUT_OF_SCOPE", "SUBSCRIPTION_READ_ONLY"] as const) expect(judges(fail(code))).toBe(false);
+  });
+});
+
+describe("a request kept from before the page was drawn again", () => {
+  const body = (lines: [string, string][], warehouseId = "W") => ({ companyId: "c", requestId: "r", invoiceId: "v", warehouseId, lines: lines.map(([invoiceLineId, qty]) => ({ invoiceLineId, unitId: "pc", qty })) });
+  const gone = { nameAr: "استُلم كله", nameEn: "All received" };
+  it("the form shows its quantities, not what is left now; a line it did not name is empty", () => {
+    const f = restored(load({ W: { a: 6, c: 8 }, W2: { b: 7 } }), body([["a", "4"]]), gone)!;
+    expect([f.chosen, Object.keys(f.opened), typed(f, "W")]).toEqual(["W", ["W"], { a: ["4"], c: [""] }]);
+    expect(f.opened.W.lines[0].remaining).toBe("6");
+  });
+  it("two units or batches of a line are two parts of it", () => {
+    expect(typed(restored(load({ W: { a: 6 } }), body([["a", "4"], ["a", "1"]]), gone)!, "W")).toEqual({ a: ["4", "1"] });
+  });
+  it("a line, or the whole warehouse, that the server no longer names stands with its quantity until the request is judged; then it leaves", () => {
+    const f = restored(load({ W: { c: 8 } }), body([["a", "10"]]), gone)!;
+    expect([typed(f, "W"), f.opened.W.lines.map((l) => l.nameAr)]).toEqual([{ c: [""], a: ["10"] }, ["c", "استُلم كله"]]);
+    expect(Object.keys(settled(f).opened.W.parts)).toEqual(["c"]);
+    const all = restored(load({ W2: { b: 7 } }), body([["a", "10"]]), gone)!;
+    expect([all.chosen, typed(all, "W")]).toEqual(["W", { a: ["10"] }]);
+    expect(settled(all)).toEqual({ chosen: "W", opened: {} });
+  });
+  it("one that surely recorded nothing is only what was typed: lines that are done are left out, and nothing comes back when none is left", () => {
+    expect(typed(restored(load({ W: { c: 8 } }), body([["a", "10"], ["c", "3"]]), null)!, "W")).toEqual({ c: ["3"] });
+    expect(restored(load({ W2: { b: 7 } }), body([["a", "10"]]), null)).toBeNull();
   });
 });

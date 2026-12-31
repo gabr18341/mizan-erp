@@ -42,7 +42,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         actions={invoice ? <Button variant="ghost" href={hrefWithBranch(invoice, ctx.branch)}>{t("form.openInvoice")}</Button> : <Button variant="ghost" href={hrefWithBranch(receiptsHref(companyId), ctx.branch)}>{t("all")}</Button>} />
       {/* not keyed on what is left: that is read again while the person writes. The form stays when all of it came meanwhile: it may have a refusal to say, or an answer to wait for */}
       {load.receiptMode !== "later" ? <Alert tone="info">{t("form.notLater")}</Alert>
-        : <ReceiptForm key={`${invoiceId}:${asked ?? ""}`} companyId={companyId} load={load} today={today} warehouseId={asked} closed={nothing && t(nothing)} prices={prices ? { canEdit: ctx.can.itemsManage, usdRate } : null} />}
+        : <ReceiptForm key={`${invoiceId}:${asked ?? ""}`} companyId={companyId} load={load} today={today} userId={loaded.shell.userId ?? undefined} warehouseId={asked} closed={nothing && t(nothing)} prices={prices ? { canEdit: ctx.can.itemsManage, usdRate } : null} />}
     </Stack>
   );
 }
