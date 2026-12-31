@@ -472,7 +472,8 @@ test("the session is over when the person presses: the form stays with what is t
   await page.getByLabel("اسم المسلِّم (اختياري)").fill("السائق");
   await sessionOver(page);
   await send.click();
-  await expect(closedDialog(page)).toContainText("لم يُحفظ شيء", { timeout: 20_000 });
+  await expect(closedDialog(page)).toContainText("ولن يُقبل شيء من هذه الصفحة حتى تدخل من جديد", { timeout: 20_000 });
+  await expect(closedDialog(page)).not.toContainText("ربما سُجّلت");
   await closedDialog(page).getByRole("button", { name: "ابقَ في الصفحة" }).click();
   await focusAgain(page); // still signed out: reading the page again would leave it for the sign-in
   expect(page.url()).toContain(here);
@@ -690,7 +691,8 @@ test("the first press meets a refused renewal: nothing is recorded, and what was
   await qty.fill("4");
   await renewalRefused(page);
   await send.click();
-  await expect(closedDialog(page)).toContainText("لم يُحفظ شيء", { timeout: 20_000 });
+  await expect(closedDialog(page)).toContainText("ولن يُقبل شيء من هذه الصفحة حتى تدخل من جديد", { timeout: 20_000 });
+  await expect(closedDialog(page)).not.toContainText("ربما سُجّلت");
   expect(await noteCount(w)).toBe(0);
   await signInAgain(page, w);
   await page.reload();
@@ -776,7 +778,8 @@ test("the person comes back to the page after the session ended, before any pres
   await qty.fill("4");
   await renewalRefused(page);
   await focusAgain(page);
-  await expect(closedDialog(page)).toContainText("لم يُحفظ شيء", { timeout: 20_000 });
+  await expect(closedDialog(page)).toContainText("ولن يُقبل شيء من هذه الصفحة حتى تدخل من جديد", { timeout: 20_000 });
+  await expect(closedDialog(page)).not.toContainText("ربما سُجّلت");
   await closedDialog(page).getByRole("button", { name: "ابقَ في الصفحة" }).click();
   await focusAgain(page);
   expect(page.url()).toContain(here);

@@ -772,7 +772,7 @@ test.describe("the invitation, with e-mail confirmation on", () => {
     await closeAll();
     await phone.getByRole("button", { name: "احفظ الرمز" }).click();
     const told = phone.getByRole("dialog", { name: "أُغلقت جلستك على هذا الجهاز" });
-    await expect(told).toContainText("لم يُحفظ شيء، وما كتبته باقٍ في هذه الصفحة", { timeout: 20_000 });
+    await expect(told).toContainText("ما كتبته باقٍ في هذه الصفحة", { timeout: 20_000 });
     expect(new URL(phone.url()).pathname).toBe(`/${w.companyId}/settings/pos-pin`);
     await told.getByRole("button", { name: "ابقَ في الصفحة" }).click();
     // a page opened with the dead session leads to the sign-in, and he comes back to it

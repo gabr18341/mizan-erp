@@ -7,31 +7,44 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import { closedHref } from "@/lib/actions/closed-session";
+import { sessionAsk } from "@/lib/actions/session-ask";
+
+/** How long the question at the opening may take (ms): too short to sign in by hand in another window meanwhile. */
+const AT_OPENING = 3_000;
 
 /**
- * T010: nothing was saved, what was typed is still on the page behind, and the sign-in opens in a new tab. When he comes back signed in the dialog says that he may
- * press save again. A press refused in the meantime opens it anew. `maybeSaved`: an earlier press of the form has no answer yet, so it is not said that nothing was saved.
+ * T010: the session is over, what was typed is still on the page behind, and the sign-in opens in a new tab. When he comes back signed in the dialog says that he may
+ * press again. A press refused in the meantime opens it anew. It does not say that nothing was saved: an earlier press, whose answer was lost, may have been recorded.
+ * `maybeSaved`: the form knows of such a press, and it is said (T013). Nor does it speak of a press: a page the person came back to opens it too (useFocusRefresh.ts).
+ * PX-1: it asks about the session as soon as it opens: the answer to the press could not clear the dead session (proxy.ts), the answer to this question does.
+ * It is cut when he leaves for another tab, there to sign in (session-ask.ts). `lost`: the page was drawn again without a session, so what was typed may be gone.
  */
-export function ClosedSessionDialog({ maybeSaved = false, onClose }: { maybeSaved?: boolean; onClose: () => void }) {
+export function ClosedSessionDialog({ onClose, lost = false, maybeSaved = false }: { onClose: () => void; lost?: boolean; maybeSaved?: boolean }) {
   const t = useTranslations("closedSession");
   const [back, setBack] = useState(false);
+  const [session] = useState(() => sessionAsk());
   useEffect(() => {
-    const look = async () => {
-      if (document.visibilityState !== "visible") return;
-      const res = await fetch("/api/pos/session", { credentials: "same-origin", cache: "no-store" }).catch(() => null);
-      if (res?.ok) setBack(true);
+    const look = async (within?: number) => {
+      if (document.visibilityState !== "visible") return session.drop();
+      if (await session.ask(within)) setBack(true);
     };
-    document.addEventListener("visibilitychange", look);
-    window.addEventListener("focus", look);
-    return () => { document.removeEventListener("visibilitychange", look); window.removeEventListener("focus", look); };
-  }, []);
+    const again = () => void look();
+    void look(AT_OPENING);
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("focus", again);
+    return () => { session.drop(); document.removeEventListener("visibilitychange", again); window.removeEventListener("focus", again); };
+  }, [session]);
+  const signIn = () => {
+    session.drop();
+    window.open(closedHref("/"), "_blank", "noopener");
+  };
   return (
     <Dialog open onClose={onClose} title={t(back ? "backTitle" : "title")} closeLabel={t("stay")} tone={back ? "success" : "warning"} closeButton={false}>
       <Stack>
-        <Text>{t(back ? "backText" : maybeSaved ? "textMaybe" : "text")}</Text>
+        <Text>{t(back ? (lost ? "backLost" : "backText") : lost ? "lost" : maybeSaved ? "textMaybe" : "text")}</Text>
         {back ? <Button variant="primary" block onClick={onClose}>{t("goOn")}</Button> : (
           <>
-            <Button variant="primary" block onClick={() => window.open(closedHref("/"), "_blank", "noopener")}>{t("signIn")}</Button>
+            <Button variant="primary" block onClick={signIn}>{t("signIn")}</Button>
             <Button block onClick={onClose}>{t("stay")}</Button>
           </>
         )}

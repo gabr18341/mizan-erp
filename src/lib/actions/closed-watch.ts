@@ -21,12 +21,23 @@ export async function tellsClosed(input: RequestInfo | URL, init: RequestInit | 
   return res.status === 401 && url.pathname.startsWith("/api/") && !NOT_PRESSED.test(url.pathname);
 }
 
+/**
+ * Refused for want of a session, and Next drew the page again with the answer: the session was dropped on the way without anybody saying so (Supabase Auth, or something in
+ * front of it, answered 4xx with no JSON), and the form may be gone. The code is read as an answer writes it: the page drawn again carries every message by its name.
+ */
+async function pageLost(input: RequestInfo | URL, init: RequestInit | undefined, res: Response, page: URL): Promise<boolean> {
+  if (!res.headers.has("x-action-revalidated") || OWN_WORDS.test(page.pathname) || new URL(input instanceof Request ? input.url : String(input), page).origin !== page.origin) return false;
+  return (await res.clone().text().catch(() => "")).includes('"code":"NOT_AUTHENTICATED"');
+}
+
 /** Listens from now on; the answers themselves pass untouched. */
 export function watchClosed(win: Window & typeof globalThis): () => void {
   const real = win.fetch;
   const listening: typeof fetch = async (input, init) => {
     const res = await real.call(win, input, init);
-    void tellsClosed(input, init, res, new URL(win.location.href)).then((yes) => { if (yes) win.dispatchEvent(new Event(CLOSED_EVENT)); }, () => undefined);
+    const page = new URL(win.location.href);
+    void Promise.all([tellsClosed(input, init, res, page), pageLost(input, init, res, page)])
+      .then(([closed, lost]) => { if (closed || lost) win.dispatchEvent(new CustomEvent(CLOSED_EVENT, { detail: { lost } })); }, () => undefined);
     return res;
   };
   win.fetch = listening;

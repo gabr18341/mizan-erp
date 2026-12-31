@@ -8783,12 +8783,14 @@
   },
   "closedSession": {
     "title": "Your session on this device was closed",
-    "text": "Nothing was saved, and what you typed is still on this page. Sign in in a new tab, then come back here and press save again.",
+    "text": "Your session is over, and nothing is accepted from this page until you sign in again. What you typed is still on this page: sign in in a new tab, then come back here and press the same button again.",
     "textMaybe": "The answer to your earlier attempt did not arrive; it may have been recorded. What you typed is still on this page: sign in in a new tab, then come back here and press the same button again. It is never recorded twice.",
+    "lost": "This press was not accepted because your session is over, and the page was drawn again, so what you typed may be gone from it. Sign in in a new tab, then come back here and refresh the page.",
     "signIn": "Sign in in a new tab",
     "stay": "Stay on the page",
     "backTitle": "You are signed in again",
-    "backText": "What you typed is still here. Press save again.",
+    "backText": "What you typed is still here. Press the same button again.",
+    "backLost": "Refresh this page to carry on. If what you typed is gone, type it again.",
     "goOn": "Carry on"
   },
   "auditLog": {
