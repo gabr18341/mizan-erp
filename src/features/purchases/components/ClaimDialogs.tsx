@@ -186,7 +186,8 @@ export function UndoDialog({ companyId, claim, items, what, open, onClose, onDon
   return (
     <ConfirmDialog open={open} tone="danger" title={t(what === "claim" ? "cancelTitle" : "undoTitle", { number: claim.number })} onClose={onClose} onConfirm={run} pending={pending} stall={{ message: ui.stalled }}
       confirmLabel={t(what === "claim" ? "cancel" : "undoSettlement")} cancelLabel={t("back")} reason={{ label: t("why"), value: reason, onChange: setReason, required: true, maxLength: 400 }}
-      notices={<><RecordedBefore answer={earlier} list={`/${companyId}/purchases/claims/${claim.id}`} /><ErrorAlert error={errors.form} refusal={errors.refusal} /></>}>
+      notices={<ErrorAlert error={errors.form} refusal={errors.refusal} />}>
+      <RecordedBefore answer={earlier} list={`/${companyId}/purchases/claims/${claim.id}`} />
       <Text>{what === "claim" ? t("cancelBody") : t(`undoBody.${last?.outcome ?? "accepted"}`, { amount: money(last?.amount ?? 0, claim.currency) })}</Text>
     </ConfirmDialog>
   );

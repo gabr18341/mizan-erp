@@ -38,7 +38,7 @@ describe("the payloads", () => {
   });
   it("a claim says no day and no reference it was not given; a reference is of his answer alone", () => {
     const base = { companyId: U(1), requestId: U(2), invoiceId: U(3), lines: [{ invoiceLineId: U(4), unitId: U(5), qty: "٣", reason: "missing" }] };
-    const { companyId: _c, ...open } = claimSchema.parse({ ...base, outcome: "open", supplierRef: "X" });
+    const open = claimSchema.omit({ companyId: true }).parse({ ...base, outcome: "open", supplierRef: "X" });
     expect(claimPayload(open)).toEqual({ request_id: U(2), invoice_id: U(3), outcome: "open", lines: [{ invoice_line_id: U(4), unit_id: U(5), qty: 3, reason: "missing" }] });
     expect(claimPayload({ ...open, outcome: "accepted" })).toMatchObject({ outcome: "accepted", supplier_ref: "X" });
     expect(claimSettlePayload({ requestId: U(2), claimId: U(6), outcome: "rejected", amount: "10.50", supplierRef: undefined })).toEqual({ request_id: U(2), claim_id: U(6), outcome: "rejected", amount: 10.5 });
