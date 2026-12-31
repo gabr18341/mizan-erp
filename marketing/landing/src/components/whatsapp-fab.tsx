@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import Image from "next/image";
+import { usePathname } from "next/navigation";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { DrawSVGPlugin } from "gsap/DrawSVGPlugin";
@@ -35,7 +36,7 @@ function CloseGlyph() {
  * and fills message by message while the visitor scrolls through the WhatsApp section.
  * Reduced motion: no scroll motion and no peek; the panel opens and closes at once.
  */
-export function WhatsAppFab({ s, number, text }: { s: FabStrings; number: string; text: string }) {
+function Fab({ s, number, text }: { s: FabStrings; number: string; text: string }) {
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -280,4 +281,9 @@ export function WhatsAppFab({ s, number, text }: { s: FabStrings; number: string
       </a>
     </div>
   );
+}
+
+/** On every page but the course's: its form needs the room, the merchant's messages are not for a student, and it has WhatsApp links of its own. */
+export function WhatsAppFab(props: { s: FabStrings; number: string; text: string }) {
+  return usePathname().endsWith("/course") ? null : <Fab {...props} />;
 }

@@ -28,6 +28,7 @@ Also known as: ${org.alternateNames.join(", ")}.
 - [Product tour](${base}/tour) ([English](${base}/en/tour)): real screenshots of the app and a video of the point of sale selling offline.
 - [About Mizan](${base}/about) ([English](${base}/en/about)): what Mizan is, why it was built for Sudanese merchants, how the team works, and how to reach it.
 - [Contact](${base}/contact) ([English](${base}/en/contact)): reach the Mizan team on WhatsApp or email; a short form writes the message for you.
+- [ERP course](${base}/course) ([English](${base}/en/course)): sign up for a free practical ERP course on Mizan, for accounting students and new graduates; dates announced in February 2027.
 - [Start a 14-day free trial](${site.signupUrl})
 
 ## Key facts

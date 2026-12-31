@@ -19,6 +19,7 @@ const nextConfig: NextConfig = {
       { source: "/ar/tour", destination: "/tour", permanent: true },
       { source: "/ar/about", destination: "/about", permanent: true },
       { source: "/ar/contact", destination: "/contact", permanent: true },
+      { source: "/ar/course", destination: "/course", permanent: true },
     ];
   },
   async rewrites() {
@@ -27,6 +28,7 @@ const nextConfig: NextConfig = {
       { source: "/tour", destination: "/ar/tour" },
       { source: "/about", destination: "/ar/about" },
       { source: "/contact", destination: "/ar/contact" },
+      { source: "/course", destination: "/ar/course" },
     ];
   },
   async headers() {

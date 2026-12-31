@@ -80,6 +80,9 @@ export const aboutPath = (lang: Locale) => (lang === defaultLocale ? "/about" : 
 /** Path of the Contact page in a language: /contact for Arabic, /en/contact for English. */
 export const contactPath = (lang: Locale) => (lang === defaultLocale ? "/contact" : `/${lang}/contact`);
 
+/** Path of the ERP course page in a language: /course for Arabic, /en/course for English. */
+export const coursePath = (lang: Locale) => (lang === defaultLocale ? "/course" : `/${lang}/course`);
+
 /** Path of any page of the site in a language. */
-export const pagePath = (page: "home" | "tour" | "about" | "contact", lang: Locale) =>
-  page === "tour" ? tourPath(lang) : page === "about" ? aboutPath(lang) : page === "contact" ? contactPath(lang) : localePath(lang);
+export const pagePath = (page: "home" | "tour" | "about" | "contact" | "course", lang: Locale) =>
+  page === "tour" ? tourPath(lang) : page === "about" ? aboutPath(lang) : page === "contact" ? contactPath(lang) : page === "course" ? coursePath(lang) : localePath(lang);

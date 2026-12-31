@@ -1,7 +1,8 @@
-import { aboutPath, contactPath, locales, localePath, pagePath, tourPath } from "@/i18n/dictionaries";
+import { aboutPath, contactPath, coursePath, locales, localePath, pagePath, tourPath } from "@/i18n/dictionaries";
 import { getTour } from "@/i18n/tour";
 import { getAbout } from "@/i18n/about";
 import { getContact } from "@/i18n/contact";
+import { getCourse } from "@/i18n/course";
 import { MobileMenu } from "./mobile-menu";
 import type { SectionProps } from "./types";
 
@@ -13,6 +14,7 @@ export function Nav({ lang, t, x, links, page = "home" }: SectionProps) {
     { href: `${home}#features`, label: t.nav1 },
     { href: tourPath(lang), label: getTour(lang).navLabel, current: page === "tour" },
     { href: `${home}#pricing`, label: t.nav3 },
+    { href: coursePath(lang), label: getCourse(lang).navLabel, current: page === "course" },
     { href: aboutPath(lang), label: getAbout(lang).navLabel, current: page === "about" },
     { href: `${home}#faq`, label: t.nav4 },
     { href: contactPath(lang), label: getContact(lang).navLabel, current: page === "contact" },
