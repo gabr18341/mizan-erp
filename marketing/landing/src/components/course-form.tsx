@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import type { CourseKey, CourseStrings } from "@/i18n/course";
 import { choices, clean, empty, maxLength, problems, sections, type Answers, type Field, type Problem } from "@/lib/course";
 import { useTurnstile } from "./turnstile";
@@ -10,6 +12,8 @@ type Failure = "fields" | "network" | "human" | "limited" | "busy" | "failed";
 type WrittenField = keyof typeof maxLength;
 
 const DRAFT = "mz-course";
+
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const uuid = () => {
   const b = crypto.getRandomValues(new Uint8Array(16));
@@ -29,6 +33,7 @@ export function CourseForm({ c, lang, siteKey, whatsapp }: Props) {
   const [failure, setFailure] = useState<Failure | null>(null);
   const [done, setDone] = useState<{ phone: string; mailedTo: string | null } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const composeRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const sent = useRef({ body: "", id: "" });
   const { box, getToken, reset } = useTurnstile(siteKey, lang);
@@ -43,7 +48,30 @@ export function CourseForm({ c, lang, siteKey, whatsapp }: Props) {
     });
     return () => cancelAnimationFrame(id);
   }, []);
-  useEffect(() => { if (done) doneRef.current?.focus(); }, [done]);
+  /* The answer arrives: the form has faded, the page moves to the card while nothing shows, then the card opens from its middle, the mark is drawn (its frame, its
+     ground, the tick) and the words follow. The card is complete without any of it. */
+  useLayoutEffect(() => {
+    const card = doneRef.current;
+    if (!done || !card) return;
+    const r = card.getBoundingClientRect();
+    scrollTo({ top: Math.max(0, scrollY + r.top - Math.max(100, (innerHeight - r.height) / 2)), behavior: "instant" });
+    card.focus({ preventScroll: true });
+    gsap.registerPlugin(ScrollTrigger);
+    ScrollTrigger.refresh(); // the page is shorter by the whole form
+    if (calm()) return;
+    const ctx = gsap.context(() => {
+      gsap.timeline({ defaults: { ease: "power3.out" } })
+        .fromTo(card, { clipPath: "inset(16% 12% 16% 12%)", y: 44 }, { clipPath: "inset(0% 0% 0% 0%)", y: 0, duration: 1, ease: "expo.out", clearProps: "clipPath,transform" })
+        .fromTo(card, { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "none", clearProps: "opacity" }, 0)
+        .fromTo(".co-mark-frame", { strokeDashoffset: 100 }, { strokeDashoffset: 0, duration: 0.65, ease: "power2.inOut" }, 0.25)
+        .fromTo(".co-mark-ground", { scale: 0, transformOrigin: "50% 50%" }, { scale: 1, duration: 0.5, ease: "back.out(1.7)" }, 0.8)
+        .fromTo(".co-mark-tick", { strokeDashoffset: 100 }, { strokeDashoffset: 0, duration: 0.45, ease: "power2.out" }, 1.1)
+        .fromTo(".co-mark-wave", { scale: 1, opacity: 0.8, transformOrigin: "50% 50%" }, { scale: 1.7, opacity: 0, duration: 0.9 }, 1.4)
+        .from(".co-done-rise", { yPercent: 130, duration: 0.9, ease: "expo.out" }, 1.05)
+        .from(".co-done-in", { opacity: 0, y: 20, duration: 0.65, stagger: 0.09 }, 1.3);
+    }, card);
+    return () => ctx.revert();
+  }, [done]);
 
   const change = (patch: Partial<Answers>) => {
     const next = { ...a, ...patch };
@@ -86,6 +114,7 @@ export function CourseForm({ c, lang, siteKey, whatsapp }: Props) {
       if (res.ok) {
         try { sessionStorage.removeItem(DRAFT); } catch { /* as above */ }
         const ok = (await res.json().catch(() => ({}))) as { mailed?: boolean };
+        if (composeRef.current && !calm()) await gsap.to(composeRef.current, { opacity: 0, y: -24, duration: 0.4, ease: "power2.in" });
         return setDone({ phone: answers.whatsapp, mailedTo: ok.mailed ? answers.email : null });
       }
       const out = (await res.json().catch(() => ({}))) as { error?: string; fields?: Partial<Record<Field, Problem>> };
@@ -103,13 +132,18 @@ export function CourseForm({ c, lang, siteKey, whatsapp }: Props) {
   if (done) {
     return (
       <div className="co-done" ref={doneRef} tabIndex={-1} role="status">
-        <span className="co-done-ic" aria-hidden="true"><svg><use href="#i-check" /></svg></span>
-        <h3>{c.doneH}</h3>
-        <p>{c.doneP}</p>
-        <p className="co-done-n" dir="ltr">+{done.phone}</p>
-        {done.mailedTo && <p>{c.doneMail} <bdi className="co-done-m">{done.mailedTo}</bdi>. {c.doneSpam}</p>}
-        <p>{c.doneEdit}</p>
-        <div className="ctas">
+        <svg className="co-mark" viewBox="0 0 96 96" aria-hidden="true">
+          <rect className="co-mark-wave" x="8" y="8" width="80" height="80" />
+          <rect className="co-mark-ground" x="8" y="8" width="80" height="80" />
+          <path className="co-mark-frame" pathLength={100} d="M8 8H88V88H8Z" />
+          <path className="co-mark-tick" pathLength={100} d="M29 50l13 13 26-30" />
+        </svg>
+        <h3><span className="co-done-rise">{c.doneH}</span></h3>
+        <p className="co-done-in">{c.doneP}</p>
+        <p className="co-done-n co-done-in" dir="ltr">+{done.phone}</p>
+        {done.mailedTo && <p className="co-done-in">{c.doneMail} <bdi className="co-done-m">{done.mailedTo}</bdi>. {c.doneSpam}</p>}
+        <p className="co-done-in">{c.doneEdit}</p>
+        <div className="ctas co-done-in">
           <a className="btn lg gold" href={lang === "ar" ? "/tour" : "/en/tour"}><svg aria-hidden="true" className="flip"><use href="#i-arrow" /></svg><span className="lbl">{c.doneTour}</span></a>
           <a className="btn lg ghost" href={whatsapp} target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-wa" /></svg><span className="lbl">{c.waHelp}</span></a>
         </div>
@@ -167,7 +201,7 @@ export function CourseForm({ c, lang, siteKey, whatsapp }: Props) {
   const head = (i: number) => <h3 className="co-sec-h" id={`co-sec${i + 1}`} tabIndex={-1}><span aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>{names[i]}</h3>;
 
   return (
-    <div className="co-compose">
+    <div className="co-compose" ref={composeRef}>
       <nav className="co-progress" aria-label={c.secNav}>
         <ol>
           {names.map((n, i) => (
