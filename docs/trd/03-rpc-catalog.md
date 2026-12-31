@@ -486,11 +486,11 @@
 | الدالة | ما تفعل |
 |---|---|
 | `purchase_claim_post(p_company_id uuid, p_claim jsonb)` | `{request_id, invoice_id, claim_date?, notes?, outcome? (open، أو accepted أو rejected فتُسوّى معها), supplier_ref?, lines [{invoice_line_id, unit_id?, qty, reason}]}` (1 إلى 200). تُغلق الكمية وتنقل قيمتها من 1144 إلى 1156. تحذير `ORDER_STILL_OPEN` |
-| `purchase_claim_settle(p_company_id uuid, p_settle jsonb)` | `{request_id, claim_id, outcome, amount? (قبل الضريبة؛ غائب = كل المفتوح), settle_date?, supplier_ref?}`. القبول إشعار دائن، والرفض خسارة |
+| `purchase_claim_settle(p_company_id uuid, p_settle jsonb)` | `{request_id, claim_id, outcome, amount? (قبل الضريبة؛ غائب = كل المفتوح), settle_date?, supplier_ref?}`. القبول إشعار دائن، والرفض خسارة. تاريخ أقدم من آخر رد أُلغي للمطالبة: `VALIDATION_FAILED {field: settle_date, code: before_cancel, date}` |
 | `purchase_claim_cancel(p_company_id uuid, p_claim_id uuid, p_reason text, p_request_id uuid)` | تعود الكمية منتظرة. `IN_USE {claim_settled \| later_event \| warehouse_inactive \| item_changed \| branch_inactive \| own_transit}` |
-| `purchase_claim_settlement_cancel(p_company_id uuid, p_settlement_id uuid, p_reason text, p_request_id uuid)` | الأخيرة وحدها: `IN_USE {not_last \| has_settlements \| branch_inactive}` |
+| `purchase_claim_settlement_cancel(p_company_id uuid, p_settlement_id uuid, p_reason text, p_request_id uuid)` | الأخيرة وحدها: `IN_USE {not_last \| has_settlements \| branch_inactive}`. وفي الإلغاءين: رقم طلب ألغى مستندًا آخر، أو أُعيد بسبب آخر: `VALIDATION_FAILED {field: request_id, code: conflict}` |
 
-- `purchase_return_post` على فاتورة لاحقة: لا يُرجع إلا ما وصل، من تشغيلته (`lines[].batch_id`، والسطر مرة لكل تشغيلة). الرفض الجديد `VALIDATION_FAILED {field: lines, code: stale, reason: exceeds_received | before_receipt | batch_not_received}`.
+- `purchase_return_post` على فاتورة لاحقة: لا يُرجع إلا ما وصل، من تشغيلته (`lines[].batch_id`، والسطر مرة لكل تشغيلة). الرفض الجديد `VALIDATION_FAILED {field: lines, code: stale, reason: exceeds_received | before_receipt | batch_not_received}`. وتاريخ أقدم من آخر إلغاء لإذن أو مطالبة على الفاتورة: `reason: before_cost_change, date, what: reversal | cost`.
 - `purchase_invoice_cancel` وعليها مطالبة قائمة: `{lines/stale, reason: has_claims, number, settled}`. `branch_upsert`: `IN_USE {kind: claim_open, documents}`.
 - `receipt_note_post` و`purchase_claim_post`: `before_cost_change {date, what}`، و`what = cost` بعد إلغاء مطالبة: لا يُقال لأمين المخزن أنها مطالبة.
 - `report_stock_slips`: المصدر `receipt_note`، وللسطر `remaining`. `report_stock_valuation`: `totals.purchases_in_transit_value` للشركة كلها.

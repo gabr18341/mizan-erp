@@ -5,12 +5,12 @@ Owner/controller runbook for the four migrations of branch `t013/pr3-claims-retu
 
 | file | md5 of the migration | production before | production after |
 |---|---|---|---|
-| `20270202000001_claims_tables.sql` | `deb91f811c6a6e097745d8709194d88a` | `20270201000001` | `20270202000001` |
+| `20270202000001_claims_tables.sql` | `33711b58258a6be87f7cac0dbbc3e309` | `20270201000001` | `20270202000001` |
 | `20270202000002_value_spread.sql` | `2c022f9a10defab412513d7651940385` | `20270202000001` | `20270202000002` |
-| `20270202000003_claims.sql` | `b176d385b14957b5194dbe6e52d60854` | `20270202000002` | `20270202000003` |
-| `20270202000004_later_returns.sql` | `6f988ef1a10dfaedcd17048d6b73118c` | `20270202000003` | `20270202000004` |
+| `20270202000003_claims.sql` | `7dd985ae9bf54ad294aa82f7ca66321f` | `20270202000002` | `20270202000003` |
+| `20270202000004_later_returns.sql` | `7b71208da3a2568df474efdf1655124e` | `20270202000003` | `20270202000004` |
 
-**Ledger counts.** 158 before, 162 after all four. If another change was applied since, P1 says so: find it before going on.
+**Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: 158 before, 162 after all four (157 and 161 on a harness). If another change was applied since, P1 says so: find it before going on.
 
 What they do:
 
@@ -19,9 +19,11 @@ What they do:
 - File 2: the functions that put a cost on what arrived and take it back, and three bodies that know them (the cancel of a receipt note, the undo of an opening stock, the last day a cost changed).
 - File 3: the RPCs `purchase_claim_post`, `purchase_claim_settle`, `purchase_claim_cancel`, `purchase_claim_settlement_cancel`; the cancel of an invoice and the stop of a branch know a claim.
 - File 4: returns and credit notes of a purchase received later (`purchase_return_post`), and the two reports that read a claim's credit note.
+- **Two date floors, each one marked block** (`/*DATE FLOOR>*/ … /*<DATE FLOOR*/`), so that either can be taken out or changed alone: an answer of the supplier is not dated before the last cancelled answer of the same claim
+  (file 3, `purchase_claim_settle`); a return or a price credit on a purchase received later is not dated before the last day a receipt note or a claim of that invoice was cancelled (file 4, `purchase_return_post`).
 - **Until file 3 nothing can write a claim**, so a stop between two files leaves a working system.
 - **Same signatures, owner, security, settings and grants** for the nine functions replaced. No existing document, move or entry is changed. An immediate purchase posts what it posted:
-  `scripts/db-purchase-compare.sql` (300 generated purchases and 180 chains of returns and price credits, in CI).
+  `scripts/db-purchase-compare.sql` (300 generated purchases, 180 chains of returns and price credits, and eight cases of the edges in each company, in CI).
 
 ### The account 1156 in existing companies
 
@@ -37,7 +39,7 @@ What they do:
 | `public.branch_upsert(uuid,jsonb)` | `76f78b694efafa3b0287beb7fa6ea518` | `21e5d7e22ae1bd7cf984d63573729a22` |
 | `public.opening_stock_undo(uuid,uuid,text)` | `44237cb63a3907558695e9453a172dab` | `60e8f5c7abddf81815d3a343def6989e` |
 | `public.purchase_invoice_cancel(uuid,uuid,text)` | `176b8496e56ef8c21a8fc55071327be6` | `03ea4b2552bd4f381d686bf6bdac5beb` |
-| `public.purchase_return_post(uuid,jsonb,uuid)` | `8769297d4f6d1856b843e2b1aa6d57f8` | `40c80a829d455ff1de0b6f4f0b014551` |
+| `public.purchase_return_post(uuid,jsonb,uuid)` | `8769297d4f6d1856b843e2b1aa6d57f8` | `b68b8e44a679a1118661cecb3438ffda` |
 | `public.receipt_note_reverse(uuid,uuid,text,uuid)` | `27ae364120592aaa50f4eea69c0be034` | `32ce671cc1a11e982bfe917605002d75` |
 | `public.report_purchases_summary(uuid,jsonb)` | `1814b7391ebfb2dbe20fe858bba27879` | `a0670afb031737a80145cc970fe5db9c` |
 | `public.report_tax(uuid,jsonb)` | `fb09c9468c791a3715d728e5997e3ec9` | `8ab0abd99729576cc5b9dd4632a1495f` |
@@ -51,7 +53,7 @@ batch that was sent when the purchase is a later one.
 
 1. CI green on the final commit. Then a dump (`docs/ops/backup-restore.md` §1).
 2. §1 on production, §2 (files 1 to 4, in order), §3, then the Vercel deploy.
-3. **Lock times.** Rehearsed on three companies and a log of 1,000,000 rows (944 MB): 54, 11, 15 and 13 ms for the four files. No file touches `audit.log` beyond the rows of the new account, or rewrites a table; file 1 takes
+3. **Lock times.** Rehearsed on three companies and a log of 1,000,000 rows (1,006 MB): 52, 11, 14 and 13 ms for the four files. No file touches `audit.log` beyond the rows of the new account, or rewrites a table; file 1 takes
    short exclusive locks on `accounts` and `purchase_returns`. Outside working hours all the same.
 4. **The app of today on the new database goes on working.** It has no button for a claim, and returns of a later purchase stay closed on its page. What it can meet only after somebody has recorded a claim from the new app:
    - cancelling an invoice that has a claim: refused, nothing written, with «هذه الصفحة أقدم من النظام … حدّث الصفحة ثم احفظ.»;
@@ -107,8 +109,8 @@ the difference is found.
 | before | 390 `6ccb8bf0fc1f2082a24e884266551053` | 1932 `45c89b17d8fe241f8688384c86b3c69e` | 410 `822c3daf1a6eb1b79768570c301d83e3` |
 | after file 1 | 390 `695b12007219dbc12a2f979d9f51969a` | 2056 `36c77fe3b93a2834fc81e0b979ba3105` | 430 `4274884e22fdfd023fef31bb79ebea95` |
 | after file 2 | 393 `d5d0bbfa1b427cb3f663aa40e7ce21ff` | the same | the same |
-| after file 3 | 398 `999b993bf185757e32f6a114d65cfd13` | the same | the same |
-| after all four | 398 `7317cf68e9e1144e82525c10f13d60c6` | the same | the same |
+| after file 3 | 398 `540ee7f67fd1fd29e170d6705f278f1b` | the same | the same |
+| after all four | 398 `2d15cd80bc8b1ff9d3b20a2da2cc47d7` | the same | the same |
 
 ## 2. The apply (self-checking apply files)
 
@@ -116,7 +118,7 @@ the difference is found.
 node scripts/ops/build-apply-files.mjs --glob 'supabase/migrations/20270202*' --prev 20270201000001 --out /path/outside/the/repo/t013-3-apply --label T013-3
 ```
 
-Expect exactly 4 lines with the md5 of the first table (about 43, 63, 99 and 80 KB). Run each WHOLE, in order, each in its own Run: `Success. No rows returned`. They set `lock_timeout = '5s'`:
+Expect exactly 4 lines with the md5 of the first table (about 43, 63, 101 and 81 KB). Run each WHOLE, in order, each in its own Run: `Success. No rows returned`. They set `lock_timeout = '5s'`:
 if one fails on a lock, nothing of it was applied; run it again.
 
 Rehearsed on the local harness with these very files, on three companies (one with a purchase half received and an immediate one with a return, one with an account 1156 of its own): file 2 first is refused, an altered text is
@@ -135,7 +137,7 @@ select x.fn, md5(p.prosrc) as found from (values
   ('public.branch_upsert(uuid,jsonb)', '21e5d7e22ae1bd7cf984d63573729a22'),
   ('public.opening_stock_undo(uuid,uuid,text)', '60e8f5c7abddf81815d3a343def6989e'),
   ('public.purchase_invoice_cancel(uuid,uuid,text)', '03ea4b2552bd4f381d686bf6bdac5beb'),
-  ('public.purchase_return_post(uuid,jsonb,uuid)', '40c80a829d455ff1de0b6f4f0b014551'),
+  ('public.purchase_return_post(uuid,jsonb,uuid)', 'b68b8e44a679a1118661cecb3438ffda'),
   ('public.receipt_note_reverse(uuid,uuid,text,uuid)', '32ce671cc1a11e982bfe917605002d75'),
   ('public.report_purchases_summary(uuid,jsonb)', 'a0670afb031737a80145cc970fe5db9c'),
   ('public.report_tax(uuid,jsonb)', '8ab0abd99729576cc5b9dd4632a1495f')) as x(fn, expected)
