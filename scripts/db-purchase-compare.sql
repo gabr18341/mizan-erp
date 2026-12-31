@@ -6,6 +6,7 @@
 -- transfers and write-offs; with negative stock allowed (1), refused (2), allowed with stock below zero from the start (3).
 -- After them 180 chains, 60 in each company: one purchase of two or three lines, half of them in dollars, and its returns and price credits in one of six orders, until all of it
 -- is back. The random steps hold no return after a credit of the same purchase, so a fault in how a credit is netted into the returns after it passed them unseen.
+-- Last, in each company, eight cases that neither meets (cmp_edges).
 -- No line names a warehouse: that is the only way to buy before T013, and after it the way of every page but the full form of a company with several warehouses.
 -- Needs the test helpers of the group purchases_returns. Everything is rolled back. The papers T013 gives such an invoice are checked here, not printed: they are the one
 -- difference there may be.
@@ -123,6 +124,61 @@ begin
   exception when sqlstate 'P0001' then get stacked diagnostics m = pg_exception_detail; return next 'one more: ' || sqlerrm || ' ' || m;
   end;
 end $$;
+-- eight cases the chains and the random steps do not meet, each on an item of its own: what is refused (a line twice, another batch, a day before the invoice), and what a credit or a cancel does to goods
+-- sold, sold and not delivered, or gone; and a tax with an account of its own
+create or replace function tests.cmp_edges(r jsonb)
+returns setof text language plpgsql as $$
+declare c uuid := tests.tr_k(r, 'company'); it uuid[]; un uuid; own uuid; tx uuid; inv uuid; two uuid; l uuid; b uuid; k int; what text; q jsonb; v jsonb; m text; f jsonb;
+begin
+  select base_unit_id into un from public.items where id = tests.tr_k(r, 'a');
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  for k in 1 .. 4 loop
+    it := it || (public.item_upsert(c, jsonb_build_object('code', 'Z' || k, 'name_ar', 'حالة ' || k, 'kind', 'stock', 'base_unit_id', un, 'price_currency', 'SDG', 'track_batches', false, 'units', jsonb_build_array(jsonb_build_object('unit_id', un, 'factor', 1)))) ->> 'id')::uuid;
+  end loop;
+  own := (public.account_upsert(c, jsonb_build_object('code', '1158', 'name_ar', 'ضريبة خاصة', 'type', 'asset', 'parent_id', (select id from public.accounts where company_id = c and code = '115'))) ->> 'id')::uuid;
+  tx := (public.tax_upsert(c, jsonb_build_object('name_ar', 'ض خاصة', 'rate', 10, 'is_inclusive', false, 'account_in', own)) ->> 'id')::uuid;
+  create temp table if not exists cmp_e (what text, f jsonb); delete from cmp_e;
+  -- 1. the tax's own account: a return and a credit
+  inv := tests.cmp_get(r, jsonb_build_array(tests.prt_il(it[1], 10, 20, jsonb_build_object('tax_id', tx)))); l := (select id from public.purchase_invoice_lines where invoice_id = inv);
+  insert into cmp_e values ('own tax, return', jsonb_build_object('invoice_id', inv, 'lines', jsonb_build_array(jsonb_build_object('original_line_id', l, 'qty', 2)))),
+    ('own tax, credit', jsonb_build_object('invoice_id', inv, 'kind', 'price_credit', 'amount', 30, 'tax_id', tx)),
+  -- 2. and 3. a line twice; a day before the invoice
+    ('a line twice', jsonb_build_object('invoice_id', inv, 'lines', jsonb_build_array(jsonb_build_object('original_line_id', l, 'qty', 1), jsonb_build_object('original_line_id', l, 'qty', 1)))),
+    ('before the invoice', jsonb_build_object('invoice_id', inv, 'return_date', tests.dd_today() - 1, 'lines', jsonb_build_array(jsonb_build_object('original_line_id', l, 'qty', 1))));
+  -- 4. another batch than the invoice's, though it is in stock
+  two := tests.cmp_get(r, jsonb_build_array(tests.prt_il(tests.tr_k(r, 't'), 5, 9, '{"batch_no": "R1", "expiry_date": "2031-01-31"}'))); inv := tests.cmp_get(r, jsonb_build_array(tests.prt_il(tests.tr_k(r, 't'), 5, 9, '{"batch_no": "R2", "expiry_date": "2031-03-02"}')));
+  select id into b from public.batches where company_id = c and item_id = tests.tr_k(r, 't') and batch_no = 'R1';
+  insert into cmp_e values ('another batch', jsonb_build_object('invoice_id', inv, 'lines', (select jsonb_agg(jsonb_build_object('original_line_id', x.id, 'batch_id', b, 'qty', 1)) from public.purchase_invoice_lines x where x.invoice_id = inv)));
+  -- 5. a credit when 7 of 10 are sold
+  inv := tests.cmp_get(r, jsonb_build_array(tests.prt_il(it[2], 10, 20))); perform tests.cmp_sold(r, it[2], 7, '{}');
+  insert into cmp_e values ('part of it sold, credit', jsonb_build_object('invoice_id', inv, 'kind', 'price_credit', 'amount', 50));
+  -- 6. a credit when 4 of 10 are sold and not delivered
+  inv := tests.cmp_get(r, jsonb_build_array(tests.prt_il(it[3], 10, 20))); perform tests.cmp_sold(r, it[3], 4, '{"delivery_mode": "later"}');
+  insert into cmp_e values ('sold, not delivered, credit', jsonb_build_object('invoice_id', inv, 'kind', 'price_credit', 'amount', 50));
+  for what, f in select e.what, e.f from cmp_e e order by e.ctid loop
+    begin
+      perform tests.as_user(tests.tr_k(r, 'user')); v := public.purchase_return_post(c, f, gen_random_uuid()); return next what || ': ' || v::text;
+    exception when sqlstate 'P0001' then get stacked diagnostics m = pg_exception_detail; return next what || ': ' || sqlerrm || ' ' || m; end;
+  end loop;
+  -- 7. a dear purchase cancelled when what is left is worth less than it: the shortfall is booked
+  inv := tests.cmp_get(r, jsonb_build_array(tests.prt_il(it[4], 5, 10))); two := tests.cmp_get(r, jsonb_build_array(tests.prt_il(it[4], 5, 100))); perform tests.cmp_sold(r, it[4], 5, '{}');
+  perform tests.as_user(tests.tr_k(r, 'user')); return next 'worth more than what is left, cancelled: ' || public.purchase_invoice_cancel(c, two, 'سُجّلت مرتين')::text;
+end $$;
+create or replace function tests.cmp_get(r jsonb, p_lines jsonb)
+returns uuid language plpgsql as $$
+declare c uuid := tests.tr_k(r, 'company'); d uuid;
+begin
+  perform tests.as_user(tests.tr_k(r, 'user')); d := (public.purchase_invoice_save_draft(c, jsonb_build_object('warehouse_id', r ->> 'w', 'supplier_id', r ->> 's1', 'lines', p_lines)) ->> 'id')::uuid; perform public.purchase_invoice_post(c, d, gen_random_uuid());
+  perform tests.as_postgres(); return d;
+end $$;
+create or replace function tests.cmp_sold(r jsonb, p_item uuid, p_qty numeric, p_extra jsonb)
+returns void language plpgsql as $$
+declare c uuid := tests.tr_k(r, 'company');
+begin
+  perform tests.as_user(tests.tr_k(r, 'user'));
+  perform public.sales_invoice_post(c, (public.sales_invoice_save_draft(c, jsonb_build_object('warehouse_id', r ->> 'w', 'lines', jsonb_build_array(tests.sinv_l(p_item, p_qty, 90)), 'payments', jsonb_build_array(tests.sinv_p('cash', p_qty * 90))) || p_extra) ->> 'id')::uuid);
+  perform tests.as_postgres();
+end $$;
 do $$
 declare r jsonb; i int; h int; w text; c uuid; m text; n int; v_said text[];
 begin
@@ -169,6 +225,9 @@ begin
       insert into tests.cmp_log (w) select h || ' chain ' || i || ' (' || m || ') ' || x from unnest(v_said) with ordinality q(x, o) order by o;
       update public.purchase_invoices set posted_at = posted_at + make_interval(secs => 1000 + i), created_at = created_at + make_interval(secs => 1000 + i) where company_id = c and posted_at = now();
     end loop;
+    v_said := array(select x from tests.cmp_edges(r) x);
+    perform tests.as_postgres();
+    insert into tests.cmp_log (w) select h || ' edge ' || x from unnest(v_said) with ordinality q(x, o) order by o;
     insert into tests.cmp_log (w) select h || ' company ' || c;
   end loop;
 end $$;

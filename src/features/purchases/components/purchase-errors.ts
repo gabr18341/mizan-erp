@@ -23,7 +23,7 @@ export function purchaseValues(e: Record<string, unknown>, currency: Currency = 
   for (const [k, v] of Object.entries(e)) {
     if (k === "field" || k === "code" || k === "errors") continue;
     if (typeof v !== "string" && typeof v !== "number") continue;
-    out[k] = k === "note_date" ? day(String(v)) : MONEY.has(k) ? money(v, currency) : QTY.has(k) ? qty(v) : v;
+    out[k] = k === "note_date" || k === "date" ? day(String(v)) : MONEY.has(k) ? money(v, currency) : QTY.has(k) ? qty(v) : v;
   }
   return out;
 }

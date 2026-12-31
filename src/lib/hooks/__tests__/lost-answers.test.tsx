@@ -102,10 +102,10 @@ const press = (label: string) => (m: Driven) => (m.elements().find((e) => e.prop
 const set = (label: string, v: string, how: "event" | "value" = "event") => (f: Driven) => f.change(label, v, how);
 const nothing = () => {};
 // the page holds a dialog's requests; the driver runs one component, so the two are one here
-const held = <P extends { requests: ReturnType<typeof useClaimRequests> }>(Dialog: (p: P) => ReactElement) => function Held(p: Omit<P, "requests">) { return Dialog({ ...p, requests: useClaimRequests() } as P); };
+const held = <P extends { requests: ReturnType<typeof useClaimRequests> }>(Dialog: (p: P) => ReactElement) => function Held(p: Omit<P, "requests">) { return Dialog({ ...p, requests: useClaimRequests(null) } as P); };
 const CloseRestDialog = held(claimDialogs.CloseRestDialog), SettleDialog = held(claimDialogs.SettleDialog), UndoDialog = held(claimDialogs.UndoDialog);
 const claim = { id: "k", number: "CLM-1", status: "open", branchId: "b-a", supplierId: "p", supplierName: "p", invoiceId: "inv", invoiceNumber: "PUR-1", date: "2026-12-22", currency: "SDG", amount: 100, tax: 0, open: 100, openTax: 0,
-  lastSettlement: { id: "s", outcome: "accepted", amount: 100 } } as const;
+  lastSettlement: { id: "s", outcome: "accepted", amount: 100, tax: 0 }, requests: [] as string[] } as const;
 const confirmOf = (f: Driven) => f.elements().find((e) => "onConfirm" in e.props)!.props as { onConfirm: () => unknown; reason?: { onChange: (v: string) => void } };
 const reason = (v: string) => (f: Driven) => confirmOf(f).reason!.onChange(v);
 const confirmed = async (f: Driven) => { await confirmOf(f).onConfirm(); await new Promise((r) => setTimeout(r)); };

@@ -11,7 +11,8 @@ import type { Database, Json } from "@/types/database";
 import { identityTerm } from "@/lib/search/identity-term";
 import { PURCHASE_INVOICES_EXPORT_CAP, SUPPLIERS_EXPORT_CAP } from "./export";
 import { partyShown } from "@/types/party";
-import type { ClaimDetail, ClaimLine, ClaimRow, ClaimSettlement } from "@/types/claims";
+import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
+import type { ClaimDetail, ClaimLine, ClaimList, ClaimRow, ClaimSettlement } from "@/types/claims";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, ReceivedBatch, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReceiptMode, ReceiptState, ReturnDetail,
   ReturnRow, StoredPurchase, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
@@ -157,24 +158,27 @@ async function invoiceRows(db: Db, companyId: string, opts: PurchaseInvoiceFilte
   }));
 }
 
-const CLAIM_COLUMNS = "id,number,status,branch_id,supplier_id,invoice_id,claim_date,currency,goods_amount,freight_amount,tax_amount,open_amount,open_tax,party_snapshot";
-type ClaimData = { id: string; number: string; status: string; branch_id: string; supplier_id: string; invoice_id: string; claim_date: string; currency: string; goods_amount: number; freight_amount: number;
+/** the claims one page shows */
+const CLAIMS_SHOWN = 200;
+const CLAIM_COLUMNS = "id,number,status,branch_id,supplier_id,invoice_id,claim_date,currency,goods_amount,freight_amount,tax_amount,open_amount,open_tax,party_snapshot,client_request_id,cancel_request_id";
+type ClaimData = { client_request_id: string; cancel_request_id: string | null; id: string; number: string; status: string; branch_id: string; supplier_id: string; invoice_id: string; claim_date: string; currency: string; goods_amount: number; freight_amount: number;
   tax_amount: number; open_amount: number; open_tax: number; party_snapshot: Json | null };
 async function claimRows(db: Db, companyId: string, rows: ClaimData[]): Promise<ClaimRow[]> {
   if (rows.length === 0) return [];
   const [sup, inv, last] = await Promise.all([
     suppliersOf(db, companyId, uniq(rows.map((r) => r.supplier_id))),
     db.from("purchase_invoices").select("id,number").eq("company_id", companyId).in("id", uniq(rows.map((r) => r.invoice_id))),
-    db.from("purchase_claim_settlements").select("id,claim_id,line_no,outcome,amount").eq("company_id", companyId).eq("status", "posted").in("claim_id", rows.map((r) => r.id)).order("line_no"),
+    db.from("purchase_claim_settlements").select("id,claim_id,line_no,outcome,amount,tax_amount,status,client_request_id,cancel_request_id").eq("company_id", companyId).in("claim_id", rows.map((r) => r.id)).order("line_no"),
   ]);
   if (inv.error) readFailed("purchase claim invoices", inv.error);
   if (last.error) readFailed("purchase claim answers", last.error);
   const numberOf = new Map((inv.data ?? []).map((i) => [i.id, i.number]));
-  const lastOf = new Map((last.data ?? []).map((x) => [x.claim_id, { id: x.id, outcome: x.outcome as "accepted" | "rejected", amount: n(x.amount) }])); // in the order of their lines: the last stays
+  const lastOf = new Map((last.data ?? []).filter((x) => x.status === "posted").map((x) => [x.claim_id, { id: x.id, outcome: x.outcome as "accepted" | "rejected", amount: n(x.amount), tax: n(x.tax_amount) }])); // in the order of their lines: the last stays
   return rows.map((r) => ({
     id: r.id, number: r.number, status: r.status as ClaimRow["status"], branchId: r.branch_id, supplierId: r.supplier_id, supplierName: docSupplier(r.party_snapshot, sup.get(r.supplier_id)).supplierName,
     invoiceId: r.invoice_id, invoiceNumber: numberOf.get(r.invoice_id) ?? null, date: r.claim_date, currency: r.currency as Currency, amount: Number((n(r.goods_amount) + n(r.freight_amount)).toFixed(2)),
     tax: n(r.tax_amount), open: n(r.open_amount), openTax: n(r.open_tax), lastSettlement: lastOf.get(r.id) ?? null,
+    requests: uniq([r.client_request_id, r.cancel_request_id, ...(last.data ?? []).filter((x) => x.claim_id === r.id).flatMap((x) => [x.client_request_id, x.cancel_request_id])]),
   }));
 }
 
@@ -544,16 +548,37 @@ export const purchasesRepo = {
   cancelSettlement: (companyId: string, settlementId: string, reason: string, requestId: string) =>
     call((db) => db.rpc("purchase_claim_settlement_cancel", { p_company_id: companyId, p_settlement_id: settlementId, p_reason: reason, p_request_id: requestId })),
 
-  /** The claims, the oldest first; `open` = those the supplier has not answered in full. */
-  async claims(companyId: string, opts: { open?: boolean; invoiceId?: string; branchId?: string | null; limit?: number } = {}): Promise<ClaimRow[]> {
+  /**
+   * The claims, the oldest first; `open` = those the supplier has not answered in full. No more than `limit` are given, and `total` says how many there are: a page that shows a part says so.
+   */
+  async claims(companyId: string, opts: { open?: boolean; invoiceId?: string; branchId?: string | null; limit?: number } = {}): Promise<{ rows: ClaimRow[]; total: number }> {
     const db = await createServerClient();
-    let q = db.from("purchase_claims").select(CLAIM_COLUMNS).eq("company_id", companyId);
+    let q = db.from("purchase_claims").select(CLAIM_COLUMNS, { count: "exact" }).eq("company_id", companyId);
     if (opts.open) q = q.eq("status", "open");
     if (opts.invoiceId) q = q.eq("invoice_id", opts.invoiceId);
     if (opts.branchId) q = q.eq("branch_id", opts.branchId);
-    const { data, error } = await q.order("claim_date", { ascending: !!(opts.open || opts.invoiceId) }).order("created_at", { ascending: !!(opts.open || opts.invoiceId) }).limit(opts.limit ?? 200);
+    const oldest = { ascending: !!(opts.open || opts.invoiceId) };
+    const { data, error, count } = await q.order("claim_date", oldest).order("created_at", oldest).limit(opts.limit ?? CLAIMS_SHOWN);
     if (error) readFailed("purchase claims", error);
-    return claimRows(db, companyId, (data ?? []) as unknown as ClaimData[]);
+    const rows = await claimRows(db, companyId, (data ?? []) as unknown as ClaimData[]);
+    return { rows, total: count ?? rows.length };
+  },
+  /** What is still open of every claim, by supplier and currency, read to the end: a total of the rows on the page would be short of the others. */
+  async claimsOpen(companyId: string, branchId?: string | null): Promise<ClaimList["open"]> {
+    const db = await createServerClient();
+    const sums = new Map<string, { amount: bigint; tax: bigint }>();
+    for (let from = 0; ; from += 1000) {
+      let q = db.from("purchase_claims").select("supplier_id,currency,open_amount,open_tax").eq("company_id", companyId).eq("status", "open");
+      if (branchId) q = q.eq("branch_id", branchId);
+      const { data, error } = await q.order("id").range(from, from + 999);
+      if (error) readFailed("purchase claims totals", error);
+      for (const c of data ?? []) {
+        const key = `${c.supplier_id}:${c.currency}`, was = sums.get(key) ?? { amount: BigInt(0), tax: BigInt(0) };
+        sums.set(key, { amount: was.amount + (parseUnits(String(c.open_amount), 2) ?? BigInt(0)), tax: was.tax + (parseUnits(String(c.open_tax), 2) ?? BigInt(0)) });
+      }
+      if ((data ?? []).length < 1000) break;
+    }
+    return Object.fromEntries([...sums].map(([k, v]) => [k, { amount: unitsToFixed(v.amount, 2), tax: unitsToFixed(v.tax, 2) }]));
   },
   async claim(companyId: string, id: string): Promise<ClaimDetail | null> {
     const db = await createServerClient();

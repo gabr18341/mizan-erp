@@ -7677,7 +7677,8 @@
         "stale_before_receipt": "Part of the goods arrived on {note_date} (note {number}): use that day or a later one.",
         "stale_batch_not_received": "This batch did not arrive with this invoice: choose one from its receipt notes.",
         "stale_has_claims": "This invoice has claim {number}: cancel it first.",
-        "stale_has_claims_settled": "Claim {number} was settled: cancel the settlement first, then the claim."
+        "stale_has_claims_settled": "Claim {number} was settled: cancel the settlement first, then the claim.",
+        "stale_before_cost_change": "{what, select, reversal {A receipt of this invoice was cancelled} other {The cost of these goods changed}} on {date}: use that day or a later one."
       },
       "name": {
         "duplicate": "A supplier with the same name and phone exists."
@@ -7859,7 +7860,8 @@
       "undoTitle": "Cancel the last settlement of claim {number}",
       "undoBody": {
         "accepted": "The credit note of {amount} is cancelled, and the amount is open in the claim again.",
-        "rejected": "The loss of {amount} is cancelled, and the amount is open in the claim again."
+        "rejected": "The loss of {amount} is cancelled, and the amount is open in the claim again.",
+        "acceptedTax": "The credit note of {amount} ({tax} of it tax) is cancelled, and it is open in the claim again."
       },
       "undone": "The last settlement of claim {number} was cancelled.",
       "why": "Reason",
@@ -7915,11 +7917,13 @@
         "settle_date": {
           "invalid": "Not a valid date.",
           "future": "After today.",
-          "before_claim": "Before the claim’s date ({claim_date})."
+          "before_claim": "Before the claim’s date ({claim_date}).",
+          "before_cancel": "The last settlement of this claim was cancelled on {date}: use that day or a later one."
         },
         "amount": {
           "invalid": "Write an amount above zero.",
-          "exceeds_open": "More than is left of the claim ({open})."
+          "exceeds_open": "More than is left of the claim ({open}).",
+          "exceeds_open_tax": "More than is left of the claim before tax ({open})."
         },
         "claim_id": {
           "not_open": "This claim is closed."
@@ -7935,7 +7939,15 @@
           "too_long": "The note is too long: 400 characters at most."
         }
       },
-      "lostClosed": "No answer came from the server, and what you sent may have been recorded. Open the window and press again: it will not be recorded twice."
+      "lostClosed": "No answer came from the server, and what you sent may have been recorded. Open the window and press again: it will not be recorded twice.",
+      "amountNet": "Amount before tax",
+      "openNet": "Open before tax",
+      "openTotalNet": "Still open, before tax",
+      "openTotalTax": "its tax",
+      "partial": "{shown} of {total} claims are shown here. What is still open of each supplier counts all his open claims.",
+      "wasRecorded": "Your earlier press, whose answer never came, was recorded (claim {number}).",
+      "understood": "OK",
+      "cancelledSince": "Your earlier press was recorded on claim {number} and cancelled since. Nothing was recorded now."
     }
   },
   "hr": {
@@ -9244,7 +9256,8 @@
       "unlimited": "no limit",
       "barcode": "Barcode",
       "outcome": "Supplier’s answer",
-      "credit_note": "Credit note"
+      "credit_note": "Credit note",
+      "amount_before_tax": "Amount before tax"
     },
     "status": {
       "draft": "draft",

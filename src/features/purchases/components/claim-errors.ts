@@ -12,7 +12,7 @@ const DATES = new Set(["date", "note_date", "invoice_date", "claim_date"]);
 const QTY = new Set(["ordered", "received", "short", "remaining"]);
 
 export function claimErrorsOf(tc: ErrorsTranslator, tp: ErrorsTranslator, te: ErrorsTranslator, result: ActionResult<unknown>,
-  { currency, shown, item, anyItem }: { currency: Currency; shown: readonly string[]; /** an item's name by its id */ item?: (id: string) => string | undefined; /** when the screen does not know its name */ anyItem: string }): PurchaseErrors {
+  { currency, taxed = false, shown, item, anyItem }: { currency: Currency; /** the claim has a tax: its amounts are said to be before it */ taxed?: boolean; shown: readonly string[]; /** an item's name by its id */ item?: (id: string) => string | undefined; /** when the screen does not know its name */ anyItem: string }): PurchaseErrors {
   if (result.ok) return NO_PURCHASE_ERRORS;
   const d = (result.detail ?? {}) as Record<string, unknown>;
   const banner = (form: string): PurchaseErrors => ({ ...NO_PURCHASE_ERRORS, form, refusal: result });
@@ -30,7 +30,7 @@ export function claimErrorsOf(tc: ErrorsTranslator, tp: ErrorsTranslator, te: Er
   for (const e of errors) {
     const values = Object.fromEntries(Object.entries(e).filter(([k, v]) => k !== "field" && k !== "code" && (typeof v === "string" || typeof v === "number"))
       .map(([k, v]) => [k, DATES.has(k) ? day(String(v)) : QTY.has(k) ? qty(v as number) : k === "open" ? money(v as number, currency) : (v as string | number)]));
-    const text = tc(`${e.field}.${e.code}`, values);
+    const key = `${e.field}.${e.code}`, text = tc(taxed && tc.has(`${key}_tax`) ? `${key}_tax` : key, values);
     if (typeof e.line === "number") out.lines[e.line] = out.lines[e.line] ? `${out.lines[e.line]} · ${text}` : text;
     else if (shown.includes(e.field)) out.fields[e.field] = text;
     else form.push(text);

@@ -21,7 +21,7 @@ async function Claim({ params, searchParams }: { params: Promise<{ companyId: st
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!(c.purchaseReturn || c.purchaseInvoice || c.purchaseOrder));
   if (refusal || !shell) return refusal;
   if (!z.uuid().safeParse(id).success) notFound();
-  const [claim, zone] = await Promise.all([purchasesService.claim(companyId, id), purchasesService.companyZone(companyId)]);
+  const [claim, zone, me] = await Promise.all([purchasesService.claim(companyId, id), purchasesService.companyZone(companyId), purchasesService.currentUserId()]);
   if (!claim) notFound();
-  return <ClaimView companyId={companyId} branch={currentBranchId(sp, shell.branches)} claim={claim} items={Object.fromEntries(claim.lines.map((l) => [l.itemId, l.itemName]))} canAct={!!shell.can.purchaseReturn} today={todayIso(zone)} />;
+  return <ClaimView companyId={companyId} userId={me} branch={currentBranchId(sp, shell.branches)} claim={claim} items={Object.fromEntries(claim.lines.map((l) => [l.itemId, l.itemName]))} canAct={!!shell.can.purchaseReturn} today={todayIso(zone)} />;
 }

@@ -9,6 +9,7 @@ import type { ApAging, InvoiceOpen, ApAgingRow, PriceSuggestion, PurchasesSummar
 import { apItemCap, centsText, percentToFraction } from "./purchase-model";
 import type { ApItem } from "./purchase-model";
 import { countryCode } from "@/lib/text/countries";
+import type { ClaimList } from "@/types/claims";
 import { purchasesRepo } from "./repository";
 import type { ClaimInput, ClaimSettleInput, OrderInput, PaymentInput, PurchaseInvoiceInput, ReturnInput, SupplierInput } from "./schemas";
 
@@ -168,7 +169,12 @@ export const purchasesService = {
   returns: repo.returns,
   returnDoc: repo.returnDoc,
   receivedBatches: repo.receivedBatches,
-  claims: repo.claims,
+  /** The claims of one purchase; those of a page, with what is open of all of them. */
+  invoiceClaims: (companyId: string, invoiceId: string) => repo.claims(companyId, { invoiceId, limit: 1000 }),
+  async claims(companyId: string, opts: { open: boolean; branchId: string | null }): Promise<ClaimList> {
+    const [list, open] = await Promise.all([repo.claims(companyId, opts), repo.claimsOpen(companyId, opts.branchId)]);
+    return { ...list, open };
+  },
   claim: repo.claim,
   payments: repo.payments,
   payment: repo.payment,

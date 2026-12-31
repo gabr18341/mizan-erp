@@ -30,13 +30,13 @@ async function Claims({ params, searchParams }: { params: Promise<{ companyId: s
   const branch = currentBranchId(sp, shell.branches);
   const base = `/${companyId}/purchases/claims`;
   const scope = branchScope(shell, sp, base);
-  const [rows, zone] = await Promise.all([purchasesService.claims(companyId, { open: tab === "open", branchId: branch }), purchasesService.companyZone(companyId)]);
+  const [list, zone, me] = await Promise.all([purchasesService.claims(companyId, { open: tab === "open", branchId: branch }), purchasesService.companyZone(companyId), purchasesService.currentUserId()]);
   return (
     <Stack gap="lg">
       <PageHeader title={t("title")} intro={t("intro")} />
       <BranchNote scope={scope} />
       <Tabs label={t("title")} active={tab} items={[{ id: "open", label: t("tabOpen"), href: hrefWithBranch(base, branch) }, { id: "all", label: t("tabAll"), href: hrefWithBranch(`${base}?tab=all`, branch) }]} />
-      <ClaimsBySupplier companyId={companyId} branch={branch} rows={rows} today={todayIso(zone)} canAct={!!shell.can.purchaseReturn} scope={scope} />
+      <ClaimsBySupplier companyId={companyId} branch={branch} {...list} userId={me} today={todayIso(zone)} canAct={!!shell.can.purchaseReturn} scope={scope} />
     </Stack>
   );
 }
