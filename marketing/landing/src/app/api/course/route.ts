@@ -82,7 +82,8 @@ export async function POST(request: Request) {
   if (saved === "limited") return answer(429, { error: "limited" });
   if (saved === "busy") return answer(429, { error: "busy" });
   if (saved === "failed") return answer(503, { error: "failed" });
-  // The sign-up is kept whatever happens to its e-mail; the page says «we sent it» only when one left, now or earlier today for the same inbox. A domain that takes
+  // The sign-up is kept whatever happens to its e-mail; the page names the address only when one left, or when this inbox had its share
+  // today (telling the two apart would tell a stranger who signed up). A domain that takes
   // no mail is not written to: returned mail would hurt the sender the ERP's sign-in codes leave from.
   let mailed = false;
   if (saved === "saved" && mailReady() && (await receivesMail(answers.email))) {

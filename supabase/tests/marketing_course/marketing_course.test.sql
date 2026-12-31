@@ -91,7 +91,7 @@ begin
   return next is((select count(*)::int from marketing.course_people where "واتساب" = '249911111111'), 2, 'and the owner of the course sees both');
   return next is((select max("مرات إرسال هذا الرقم")::int from marketing.course_people where "واتساب" = '249911111111'), 4, 'with how often the number was sent');
   return next throws_ok(tests.mkt_insert(gen_random_uuid(), '0912345678', 'x5@example.com'), '23514', null, 'a number without its country code is refused');
-  foreach v_mail in array array['not-an-email', 'win<victim@example.com>', 'a,b@example.com', 'a b@example.com', 'a@x..com', 'a@[1.2.3.4]', 'A@example.com', 'а@example.com', 'a@b@example.com', 'a@example.com,b@example.com', 'a@example'] loop
+  foreach v_mail in array array['not-an-email', 'win<victim@example.com>', 'a,b@example.com', 'a b@example.com', 'a@x..com', '.a@example.com', 'a..b@example.com', 'a.@example.com', 'a@[1.2.3.4]', 'A@example.com', 'а@example.com', 'a@b@example.com', 'a@example.com,b@example.com', 'a@example'] loop
     return next throws_ok(tests.mkt_insert(gen_random_uuid(), '249933333333', v_mail), '23514', null, 'refused as an e-mail: ' || v_mail);
   end loop;
   return next throws_ok(replace(tests.mkt_insert(gen_random_uuid(), '249933333333', 'x6@example.com'), 'true, ', 'false, '), '23514', null, 'no consent, no row');
@@ -133,7 +133,10 @@ begin
     if v = 'send' then v_send := v_send + 1; end if;
   end loop;
   return next is(v_send, 60, 'sixty a day for the site, so the ERP''s sign-in codes still leave');
-  delete from marketing.course_registrations where email = 'd1@example.com';
+  update marketing.course_mails set created_at = now() - interval '25 hours';
+  v := tests.mkt_mail('249911111119', 'later@example.com', 'a');
+  return next is((select count(*)::int from marketing.course_mails where visitor is not null), 1, 'a visitor''s hash older than a day is wiped');
+  delete from marketing.course_registrations where email in ('d1@example.com', 'later@example.com');
   return next is((select count(*)::int from marketing.course_mails), 59, 'deleting a person takes the note of his e-mail with him');
 end $$;
 

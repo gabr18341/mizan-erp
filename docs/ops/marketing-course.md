@@ -14,7 +14,7 @@ select to_regnamespace('marketing'), (select count(*) from pg_roles where rolnam
 ```
 node scripts/ops/build-apply-files.mjs --glob 'supabase/migrations/20270201000001*' --prev 20270131000005 --out /path/outside/the/repo/course-apply --label COURSE
 ```
-إن كان آخر ترحيل على الإنتاج غير `20270131000005` فيُكتب رقمه في `--prev`. بصمة الترحيل (md5): `38d44a2e87ec1fb747a58381b69e470c`.
+إن كان آخر ترحيل على الإنتاج غير `20270131000005` فيُكتب رقمه في `--prev`. بصمة الترحيل (md5): `8efe3fb71477a4e5c56851d2c76ce220`.
 
 بعد التطبيق:
 ```sql
@@ -107,13 +107,20 @@ select pg_terminate_backend(pid) from pg_stat_activity where usename = 'marketin
 ```
 - إن رُفض السطر الثالث: `grant marketing_writer to postgres;` ثم يُعاد. يُجرَّب مرة على مشروع التطوير قبل الافتتاح.
 - إن تعذّر الدخول إلى القاعدة نفسها («out of shared memory»): Settings ← General ← Restart project، ثم الأوامر الثلاثة.
-- عند التسرّب: كلمة مرور جديدة (§2) قبل إعادة الفتح.
+- إن استُخدم `grant` أعلاه: `revoke marketing_writer from postgres;` بعد الانتهاء.
+- عند التسرّب، قبل إعادة الفتح: كلمة مرور جديدة (§2)، وإرجاع إعدادات الحساب التي قد يكون غيّرها من دخل به:
+  ```sql
+  alter role marketing_writer reset all;
+  alter role marketing_writer set statement_timeout = '5s';
+  alter role marketing_writer set idle_in_transaction_session_timeout = '5s';
+  select oid from pg_largeobject_metadata where lomowner = 'marketing_writer'::regrole;   -- 0 صفوف
+  ```
 - إعادة الفتح: أمر `grant insert (…)` كما هو في الترحيل، ثم `alter role marketing_writer login;`.
 
 **خطر باقٍ قبِله اختيار الـ schema:** من يحصل على كلمة المرور لا يصل إلى بيانات النظام، لكنه يستطيع إرهاق القاعدة كلها حتى تتوقف. لا يزيله إلا مشروع Supabase مستقل.
 
 ## 9. الخصوصية: حذف البيانات
-حذف شخص طلب ذلك (تُحذف معه ملاحظة رسالته):
+حذف شخص طلب ذلك (تُحذف معه ملاحظة رسالته). **الرقم أرقام فقط برمز الدولة، والبريد بأحرف صغيرة**، وإلا فلا يُحذف شيء ولا يظهر خطأ؛ تأكد أن عدد الصفوف المحذوفة ليس 0:
 ```sql
 delete from marketing.course_registrations where whatsapp = '…' or email = '…';
 ```

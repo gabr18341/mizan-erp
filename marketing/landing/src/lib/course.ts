@@ -86,7 +86,7 @@ export function clean(raw: unknown): Answers {
 
 /** What still needs the visitor's attention in answers that went through clean(). */
 /** One plain address, as the database checks it: no «name <address>», no lists, no quoted or look-alike letters. */
-const EMAIL = /^[a-z0-9._%+-]+@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
+const EMAIL = /^[a-z0-9_%+-]+(\.[a-z0-9_%+-]+)*@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
 const letters = (s: string) => [...s].length; // as the database counts: an emoji is one, not two
 export function problems(a: Answers): Partial<Record<Field, Problem>> {
   const out: Partial<Record<Field, Problem>> = {};

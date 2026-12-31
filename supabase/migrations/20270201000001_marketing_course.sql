@@ -34,7 +34,7 @@ create table marketing.course_registrations (
   lang           text not null check (lang in ('ar', 'en')),
   full_name      text not null check (char_length(full_name) between 3 and 120),
   whatsapp       text not null check (whatsapp ~ '^[1-9][0-9]{7,14}$'),      -- international form, digits only
-  email          text not null check (char_length(email) between 6 and 254 and email ~ '^[a-z0-9._%+-]+@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$'),
+  email          text not null check (char_length(email) between 6 and 254 and email ~ '^[a-z0-9_%+-]+(\.[a-z0-9_%+-]+)*@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$'),
   city           text not null check (char_length(city) between 2 and 80),
   status         text not null check (status in ('student', 'graduate', 'working', 'other')),
   status_other   text check (char_length(status_other) between 1 and 120),
@@ -127,7 +127,7 @@ grant execute on function marketing.course_visitor_allowed(text, text) to market
 -- Decision E.
 create table marketing.course_mails (
   request_id uuid primary key references marketing.course_registrations (request_id) on delete cascade,
-  visitor    text not null check (visitor ~ '^[0-9a-f]{64}$'),
+  visitor    text check (visitor ~ '^[0-9a-f]{64}$'),   -- wiped after a day: the row points at a person
   created_at timestamptz not null default now()
 );
 create index course_mails_created_idx on marketing.course_mails (created_at);
@@ -149,6 +149,7 @@ language plpgsql volatile security definer set search_path = '' as $$
 declare v_email text;
 begin
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('marketing.course_registrations', 0));
+  update marketing.course_mails m set visitor = null where m.visitor is not null and m.created_at < now() - interval '1 day';
   select r.email into v_email from marketing.course_registrations r where r.request_id = p_request and r.created_at > now() - interval '10 minutes';
   if v_email is null then return 'no'; end if;
   if exists (select 1 from marketing.course_mails m where m.request_id = p_request)
