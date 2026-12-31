@@ -15,8 +15,10 @@ import { setExchangeRateAction } from "../actions";
 import { fmtDateTime, fmtRate } from "./format-lite";
 
 /**
- * «سعر الدولار اليوم» in the top bar: today's rate, and (with rates.manage) a dialog to enter a new one. The field
- * accepts Arabic digits and separators ("٢٬٦٥٠"); the schema turns them into "2650" before the Action is called.
+ * «سعر الدولار اليوم»: today's rate, and (with rates.manage) a dialog to enter a new one. The field accepts Arabic digits and
+ * separators ("٢٬٦٥٠"); the schema turns them into "2650" before the Action is called.
+ * The shell shows it twice, one at a time: `place` "top" is the desktop top bar's (its button opens the dialog through onOpenChange;
+ * it holds no dialog and carries the test id), "menu" the phone drawer's, which holds the one dialog (it stays in the page at every width).
  */
 export function RateWidget({
   companyId,
@@ -24,12 +26,14 @@ export function RateWidget({
   canEdit,
   open,
   onOpenChange,
+  place = "menu",
 }: {
   companyId: string;
   rate: RateInfo | null;
   canEdit: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  place?: "top" | "menu";
 }) {
   const t = useTranslations("rate");
   const locale = useLocale();
@@ -53,7 +57,7 @@ export function RateWidget({
     <>
       <span className="mz-rate__label">{t("short")}</span>
       {value ? (
-        <bdi className="mz-amount" dir="ltr" data-testid="usd-rate">
+        <bdi className="mz-amount" dir="ltr" data-testid={place === "top" ? "usd-rate" : undefined}>
           {value}
         </bdi>
       ) : (
@@ -63,7 +67,7 @@ export function RateWidget({
   );
 
   return (
-    <div className="mz-rate" title={rate ? t("updatedAt", { when: fmtDateTime(rate.effectiveAt, locale) }) : undefined}>
+    <div className={value ? "mz-rate" : "mz-rate mz-rate--none"} title={rate ? t("updatedAt", { when: fmtDateTime(rate.effectiveAt, locale) }) : undefined}>
       {canEdit ? (
         <button
           type="button"
@@ -78,7 +82,7 @@ export function RateWidget({
       ) : (
         <span className="mz-rate">{label}</span>
       )}
-      {canEdit ? (
+      {canEdit && place === "menu" ? (
         <Dialog open={open} onClose={() => onOpenChange(false)} title={t("label")} closeLabel={t("close")}>
           <Form onSubmit={onSubmit}>
             <ErrorAlert error={form.error} />

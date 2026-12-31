@@ -44,9 +44,10 @@ function AlertsPanelFailed() {
 const noSubscribe = () => () => {};
 
 /**
- * The side menu holds everything about where you are: the logo, the company and branch, today's dollar rate, the areas
- * with their sections, the language and sign-out. Desktop: it stands on the start side (right in Arabic). Phone: a slim bar
- * with a menu button opens the same menu as a drawer over the page (no bottom bar: the areas no longer fit in one).
+ * Desktop (from 1024px): the side menu on the start side (right in Arabic) holds the logo, the areas with their sections, the language and
+ * sign-out; a bar above the page holds where you are and what needs you: the company and branch, today's dollar rate and the alerts bell
+ * (feat/topbar-context). Phone: a slim bar with a menu button, the bell and the rate opens the menu as a drawer over the page, the company
+ * and branch inside it (no bottom bar: the areas no longer fit in one).
  * `can.*` only decides which links appear; every action is authorized again by the RPCs.
  */
 // fetched when «اخرج» is pressed
@@ -92,6 +93,20 @@ export function AppShell({
     router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
   };
   const { company } = data;
+  const switchCompany = (id: string) => router.push(`/${id}`); // branch-free: another company has its own branches
+  // the same options in the top bar (desktop) and the drawer (phone)
+  const companyOptions = data.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>);
+  const branchLabel = (b: ShellData["branches"][number]) => (locale === "en" && b.nameEn ? b.nameEn : b.nameAr);
+  const allLabel = scope.allOption === "company" ? t("shell.allBranches") : t("shell.allMyBranches");
+  const branchOptions = (
+    <>
+      {scope.allOption ? <option value="all">{allLabel}</option> : null}
+      {data.branches.map((b) => <option key={b.id} value={b.id}>{branchLabel(b)}</option>)}
+    </>
+  );
+  // the whole name on hover: a long one is cut short in the bar
+  const shownBranch = data.branches.find((b) => b.id === branchId);
+  const branchName = shownBranch ? branchLabel(shownBranch) : allLabel;
   const home = hrefWithBranch(`/${company.id}`, scope.current);
   // the sales kept for a round trip belong to the company open in this tab: another company's are forgotten (review N3 I-1)
   useEffect(() => dropSales(window.sessionStorage, company.id), [company.id]);
@@ -237,7 +252,6 @@ export function AppShell({
               {logos.side}
               <span className="mz-sidebar__tagline">{t("brand.tagline")}</span>
             </Link>
-            <AlertsBell items={alerts} onOpen={openAlerts} onWarm={warmAlerts} side />
             <button ref={closeButton} type="button" className="mz-sidebar__close" aria-label={t("shell.closeMenu")} onClick={closeMenu}>
               <Icon name="close" />
             </button>
@@ -247,32 +261,20 @@ export function AppShell({
               <Icon name={folded ? "panelUnfold" : "panelFold"} flip />
             </button>
           </div>
+          {/* the phone drawer's copy of the company and branch (the desktop's are in the top bar; app.css shows one of the two). The rate's
+              dialog lives here at every width: the top bar's button, a page's notice and the bell's row all open it. */}
           <div className="mz-sidebar__context">
-            <label className="mz-sidebar__label" htmlFor="company-switcher">
+            <label className="mz-sidebar__label" htmlFor="company-switcher-menu">
               {t("shell.company")}
             </label>
-            <select
-              id="company-switcher"
-              className="mz-field__input"
-              value={company.id}
-              onChange={(e) => router.push(`/${e.target.value}`)} // branch-free: another company has its own branches
-            >
-              {data.companies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+            <select id="company-switcher-menu" className="mz-field__input" value={company.id} onChange={(e) => switchCompany(e.target.value)}>
+              {companyOptions}
             </select>
-            <label className="mz-sidebar__label" htmlFor="branch-switcher">
+            <label className="mz-sidebar__label" htmlFor="branch-switcher-menu">
               {t("shell.branch")}
             </label>
-            <select id="branch-switcher" className="mz-field__input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-              {scope.allOption ? <option value="all">{scope.allOption === "company" ? t("shell.allBranches") : t("shell.allMyBranches")}</option> : null}
-              {data.branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {locale === "en" && b.nameEn ? b.nameEn : b.nameAr}
-                </option>
-              ))}
+            <select id="branch-switcher-menu" className="mz-field__input" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branchOptions}
             </select>
             <RateWidget companyId={company.id} rate={rate} canEdit={data.can.rates} open={rateOpen} onOpenChange={setRateOpen} />
           </div>
@@ -310,6 +312,30 @@ export function AppShell({
             leaveByDocument("/login", window.location);
           }} />
         ) : null}
+        <div className="mz-column">
+        {/* desktop only (app.css): where you are and what needs you, above every page; never on paper */}
+        <header className="mz-topbar mz-no-print" aria-label={t("shell.context")}>
+          <span className="mz-topbar__field" title={company.name}>
+            <Icon name="building" />
+            <label className="mz-topbar__name" htmlFor="company-switcher">{t("shell.company")}</label>
+            <select id="company-switcher" className="mz-topbar__select" value={company.id} onChange={(e) => switchCompany(e.target.value)}>
+              {companyOptions}
+            </select>
+            <Icon name="chevronDown" />
+          </span>
+          <span className="mz-topbar__sep" aria-hidden="true">/</span>
+          <span className="mz-topbar__field" title={branchName}>
+            <Icon name="store" />
+            <label className="mz-topbar__name" htmlFor="branch-switcher">{t("shell.branch")}</label>
+            <select id="branch-switcher" className="mz-topbar__select" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branchOptions}
+            </select>
+            <Icon name="chevronDown" />
+          </span>
+          <span className="mz-topbar__spacer" />
+          <RateWidget companyId={company.id} rate={rate} canEdit={data.can.rates} open={rateOpen} onOpenChange={setRateOpen} place="top" />
+          <AlertsBell items={alerts} onOpen={openAlerts} onWarm={warmAlerts} />
+        </header>
         <main id="main" className="mz-main" inert={menuOpen}>
           <div className="mz-stack mz-stack--lg">
             {/* back to the step before, and where this page sits (every page of the app) */}
@@ -361,6 +387,7 @@ export function AppShell({
             <FixScope.Provider value={fixScope}>{children}</FixScope.Provider>
           </div>
         </main>
+        </div>
         {alertsUsed ? (
           // on paper the open panel would lie over the document; display:contents keeps the wrapper out of the shell's grid
           <div className="mz-no-print" style={{ display: "contents" }}>

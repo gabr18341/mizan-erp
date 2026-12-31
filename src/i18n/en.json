@@ -899,6 +899,7 @@
     "joinedOk": "OK"
   },
   "shell": {
+    "context": "Company and branch",
     "company": "Company",
     "branch": "Branch",
     "allBranches": "All branches",

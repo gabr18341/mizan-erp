@@ -865,10 +865,12 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 /* and never wider than the card: a figure of `--chars` characters (KpiCard), each at most 0.64em wide, takes the size that fits them */
 .mz-kpi__value { font-size: clamp(0.875rem, min(13cqi, 156cqi / var(--chars, 12)), 2.25rem); white-space: nowrap; overflow-wrap: normal; }
 
-/* ---------- App shell: side menu (desktop) and drawer (phone) ----------
-   The menu holds the logo, the company and branch, the dollar rate, the areas and their sections, the language and sign-out.
-   Phone: a slim bar opens it over the page; no bottom bar (the areas no longer fit in one row). */
+/* ---------- App shell: side menu and top bar (desktop), drawer (phone) ----------
+   The menu holds the logo, the areas and their sections, the language and sign-out. Desktop: the company and branch, the dollar rate and the
+   bell are in the bar above the page (.mz-topbar, at the end of this file). Phone: a slim bar opens the menu over the page, the company and
+   branch inside it; no bottom bar (the areas no longer fit in one row). */
 .mz-app { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+.mz-column { min-width: 0; display: flex; flex-direction: column; }
 .mz-app .mz-main { padding-block-end: var(--space-12); }
 .mz-mobilebar {
   position: sticky; inset-block-start: 0; z-index: 30; display: flex; align-items: center; gap: var(--space-2);
@@ -899,7 +901,7 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
 }
 
 .mz-sidebar__head { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-4) var(--space-3) var(--space-3); }
-/* The alerts bell (T7-D): in the phone bar, and at the head of the side menu from 1024px (one of the two shows at a time) */
+/* The alerts bell (T7-D): in the phone bar, and in the top bar from 1024px (one of the two shows at a time) */
 .mz-bell {
   position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
   background: transparent; color: var(--ink); cursor: pointer;
@@ -910,7 +912,6 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
   position: absolute; inset-block-start: 4px; inset-inline-end: 2px; min-width: 18px; padding-inline: 4px;
   font-size: 12px; line-height: 18px; font-weight: 600; text-align: center; background: var(--danger); color: var(--paper);
 }
-@media (max-width: 1023.98px) { .mz-bell--side { display: none; } }
 .mz-alerts { list-style: none; margin: 0; padding: 0; }
 .mz-alerts__row {
   display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 48px; padding: var(--space-2) var(--space-3);
@@ -989,7 +990,12 @@ label.mz-btn.is-disabled { opacity: .5; pointer-events: none; }
     transform: none; visibility: visible; transition: none;
   }
   [dir="ltr"] .mz-sidebar { transform: none; }
-  .mz-app .mz-main { grid-column: 2; grid-row: 1; }
+  .mz-app .mz-column { grid-column: 2; grid-row: 1; }
+  /* the company, branch and rate are in the top bar: the drawer's copy leaves the menu, its rate dialog stays in the page (the bar, a page's
+     notice and the bell's row open it) */
+  .mz-sidebar__context, .mz-sidebar__context .mz-rate { display: contents; }
+  .mz-sidebar__context > .mz-sidebar__label, .mz-sidebar__context > .mz-field__input,
+  .mz-sidebar__context .mz-rate > .mz-btn, .mz-sidebar__context .mz-rate > .mz-rate { display: none; }
 }
 @media print {
   .mz-mobilebar, .mz-sidebar, .mz-sidebar__scrim { display: none !important; }
@@ -1414,10 +1420,6 @@ a.mz-chart-bars__row:hover .mz-chart-bars__fill { background: var(--nile-link); 
   .mz-app.is-folded .mz-sidebar__brand { padding-block: var(--space-1); min-width: 44px; min-height: 44px; justify-content: center; }
   .mz-app.is-folded .mz-logo--side { width: 48px; height: auto; }
   .mz-app.is-folded .mz-sidebar__tagline { display: none; }
-  /* the company, branch and rate leave the strip; the rate's dialog stays in the page (the stale-rate notice opens it) */
-  .mz-app.is-folded .mz-sidebar__context, .mz-app.is-folded .mz-sidebar__context .mz-rate { display: contents; }
-  .mz-app.is-folded .mz-sidebar__context > .mz-sidebar__label, .mz-app.is-folded .mz-sidebar__context > .mz-field__input,
-  .mz-app.is-folded .mz-sidebar__context .mz-rate > .mz-btn, .mz-app.is-folded .mz-sidebar__context .mz-rate > .mz-rate { display: none; }
   .mz-app.is-folded .mz-menu { padding-inline: 10px; }
   .mz-app.is-folded .mz-menu__link { justify-content: center; padding-inline: 0; }
   .mz-app.is-folded .mz-menu__toggle, .mz-app.is-folded .mz-menu__sub { display: none; }
@@ -1761,3 +1763,46 @@ a.mz-chart-parts__row:hover { background: var(--ice); }
 .mz-disclosure__title:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 .mz-disclosure__body { display: flex; flex-direction: column; gap: var(--space-4); }
 .mz-more__pair { display: inline-flex; align-items: center; gap: var(--space-2); }
+
+/* ---------- the top bar (feat/topbar-context) ----------
+   Desktop only (from 1024px): above the page, beside the side menu, folded or not: the company / branch on the start side, the dollar rate
+   and the alerts bell on the end side. The phone keeps its bar and drawer. It scrolls with the page (a sticky bar would cover the pages'
+   own sticky heads). */
+.mz-topbar { display: none; }
+@media (min-width: 1024px) {
+  .mz-topbar {
+    display: flex; align-items: center; gap: var(--space-2); min-height: 64px; padding: var(--space-2) var(--space-8);
+    background: var(--paper); border-block-end: 1px solid var(--rule);
+  }
+  .mz-topbar__field {
+    position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 260px; color: var(--graphite);
+  }
+  .mz-topbar__field > .mz-icon { position: absolute; inset-inline-start: 12px; pointer-events: none; }
+  .mz-topbar__field > .mz-icon:last-child { inset-inline-start: auto; inset-inline-end: 10px; width: 16px; height: 16px; color: var(--muted); }
+  .mz-topbar__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mz-topbar__select {
+    appearance: none; min-width: 0; width: 100%; min-height: 44px; padding-block: 0; padding-inline: 40px 34px;
+    border: 1px solid var(--rule); border-radius: var(--radius-md); background: var(--paper); color: var(--ink);
+    font: inherit; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+  }
+  .mz-topbar__select:hover { border-color: var(--edge); background: var(--ice); }
+  .mz-topbar__select:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+  .mz-topbar__sep { flex: none; color: var(--edge); font-size: 22px; font-weight: 300; }
+  .mz-topbar__spacer { flex: 1; }
+  .mz-topbar .mz-rate { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+  .mz-topbar .mz-rate__btn, .mz-topbar .mz-rate > .mz-rate {
+    min-height: 44px; padding-inline: var(--space-3); background: var(--ice); border: 1px solid var(--tint);
+  }
+  .mz-topbar .mz-rate__btn:hover { background: var(--tint); }
+  .mz-topbar .mz-rate .mz-amount { color: var(--nile-link); font-weight: 600; }
+  /* the open menu's fold button stands at the top of its head, level with the bar's controls (the folded strip keeps it under the logo) */
+  .mz-app:not(.is-folded) .mz-sidebar__fold { align-self: flex-start; margin-block-start: calc(var(--space-2) - var(--space-4)); }
+}
+/* a laptop with the menu open: the names are cut shorter, and «الدولار» gives its place to «$» (kept beside «لا سعر» when there is no rate) */
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  .mz-topbar { padding-inline: var(--space-4); }
+  .mz-topbar__field { max-width: 200px; }
+  .mz-app:not(.is-folded) .mz-topbar__field { max-width: 170px; }
+  .mz-app:not(.is-folded) .mz-topbar .mz-rate:not(.mz-rate--none) .mz-rate__label:first-child { display: none; }
+  .mz-app:not(.is-folded) .mz-topbar .mz-rate .mz-amount::before { content: "$\00a0"; }
+}

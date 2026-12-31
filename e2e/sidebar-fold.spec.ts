@@ -79,22 +79,26 @@ test.describe("the folded menu and the dashboard's charts (preview, no database)
   const side = (page: Page) => page.getByRole("complementary", { name: "القائمة" });
   const width = async (page: Page) => (await side(page).boundingBox())!.width;
 
-  test("folded, every icon keeps its name for a screen reader, the bell and the fold button stand together, and the next page opens folded", async ({ page }) => {
+  test("folded, every icon keeps its name for a screen reader, the top bar keeps the company, branch, rate and bell, and the next page opens folded", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(PREVIEW);
     await clickHydrated(page.getByRole("button", { name: "اطوِ القائمة" }));
     await expect.poll(() => width(page)).toBeLessThan(80);
     for (const name of ["الرئيسية", "المبيعات", "المخزون", "الحسابات", "الإعدادات"]) await expect(side(page).getByRole("link", { name, exact: true })).toBeVisible();
     for (const name of ["English", "اخرج"]) await expect(side(page).getByRole("button", { name, exact: true })).toBeVisible();
-    await expect(side(page).getByRole("button", { name: /^التنبيهات/ })).toBeVisible();
+    // the company, branch, rate and bell are in the top bar (feat/topbar-context): still there with the menu folded, and no longer in the strip
+    const bar = page.getByRole("banner", { name: "الشركة والفرع" });
+    await expect(bar.getByRole("combobox", { name: "الشركة", exact: true })).toBeVisible();
+    await expect(bar.getByRole("combobox", { name: "الفرع", exact: true })).toBeVisible();
+    await expect(bar.getByRole("button", { name: /^التنبيهات/ })).toBeVisible();
+    await expect(side(page).getByRole("button", { name: /^التنبيهات/ })).toHaveCount(0);
     // the keyboard sees the name beside the icon too
     await side(page).getByRole("link", { name: "المبيعات", exact: true }).focus();
     await expect(page.locator(".mz-sidebar__tip")).toHaveText("المبيعات");
-    // together, and each a full target for a finger, the logo too
-    const [bell, fold, logo] = await Promise.all([side(page).getByRole("button", { name: /^التنبيهات/ }), page.getByRole("button", { name: "وسّع القائمة" }), side(page).locator(".mz-sidebar__brand")]
+    // each a full target for a finger: the bell, the fold button and the logo
+    const boxes = await Promise.all([bar.getByRole("button", { name: /^التنبيهات/ }), page.getByRole("button", { name: "وسّع القائمة" }), side(page).locator(".mz-sidebar__brand")]
       .map(async (l) => (await l.boundingBox())!));
-    for (const box of [bell, fold, logo]) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-    expect(fold.y - (bell.y + bell.height)).toBeLessThan(16);
+    for (const box of boxes) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     await page.reload();
     await expect(page.getByRole("button", { name: "وسّع القائمة" })).toBeVisible();
     expect(await width(page)).toBeLessThan(80);
