@@ -116,6 +116,12 @@ export function AppShell({
   // the notes belong to this member in this company: another's are never shown (T014-2)
   // before the pages' own effects: a note raised while the new company's page opens is not taken for the old one's
   useLayoutEffect(() => enter(`${userId}:${company.id}`), [userId, company.id]);
+  // the desktop bar is sticky: the root keeps its height free at the top of a scroll (app.css). Taken off when this shell is hidden or left
+  // (a page kept by cacheComponents stays in the DOM), so no other screen keeps that room
+  useLayoutEffect(() => {
+    document.documentElement.classList.add("mz-topbar-page");
+    return () => document.documentElement.classList.remove("mz-topbar-page");
+  }, []);
   // the fix actions of the pages' messages (nav round N3) read the company and the member's flags from here
   const fixScope = useMemo(() => ({ companyId: company.id, can: data.can, owner: data.role === "owner" }), [company.id, data.can, data.role]);
 

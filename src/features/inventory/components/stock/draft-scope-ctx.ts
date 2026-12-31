@@ -25,6 +25,8 @@ export type Scope = {
   /** The database refused the stored draft because of its DATE (post / send, from the actions); the open editor marks its date field with it. */
   dateRefusal: string | null; setDateRefusal: (message: string | null) => void;
 };
+/** Above the window, below it, or under the sticky desktop bar, whose room is the root's scroll padding («auto»: none). */
+export const outOfView = (r: { top: number; bottom: number }, height: number, keptAtTop: string) => r.top < (parseFloat(keptAtTop) || 0) || r.bottom > height;
 const noop = () => {};
 export const Ctx = createContext<Scope>({ dirty: false, report: noop, release: noop, notice: null, setNotice: noop, refocus: null, requestRefocus: noop, refocused: noop, statusRef: { current: null }, dateRefusal: null, setDateRefusal: noop });
 
@@ -98,7 +100,7 @@ export function useOwnSave(busy: boolean, picker: RefObject<HTMLInputElement | n
     }
     if (status && status.textContent) {
       const r = status.getBoundingClientRect();
-      if (r.top < 0 || r.bottom > window.innerHeight) status.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+      if (outOfView(r, window.innerHeight, getComputedStyle(document.documentElement).scrollPaddingTop)) status.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
     }
     refocused();
   }, [refocus, busy, picker, statusRef, refocused]);
