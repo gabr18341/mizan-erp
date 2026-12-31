@@ -1012,6 +1012,7 @@ erDiagram
 | `20270121000006` | `supplier_bank` | مهمة الحقول الناقصة M6: أعمدة `suppliers.tax_number`, `commercial_registration`, `contact_name`, `email` (تُقرأ مع المورد)؛ البيانات البنكية في جدول مستقل (لا أعمدة في `suppliers` التي يقرؤها مدير الفرع) يُقرأ بـ`purchases.suppliers.manage` أو `purchases.payment.post` فقط ويُكتب بـ`supplier_upsert`؛ `bank_changed_at`/`bank_changed_by` يضعهما trigger عند تغيّر قيمة بنكية فعلاً، و`bank_first_entry` يميّز أول إدخال (إدراج الصف) عن التغيير؛ الرقم الضريبي والسجل التجاري المكرران تحذير لا رفض (فهرسان على مفتاح الرقم المطبَّع) |
 | `20270130000001` | `receipt_notes`, `receipt_note_lines` | إذن استلام مرقّم لكل فاتورة ومخزن (T013)، ومعه العمود `purchase_invoice_lines.warehouse_id` (فارغ = مخزن الفاتورة) |
 | `20270131000001` | `purchase_line_receipts`, `purchase_line_costs`, `purchase_invoice_receipts`, `receipt_note_line_costs` | الاستلام اللاحق (T013): الكميات والمال في جدولين، وحالة الفاتورة؛ ومعه الأعمدة `purchase_invoices.receipt_mode`, `expected_arrival_date`, `transit_account_id` و`purchase_order_lines.in_transit_qty`، والحساب 1144 |
+| `20270202000001` | `purchase_claims`, `purchase_claim_lines`, `purchase_claim_settlements`, `purchase_cost_spreads`, `item_value_shifts` | المطالبات على الموردين (T013) وأثر كل مبلغ وُزّع على ما وصل؛ ومعه أعمدة `purchase_returns.claim_settlement_id`, `freight_amount` وأعمدة إلغائه، والحساب 1156 |
 
 ## 6. الموارد البشرية والرواتب
 

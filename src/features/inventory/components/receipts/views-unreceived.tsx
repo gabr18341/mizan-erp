@@ -90,6 +90,8 @@ export async function UnreceivedView({ ctx, scope, list, problem, filters: f, wa
                   { key: "warehouse", header: t("columns.warehouse"), cell: (r) => <bdi>{nameOf({ nameAr: r.warehouseAr, nameEn: r.warehouseEn }, locale)}</bdi> },
                   { key: "ordered", header: t("columns.ordered"), kind: "num", cell: (r) => <bdi dir="ltr">{fmtNum(r.ordered)}</bdi> },
                   { key: "received", header: t("columns.received"), kind: "num", cell: (r) => <bdi dir="ltr">{fmtNum(r.received)}</bdi> },
+                  // T013 PR 3: a part that will not come was closed: how much, and no more than that (the storekeeper reads this)
+                  { key: "short", header: t("columns.short"), kind: "num", hidden: !list.rows.some((r) => Number(r.short) > 0), cell: (r) => <bdi dir="ltr">{fmtNum(r.short)}</bdi> },
                   { key: "remaining", header: t("columns.remaining"), kind: "num", cell: (r) => <bdi dir="ltr">{`${fmtNum(r.remaining)} ${nameOf({ nameAr: r.unitAr, nameEn: r.unitEn }, locale)}`}</bdi> },
                   // the RPC answers it to who sees costs alone
                   { key: "value", header: t("columns.value"), kind: "num", hidden: list.value === undefined, cell: (r) => (r.value === undefined ? "" : <Amount value={money(r.value)} />) },

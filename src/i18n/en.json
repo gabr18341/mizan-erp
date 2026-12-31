@@ -3842,7 +3842,8 @@
         "days": "Days waiting",
         "value": "Value",
         "actions": "Receiving",
-        "now": "Receive now"
+        "now": "Receive now",
+        "short": "Closed"
       },
       "filters": {
         "warehouse": "Warehouse",

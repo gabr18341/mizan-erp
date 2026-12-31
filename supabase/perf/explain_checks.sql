@@ -155,6 +155,18 @@ select public.receipt_note_post(perf.k('company'), jsonb_build_object('request_i
 select public.receipt_note_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', perf.k('later_purchase_20'), 'warehouse_id', perf.k('main_wh'),
   'lines', (select jsonb_agg(jsonb_build_object('invoice_line_id', l.id, 'qty', 1)) from public.purchase_invoice_lines l where l.company_id = perf.k('company') and l.invoice_id = perf.k('later_purchase_20'))));
 
+-- a claim on what will not come, of a purchase received in half (T013 PR 3), and the cancel of one
+-- @check purchase_claim_post_200_lines | as=owner | budget_ms=1500 | kind=write
+select public.purchase_claim_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', perf.k('claim_purchase'),
+  'lines', (select jsonb_agg(jsonb_build_object('invoice_line_id', l.id, 'qty', 1, 'reason', 'missing')) from public.purchase_invoice_lines l where l.company_id = perf.k('company') and l.invoice_id = perf.k('claim_purchase'))));
+
+-- @check purchase_claim_cancel_200_lines | as=owner | budget_ms=1500 | kind=write
+select public.purchase_claim_cancel(perf.k('company'), perf.k('standing_claim'), 'perf', gen_random_uuid());
+
+-- @check purchase_claim_post_20_lines | as=owner | budget_ms=800 | kind=write | calls=9
+select public.purchase_claim_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', perf.k('claim_purchase_20'),
+  'lines', (select jsonb_agg(jsonb_build_object('invoice_line_id', l.id, 'qty', 1, 'reason', 'missing')) from public.purchase_invoice_lines l where l.company_id = perf.k('company') and l.invoice_id = perf.k('claim_purchase_20'))));
+
 -- @check stock_slips_receipt_notes | as=owner | budget_ms=3000 | kind=list
 select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'source', 'receipt_note'));
 

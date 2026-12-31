@@ -28,6 +28,8 @@
 --      delivered, a third delivered whole, and one invoice of 60 lines (perf.k later_invoice) for the form and the note.
 --   3e. Purchases received later through the RPCs (T013): 500 of 20 lines over the last 60 days, a third untouched, a third received in half, a third whole; one of 200
 --      lines and one of 20 untouched (perf.k later_purchase, later_purchase_20) for the form and the note.
+--   3f. Three purchases received in half (T013 PR 3): one of 200 lines and one of 20 for the claim, and one of 200 lines with a claim that stands, for its cancel (perf.k claim_purchase,
+--      claim_purchase_20, standing_claim).
 --   3d. The log's moments (T014-5): the template documents are written in a few long transactions, so thousands of them share one now(). In production every
 --      call is a transaction of its own; here every 12 rows become one, 25 seconds apart, going back from the day's moment.
 --   4. VACUUM ANALYZE.
@@ -608,6 +610,32 @@ begin
   end loop;
   perform set_config('request.jwt.claims', '', false);
   insert into perf.log (step, took) values ('later purchases', clock_timestamp() - t0);
+end $$;
+
+-- ======================================================================= 3f. claims on suppliers (T013 PR 3)
+do $$
+declare
+  c uuid := perf.k('company'); t0 timestamptz := clock_timestamp(); w uuid := perf.k('main_wh'); ln jsonb; r jsonb; v uuid; s uuid; d date := (now() at time zone 'Africa/Khartoum')::date - 5; k int;
+begin
+  perform perf.as_('owner');
+  select x.id into s from public.suppliers x where x.company_id = c and x.currency = 'SDG' order by x.code limit 1;
+  for i in 1 .. 3 loop
+    k := case when i = 3 then 20 else 200 end;
+    select jsonb_agg(jsonb_build_object('item_id', x.id, 'qty', 10, 'unit_cost', round(x.price * 0.7, 2)) order by x.n) into ln
+      from perf.item x where x.n in (select 1 + (i * 31 + j * 11) % (select count(*) from perf.item) from generate_series(1, k) j);
+    r := public.purchase_invoice_save_draft(c, jsonb_build_object('warehouse_id', w, 'supplier_id', s, 'invoice_date', d, 'supplier_invoice_no', 'CLAIM-' || i, 'receipt_mode', 'later', 'lines', ln));
+    v := (r ->> 'id')::uuid;
+    perform public.purchase_invoice_post(c, v, gen_random_uuid());
+    perform public.receipt_note_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', v, 'warehouse_id', w, 'note_date', d, 'lines', (
+      select jsonb_agg(jsonb_build_object('invoice_line_id', x.line_id, 'qty', 5)) from public.purchase_line_receipts x where x.company_id = c and x.invoice_id = v)));
+    if i = 2 then
+      r := public.purchase_claim_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', v, 'lines', (
+        select jsonb_agg(jsonb_build_object('invoice_line_id', x.line_id, 'qty', 2, 'reason', 'missing')) from public.purchase_line_receipts x where x.company_id = c and x.invoice_id = v)));
+      insert into perf.k values ('standing_claim', (r ->> 'id')::uuid);
+    else insert into perf.k values (case i when 1 then 'claim_purchase' else 'claim_purchase_20' end, v); end if;
+  end loop;
+  perform set_config('request.jwt.claims', '', false);
+  insert into perf.log (step, took) values ('claims', clock_timestamp() - t0);
 end $$;
 
 -- ======================================================================= 4. statistics

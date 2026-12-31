@@ -170,6 +170,11 @@ test("the storekeeper sees that a part was closed, and nowhere a claim, a reason
   for (const a of read) search(a.url, a.text, a.url);
   expect(met).toEqual([]);
 
+  await keeper.goto(`/${w.id}/inventory/receipts`);
+  const row = keeper.getByTestId(/^unreceived-PUR/).filter({ hasText: "أرز النيل" }); // 10 bought, 6 arrived, 3 closed, 1 left
+  await expect(row).toContainText("6", { timeout: 20_000 });
+  expect((await row.innerText()).match(/\d+(?= |$)/gm)).toEqual(expect.arrayContaining(["10", "6", "3", "1"]));
+  expect(await keeper.locator("#main").textContent()).toContain("أُغلق");
   // of the quantities, that a part was closed; and the reason of a refused date is a cost, not a claim
   await keeper.goto(`/${w.id}/inventory/receipts/new?invoice=${w.invoice}`);
   await expect(keeper.getByLabel(/^الكمية المستلمة أرز النيل/)).toHaveValue("1", { timeout: 20_000 });
