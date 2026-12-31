@@ -446,7 +446,8 @@ create table public.purchase_claim_settlements (
     else cancelled_at is null and cancelled_by is null and cancel_date is null and cancel_reason is null and cancel_request_id is null and reversal_entry_id is null end),
   foreign key (company_id, claim_id) references public.purchase_claims (company_id, id) on delete restrict,
   foreign key (company_id, journal_entry_id) references public.journal_entries (company_id, id) on delete restrict,
-  foreign key (company_id, purchase_return_id) references public.purchase_returns (company_id, id) on delete restrict,
+  -- it names a credit note that names it: this side is judged at the end of the transaction (the other cannot wait: purchase_returns is altered in transactions that write it)
+  foreign key (company_id, purchase_return_id) references public.purchase_returns (company_id, id) on delete restrict deferrable initially deferred,
   foreign key (company_id, reversal_entry_id) references public.journal_entries (company_id, id) on delete restrict
 );
 create unique index purchase_claim_settlements_request_uidx on public.purchase_claim_settlements (company_id, client_request_id);
@@ -471,8 +472,7 @@ alter table public.purchase_returns
     when 'posted' then cancelled_at is null and cancelled_by is null and cancel_reason is null and cancel_request_id is null and reversal_entry_id is null
     when 'cancelled' then kind = 'claim_credit' and cancelled_at is not null and cancelled_by is not null and char_length(cancel_reason) between 1 and 400 and cancel_request_id is not null and reversal_entry_id is not null
     else false end),
-  -- the credit note is written first and names a settlement that names it: judged at the end of the transaction
-  add foreign key (company_id, claim_settlement_id) references public.purchase_claim_settlements (company_id, id) on delete restrict deferrable initially deferred,
+  add foreign key (company_id, claim_settlement_id) references public.purchase_claim_settlements (company_id, id) on delete restrict,
   add foreign key (company_id, reversal_entry_id) references public.journal_entries (company_id, id) on delete restrict;
 create unique index purchase_returns_settlement_uidx on public.purchase_returns (company_id, claim_settlement_id);
 create index purchase_returns_reversal_idx on public.purchase_returns (company_id, reversal_entry_id);

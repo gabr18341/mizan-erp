@@ -105,12 +105,6 @@ begin
       v_jl := v_jl || jsonb_build_object('account_key', 'rounding', case when v_diff > 0 then 'credit' else 'debit' end, abs(v_diff), 'currency', 'SDG', 'branch_id', v_c.branch_id, 'memo', v_desc);
     end if;
     v_entry := private.post_journal(p_company, v_c.branch_id, p_date, 'purchase_return', v_ret, v_desc, v_jl);
-    insert into public.purchase_returns (id, company_id, branch_id, supplier_id, original_invoice_id, kind, number, return_date, currency, exchange_rate, supplier_ref, subtotal, discount_total, tax_total, total, total_base,
-                                         inventory_amount, cogs_amount, request_id, request_hash, journal_entry_id, created_by, claim_settlement_id, freight_amount)
-    values (v_ret, p_company, v_c.branch_id, v_c.supplier_id, v_c.invoice_id, 'claim_credit', p_number, p_date, v_c.currency, v_c.exchange_rate, p_ref, p_amount, 0, v_tax, p_amount + v_tax, v_ap,
-            0, 0, p_request, p_hash, v_entry, v_uid, v_id, v_freight);
-    insert into public.document_payments (company_id, branch_id, document_type, document_id, line_no, method, cash_account_id, currency, amount, rate, amount_base, created_by)
-    values (p_company, v_c.branch_id, 'purchase_return', v_ret, 1, 'credit', null, v_c.currency, p_amount + v_tax, v_c.exchange_rate, v_ap, v_uid);
   else
     v_desc := 'مطالبة رفضها المورد ' || v_c.number || ' - فاتورة ' || v_inv_no || coalesce(' - ' || p_ref, '');
     v_entry := private.post_journal(p_company, v_c.branch_id, p_date, 'purchase_claim_loss', v_id, v_desc, jsonb_build_array(
@@ -121,6 +115,14 @@ begin
                                                  journal_entry_id, purchase_return_id, created_by)
   values (v_id, p_company, p_claim, (select coalesce(max(s.line_no), 0) + 1 from public.purchase_claim_settlements s where s.company_id = p_company and s.claim_id = p_claim), p_outcome, p_date, p_amount, v_freight,
           v_tax, v_base, (select jsonb_agg(z.y - 'acc' - 'before' order by z.n) from jsonb_array_elements(v_shares) with ordinality z(y, n)), p_ref, p_request, p_hash, v_entry, v_ret, v_uid);
+  if v_ret is not null then
+    insert into public.purchase_returns (id, company_id, branch_id, supplier_id, original_invoice_id, kind, number, return_date, currency, exchange_rate, supplier_ref, subtotal, discount_total, tax_total, total, total_base,
+                                         inventory_amount, cogs_amount, request_id, request_hash, journal_entry_id, created_by, claim_settlement_id, freight_amount)
+    values (v_ret, p_company, v_c.branch_id, v_c.supplier_id, v_c.invoice_id, 'claim_credit', p_number, p_date, v_c.currency, v_c.exchange_rate, p_ref, p_amount, 0, v_tax, p_amount + v_tax, v_ap,
+            0, 0, p_request, p_hash, v_entry, v_uid, v_id, v_freight);
+    insert into public.document_payments (company_id, branch_id, document_type, document_id, line_no, method, cash_account_id, currency, amount, rate, amount_base, created_by)
+    values (p_company, v_c.branch_id, 'purchase_return', v_ret, 1, 'credit', null, v_c.currency, p_amount + v_tax, v_c.exchange_rate, v_ap, v_uid);
+  end if;
   update public.purchase_claims c
      set open_amount = c.open_amount - p_amount, open_freight = c.open_freight - v_freight, open_tax = c.open_tax - v_tax, open_base = c.open_base - v_base,
          status = case when v_last then 'settled' else 'open' end, updated_at = now()

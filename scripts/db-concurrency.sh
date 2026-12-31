@@ -146,6 +146,11 @@
 #      note, one answer; (c) a note beside the cancel of its purchase; (d) a note beside the cancel of the note before it, and one note cancelled twice; (e) a note
 #      and its cancel beside a sale of the last units; (f) a note beside the post of a count of the item; (g) a note and the post beside the stop of the warehouse;
 #      (h) an order edited beside the post of a later purchase of it. Every case: account 1144 = what the lines hold on the way, received = the moves, no deadlock.
+#  41. (T013) claims, from two sessions: (a) two claims of 6 of a line of 10; one request id twice; (b) one claim settled twice, whole and in halves; (c) a claim beside a receipt
+#      note, both orders; (d) a claim beside the cancel of the one before it, and one claim cancelled twice; (e) an acceptance beside a payment to the supplier (both orders), beside
+#      the cancel of the invoice, and beside a goods return of ANOTHER invoice of the branch, both orders, four times: the sequences PRT, journal, CLM are taken in one order;
+#      (f) the cancel of a settlement beside a cash refund of its credit note, both orders: never both; (g) a claim beside a sale of the last units that arrived, both orders;
+#      (h) goods returned beside the reversal of their receipt note, both orders. Every case: 1144 = the lines, 1156 = the open claims, stock = ledger, no deadlock.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -3224,3 +3229,103 @@ done
 lt_ties "40h"
 "${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "40 setting reset"
 echo "ok - 40: a purchase received later from two sessions: two notes of one line (never above what is left), one request id twice (one note, one answer), a note beside the cancel of its purchase and of the note before it (both orders), one note cancelled twice (once), a note and its cancel beside a sale of the last units, beside a count's post (counted plus arrived, both orders), beside the stop of its warehouse, an order edited beside the post of its purchase; no deadlock, 1144 = what the lines hold on the way, received = the moves"
+
+# ---------------------------------------------------------------- 41. (T013) claims on a purchase received later, from two sessions
+"${P[@]}" -c "insert into public.items (id, company_id, code, name_ar, base_unit_id) select gen_random_uuid(), company, 'LT' || i, 'LT' || i, u from public.zz_tr, generate_series(10, 19) i" >/dev/null || fail "41 fixture"
+"${P[@]}" -c "insert into public.item_units (company_id, item_id, unit_id, factor) select i.company_id, i.id, i.base_unit_id, 1 from public.items i where i.company_id = '$TC' and i.code ~ '^LT1[0-9]\$'" >/dev/null || fail "41 fixture units"
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "41 setting"
+TGAP5=$(tr_gap)
+cl_e() { # invoice qty [request id] [outcome] -> a claim of its only line
+  echo "public.purchase_claim_post('$TC', (select jsonb_build_object('request_id','${3:-$(uuid)}','invoice_id',l.invoice_id,'outcome','${4:-open}','lines',jsonb_build_array(jsonb_build_object('invoice_line_id',l.id,'qty',$2,'reason','missing'))) from public.purchase_invoice_lines l where l.invoice_id = '$1'))"
+}
+cl_new() { rn_run "$(cl_e "$@") ->> 'id'" | grep -E '^[0-9a-f-]{36}$'; }
+cl_settle_e() { echo "public.purchase_claim_settle('$TC', jsonb_build_object('request_id','$(uuid)','claim_id','$1','outcome','$2'${3:+,'amount',$3}))"; }  # claim outcome [amount]
+cl_cancel_e() { echo "public.purchase_claim_cancel('$TC', '$1', 'سبب', '$(uuid)')"; }
+cl_scancel_e() { echo "public.purchase_claim_settlement_cancel('$TC', '$1', 'سبب', '$(uuid)')"; }
+cl_ret_e() { echo "public.purchase_return_post('$TC', jsonb_build_object('invoice_id','$1','lines',jsonb_build_array(jsonb_build_object('original_line_id',(select id from public.purchase_invoice_lines where invoice_id = '$1'),'qty',$2))), '$(uuid)')"; }
+cl_state() { # invoice -> received/closed/open, its claims by state
+  "${P[@]}" -c "select (select trim_scale(sum(received_qty)) || '/' || trim_scale(sum(short_qty)) || '/' || trim_scale(sum(open_qty)) from public.purchase_line_receipts r where r.invoice_id = '$1') || ' ' || coalesce((select string_agg(status, ',' order by created_at) from public.purchase_claims where invoice_id = '$1'), '-')"
+}
+cl_ties() {
+  lt_ties "$1"
+  bad=$("${P[@]}" -c "select round(coalesce((select sum(l.debit - l.credit) from public.journal_lines l join public.accounts a on a.id = l.account_id where l.company_id = '$TC' and a.system_key = 'supplier_claims'), 0) - coalesce((select sum(open_base) from public.purchase_claims where company_id = '$TC' and status = 'open'), 0), 2)")
+  [ "$bad" = "0.00" ] || fail "$1: the account of the claims is not what is open of them ($bad)"
+  bad=$("${P[@]}" -c "select count(*) from (select branch_id from public.purchase_claims where company_id = '$TC' group by branch_id having max(right(number, 6)::int) <> count(*)) x")
+  [ "$bad" = "0" ] || fail "$1: the numbers of the claims have a gap"
+}
+both_go() { [ $r1 -eq 0 ] && [ $r2 -eq 0 ] || fail "$1: both sessions must succeed (exit $r1/$r2): $(cat "$T"/t*.err)"; }
+# 41a. two claims of 6 of a line of 10; one request id twice
+V=$(lt_buy 10 10) || fail "41a purchase"
+aj_two "$TO" "$(cl_e $V 6)" "$TO" "$(cl_e $V 6)"; tr_one_wins exceeds_remaining "41a"; [ "$(cl_state $V)" = "0/6/4 open" ] || fail "41a: six closed once ($(cl_state $V))"
+RQ=$(uuid); aj_two "$TO" "$(cl_e $V 2 $RQ accepted)" "$TO" "$(cl_e $V 2 $RQ accepted)"; both_go "41a twice"
+[ "$(cl_state $V)" = "0/8/2 open,settled" ] && grep -q '"replayed": true' "$T/t2.out" || fail "41a: one request, one claim ($(cl_state $V))"
+cl_ties "41a"
+# 41b. one claim settled twice
+K=$("${P[@]}" -c "select id from public.purchase_claims where invoice_id = '$V' and status = 'open'")
+aj_two "$TO" "$(cl_settle_e $K accepted 20)" "$TO" "$(cl_settle_e $K rejected 22.06)"; both_go "41b parts"; [ "$(cl_state $V)" = "0/8/2 settled,settled" ] || fail "41b: 20 + 22.06 of 42.06 ($(cl_state $V))"
+K=$(cl_new $V 2) || fail "41b claim"; aj_two "$TO" "$(cl_settle_e $K accepted)" "$TO" "$(cl_settle_e $K accepted)"; tr_one_wins not_open "41b whole"; cl_ties "41b"
+# 41c. a claim beside a receipt note, both orders
+for o in claim note; do
+  V=$(lt_buy 11 10) || fail "41c purchase"
+  if [ $o = claim ]; then aj_two "$TO" "$(cl_e $V 6)" "$TO" "$(lt_note_e $V 6)"; else aj_two "$TO" "$(lt_note_e $V 6)" "$TO" "$(cl_e $V 6)"; fi
+  tr_one_wins exceeds_remaining "41c $o first"; [ $r1 -eq 0 ] || fail "41c: the first wins"
+  if [ $o = claim ]; then aj_two "$TO" "$(cl_e $V 2)" "$TO" "$(lt_note_e $V 2)"; else aj_two "$TO" "$(lt_note_e $V 2)" "$TO" "$(cl_e $V 2)"; fi
+  both_go "41c $o, room for both"; cl_ties "41c $o"
+done
+# 41d. a claim beside the cancel of the one before it, and one claim cancelled twice
+V=$(lt_buy 12 10) || fail "41d purchase"; K=$(cl_new $V 6) || fail "41d claim"
+aj_two "$TO" "$(cl_cancel_e $K)" "$TO" "$(cl_e $V 9)"; both_go "41d cancel first"; [ "$(cl_state $V)" = "0/9/1 cancelled,open" ] || fail "41d ($(cl_state $V))"
+K=$("${P[@]}" -c "select id from public.purchase_claims where invoice_id = '$V' and status = 'open'")
+aj_two "$TO" "$(cl_e $V 1)" "$TO" "$(cl_cancel_e $K)"; tr_one_wins later_event "41d claim first"; [ $r1 -eq 0 ] || fail "41d: the later claim holds the first"
+K=$("${P[@]}" -c "select id from public.purchase_claims where invoice_id = '$V' order by created_at desc limit 1")
+aj_two "$TO" "$(cl_cancel_e $K)" "$TO" "$(cl_cancel_e $K)"; tr_one_wins DOCUMENT_NOT_DRAFT "41d twice"; cl_ties "41d"
+# 41e. an acceptance beside a payment to the supplier, beside the cancel of the invoice, beside a goods return of another invoice of the branch
+for o in accept pay; do
+  V=$(lt_buy 13 10) || fail "41e purchase"; K=$(cl_new $V 4) || fail "41e claim"
+  PAY="public.supplier_payment_post('$TC', jsonb_build_object('request_id','$(uuid)','supplier_id','$PI_SUP','cash_account_id','$RC_BOX','amount',10,'allocations',jsonb_build_array(jsonb_build_object('document_type','purchase_invoice','document_id','$V','amount',10))))"
+  if [ $o = accept ]; then aj_two "$TO" "$(cl_settle_e $K accepted)" "$TO" "$PAY"; else aj_two "$TO" "$PAY" "$TO" "$(cl_settle_e $K accepted)"; fi
+  both_go "41e $o beside a payment"; cl_ties "41e $o"
+done
+V=$(lt_buy 13 10) || fail "41e purchase 2"; aj_two "$TO" "$(cl_e $V 4 $(uuid) accepted)" "$TO" "$(lt_cancel_e $V)"; tr_one_wins has_claims "41e beside the cancel"; [ $r1 -eq 0 ] || fail "41e: accepted first, the invoice stands"
+V=$(lt_buy 13 10) || fail "41e purchase 3"; aj_two "$TO" "$(lt_cancel_e $V)" "$TO" "$(cl_e $V 4 $(uuid) accepted)"; tr_one_wins not_posted "41e cancel first"
+V2=$(lt_buy 14 20) || fail "41e other purchase"; lt_note $V2 20 >/dev/null || fail "41e other note"
+for i in 1 2 3 4; do
+  V=$(lt_buy 13 10) || fail "41e purchase 4"
+  if [ $((i % 2)) = 0 ]; then aj_two "$TO" "$(cl_ret_e $V2 1)" "$TO" "$(cl_e $V 4 $(uuid) accepted)"; else aj_two "$TO" "$(cl_e $V 4 $(uuid) accepted)" "$TO" "$(cl_ret_e $V2 1)"; fi
+  both_go "41e an acceptance beside a return of another purchase ($i)"
+  # the same without a pause, so that their steps mix
+  K=$(cl_new $V 4) || fail "41e claim 5"
+  "${P[@]}" -c "begin; $TCLAIMS select ($(cl_settle_e $K accepted))::text; commit;" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  "${P[@]}" -c "begin; $TCLAIMS select ($(cl_ret_e $V2 1))::text; commit;" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  wait $p1; r1=$?; wait $p2; r2=$?; both_go "41e at one moment ($i)"
+done
+cl_ties "41e"
+# 41f. the cancel of a settlement beside a cash refund of its credit note: never both
+SUP41=$PI_SUP
+for o in cancel refund; do
+  # a supplier of its own, so that what he owes us is this credit alone
+  PI_SUP=$(rn_run "public.supplier_upsert('$TC', '{\"name\":\"مورد الاسترداد $o\",\"currency\":\"SDG\"}'::jsonb) ->> 'id'" | grep -E '^[0-9a-f-]{36}$') || fail "41f supplier"
+  V=$(lt_buy 15 10) || fail "41f purchase"; rn_run "public.supplier_payment_post('$TC', jsonb_build_object('request_id','$(uuid)','supplier_id','$PI_SUP','cash_account_id','$RC_BOX','amount',70.10,'allocations',jsonb_build_array(jsonb_build_object('document_type','purchase_invoice','document_id','$V','amount',70.10))))" >/dev/null || fail "41f payment"
+  K=$(cl_new $V 4 $(uuid) accepted) || fail "41f claim"
+  read -r S41 R41 < <("${P[@]}" -F ' ' -c "select id, purchase_return_id from public.purchase_claim_settlements where claim_id = '$K'")
+  VC=$(rn_run "public.voucher_save_draft('$TC', jsonb_build_object('type','receipt','cash_account_id','$RC_BOX','amount',28.04,'party_type','supplier','party_id','$PI_SUP','allocations',jsonb_build_array(jsonb_build_object('document_type','purchase_return','document_id','$R41','amount',28.04)))) ->> 'id'" | grep -E '^[0-9a-f-]{36}$') || fail "41f draft"
+  if [ $o = cancel ]; then aj_two "$TO" "$(cl_scancel_e $S41)" "$TO" "public.voucher_post('$TC','$VC')"; tr_one_wins not_open "41f cancel first"
+  else aj_two "$TO" "public.voucher_post('$TC','$VC')" "$TO" "$(cl_scancel_e $S41)"; tr_one_wins has_settlements "41f refund first"; fi
+  [ $r1 -eq 0 ] || fail "41f: the first wins"; cl_ties "41f $o"
+done
+PI_SUP=$SUP41
+# 41g. a claim beside a sale of the last units that arrived, both orders: the sale has its goods, the lost units' carriage is shared once
+for o in claim sale; do
+  V=$(lt_buy 16 10) || fail "41g purchase"; lt_note $V 6 >/dev/null || fail "41g note"; S=$(lt_sale 16 6) || fail "41g sale"
+  if [ $o = claim ]; then aj_two "$TO" "$(cl_e $V 4)" "$TO" "$(si_post_e $S)"; else aj_two "$TO" "$(si_post_e $S)" "$TO" "$(cl_e $V 4)"; fi
+  both_go "41g $o first"; [ "$(lt_bal 16)/$(cl_state $V)" = "0/6/4/0 open" ] || fail "41g ($(lt_bal 16), $(cl_state $V))"; cl_ties "41g $o"
+done
+# 41h. goods returned beside the reversal of their receipt note
+for o in return reversal; do
+  V=$(lt_buy 17 10) || fail "41h purchase"; N=$(lt_note $V 6) || fail "41h note"
+  if [ $o = return ]; then aj_two "$TO" "$(cl_ret_e $V 2)" "$TO" "$(lt_rev_e $N)"; tr_one_wins has_returns "41h return first"
+  else aj_two "$TO" "$(lt_rev_e $N)" "$TO" "$(cl_ret_e $V 2)"; tr_one_wins exceeds_received "41h reversal first"; fi
+  [ $r1 -eq 0 ] || fail "41h: the first wins"; cl_ties "41h $o"
+done
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "41 setting reset"
+echo "ok - 41: claims from two sessions: two of one line (never above what is awaited), one request twice (one claim), settled twice, beside a receipt note, its own cancel, a payment, the invoice's cancel, a goods return of another purchase (one order of the sequences), a cash refund of its credit (never both), a sale of the last units; a return beside the reversal of its note; no deadlock, 1144 = the lines, 1156 = the open claims"
