@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, PageState } from "@/components/ui/Alert";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Actions, Stack } from "@/components/ui/layout";
 import { lazyRetry } from "@/components/ui/lazy-retry";
@@ -79,7 +79,7 @@ export type ClaimRequests = ReturnType<typeof useClaimRequests>;
 function MaybeRecorded({ requests, open, shown, onForget }: { requests: ClaimRequests; open: boolean; /** its button is there */ shown: boolean; onForget: () => void }) {
   const t = useTranslations("purchases.claims");
   if (open || !requests.lost) return null;
-  if (requests.recorded !== null) return <PageState tone="success" action={<Button variant="ghost" onClick={onForget}>{t("understood")}</Button>}>{t("wasRecorded", { number: requests.recorded })}</PageState>;
+  if (requests.recorded !== null) return <Alert tone="info" action={<Button variant="ghost" onClick={onForget}>{t("understood")}</Button>}>{t("wasRecorded", { number: requests.recorded })}</Alert>;
   return shown ? <Alert tone="warning">{t("lostClosed")}</Alert> : null;
 }
 

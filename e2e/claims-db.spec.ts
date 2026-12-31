@@ -95,6 +95,89 @@ test("the rest is closed: the answer is lost, the dialog closed and opened again
   await expect(page.getByTestId(/^pret-/)).toContainText("ملغى", { timeout: 20_000 });
 });
 
+test("the answer is lost and the page reloaded: the same press makes one claim, and one settlement; and the page says when the first one was recorded", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(300_000);
+  const w = await claimWorld(page, 17);
+  await receiveSome(w);
+  /** The next press reaches the server or does not, and its answer never comes back. */
+  const lose = async (arrives: boolean) => {
+    let done = false;
+    await page.route(`**/${w.id}/purchases/**`, async (route) => {
+      const r = route.request();
+      if (done || r.method() !== "POST" || !r.postData()?.includes('"requestId"')) return route.fallback();
+      done = true;
+      if (arrives) await route.fetch();
+      return route.abort();
+    });
+  };
+  const settlements = async () => must(await w.db.from("purchase_claim_settlements").select("amount,tax_amount,status").eq("company_id", w.id), "settlements") as { amount: number; tax_amount: number; status: string }[];
+
+  // it never arrived: after a reload the dialog shows what was sent, and sends it as it was
+  await lose(false);
+  await page.goto(invoicePage(w));
+  await clickHydrated(page.getByRole("button", { name: "أغلق الباقي" }));
+  const dialog = closing(page), rice = dialog.getByLabel("ما لن يصل من أرز النيل");
+  await expect(rice).toHaveValue("4", { timeout: 20_000 });
+  await rice.fill("2");
+  await dialog.getByLabel("ما لن يصل من بنادول").fill("0");
+  await dialog.getByRole("button", { name: "سجّل المطالبة" }).click();
+  await expect(dialog.getByText("لن يُسجَّل مرتين", { exact: false })).toBeVisible({ timeout: 20_000 });
+  expect(await claimsOf(w)).toEqual([]);
+  await page.reload();
+  await expect(page.getByText("وربما سُجّل ما أرسلته", { exact: false })).toBeVisible({ timeout: 20_000 });
+  await lose(true); // and this time it does arrive
+  await clickHydrated(page.getByRole("button", { name: "أغلق الباقي" }));
+  await expect(rice).toHaveValue("2");
+  await expect(rice).toBeDisabled();
+  await dialog.getByRole("button", { name: "سجّل المطالبة" }).click();
+  await expect.poll(async () => (await claimsOf(w)).length, { timeout: 20_000 }).toBe(1);
+
+  // recorded: the page finds it among its own claims; the same press again is the same claim
+  await page.reload();
+  const [claim] = await claimsOf(w);
+  await expect(page.getByText(`سُجّلت (المطالبة ${claim.number})`, { exact: false })).toBeVisible({ timeout: 20_000 });
+  await clickHydrated(page.getByRole("button", { name: "أغلق الباقي" }));
+  await expect(rice).toHaveValue("2");
+  await dialog.getByRole("button", { name: "سجّل المطالبة" }).click();
+  await expect(dialog).toBeHidden({ timeout: 20_000 });
+  expect((await claimsOf(w)).map((c) => Number(c.goods_amount))).toEqual([2 * RICE]);
+
+  // his answer to a part of it: the same
+  const claimPage = `/${w.id}/purchases/claims/${claim.id}`;
+  await page.goto(claimPage);
+  await lose(true);
+  await clickHydrated(page.getByRole("button", { name: "سجّل رد المورد" }));
+  const answer = page.getByRole("dialog", { name: `رد المورد على المطالبة ${claim.number}` }), amount = answer.getByLabel("المبلغ قبل الضريبة", { exact: false });
+  await amount.fill("2000");
+  await answer.getByRole("button", { name: "سجّل الرد" }).click();
+  await expect.poll(async () => (await settlements()).length, { timeout: 20_000 }).toBe(1);
+  await page.reload();
+  await clickHydrated(page.getByRole("button", { name: "سجّل رد المورد" }));
+  await expect(amount).toHaveValue("2000");
+  await answer.getByRole("button", { name: "سجّل الرد" }).click();
+  await expect(answer).toBeHidden({ timeout: 20_000 });
+  expect((await settlements()).map((s) => [Number(s.amount), Number(s.tax_amount)])).toEqual([[2000, 340]]);
+
+  // the figures say what they are: 5,438 open before tax and 924.46 with it; the credit note is 2,340, and its cancel says so
+  await page.goto(`/${w.id}/purchases/claims`);
+  await expect(page.getByText("المفتوح عليه قبل الضريبة")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("claims-open-شركة الحبوب")).toContainText("5,438");
+  await expect(page.getByTestId("claims-open-tax-شركة الحبوب")).toContainText("924.46");
+  await clickHydrated(page.getByRole("button", { name: "ألغِ التسوية" }));
+  const undo = page.getByRole("dialog", { name: `إلغاء آخر تسوية للمطالبة ${claim.number}` });
+  await expect(undo).toContainText("2,340");
+  await expect(undo).toContainText("منه ضريبة");
+  await undo.getByLabel("السبب").fill("خطأ");
+  await lose(true);
+  await undo.getByRole("button", { name: "ألغِ التسوية" }).click();
+  await expect.poll(async () => (await settlements())[0].status, { timeout: 20_000 }).toBe("cancelled");
+  await page.reload();
+  await expect(page.getByText(`سُجّلت (المطالبة ${claim.number})`, { exact: false })).toBeVisible({ timeout: 20_000 });
+  await clickHydrated(page.getByRole("button", { name: "حسنًا" }));
+  await expect(page.getByText(`سُجّلت (المطالبة ${claim.number})`, { exact: false })).toHaveCount(0);
+});
+
 test("a purchase with a claim is not cancelled: the refusal names it; and of what arrived a batch goes back", async ({ page }) => {
   test.skip(skipReason !== null, skipReason ?? "");
   test.setTimeout(180_000);

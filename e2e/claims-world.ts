@@ -14,7 +14,7 @@ export const RICE = 3719, DRUG = 8263;
 
 export type ClaimWorld = { email: string; id: string; db: SupabaseClient; warehouse: string; unit: string; rice: string; drug: string; supplier: string; invoice: string; number: string; lines: string[] };
 /** An owner; 10 of rice and 10 of a medicine kept by batches bought at once; nothing received. */
-export async function claimWorld(page: Page): Promise<ClaimWorld> {
+export async function claimWorld(page: Page, /** a tax on the rice, in per cent */ taxRate = 0): Promise<ClaimWorld> {
   const email = testEmail("claim-owner");
   await page.goto("/signup");
   await page.getByLabel("البريد الإلكتروني").fill(email);
@@ -37,8 +37,9 @@ export async function claimWorld(page: Page): Promise<ClaimWorld> {
     units: [{ unit_id: unit.id, factor: 1 }], prices: [{ price_list_id: list.id, unit_id: unit.id, price: 15000 }] } }), `item ${name}`) as { id: string }).id;
   const rice = await item("أرز النيل", false), drug = await item("بنادول", true);
   const supplier = (must(await db.rpc("supplier_upsert", { p_company_id: id, p_supplier: { name: "شركة الحبوب", currency: "SDG", phone: "0912345678" } }), "supplier") as { id: string }).id;
-  const line = (item_id: string, unit_cost: number) => ({ item_id, unit_id: unit.id, qty: 10, unit_cost, warehouse_id: null });
-  const draft = must(await db.rpc("purchase_invoice_save_draft", { p_company_id: id, p_invoice: { request_id: crypto.randomUUID(), warehouse_id: wh.id, supplier_id: supplier, receipt_mode: "later", lines: [line(rice, RICE), line(drug, DRUG)] } }), "draft") as { id: string };
+  const tax = taxRate ? (must(await db.rpc("tax_upsert", { p_company_id: id, p_tax: { name_ar: "ضريبة المشتريات", rate: taxRate, is_inclusive: false } }), "tax") as { id: string }).id : null;
+  const line = (item_id: string, unit_cost: number, tax_id: string | null = null) => ({ item_id, unit_id: unit.id, qty: 10, unit_cost, warehouse_id: null, ...(tax_id ? { tax_id } : {}) });
+  const draft = must(await db.rpc("purchase_invoice_save_draft", { p_company_id: id, p_invoice: { request_id: crypto.randomUUID(), warehouse_id: wh.id, supplier_id: supplier, receipt_mode: "later", lines: [line(rice, RICE, tax), line(drug, DRUG)] } }), "draft") as { id: string };
   const posted = must(await db.rpc("purchase_invoice_post", { p_company_id: id, p_invoice_id: draft.id, p_request_id: crypto.randomUUID() }), "post") as { number: string };
   const lines = must(await db.from("purchase_invoice_lines").select("id").eq("invoice_id", draft.id).order("line_no"), "lines") as { id: string }[];
   return { email, id, db, warehouse: wh.id, unit: unit.id, rice, drug, supplier, invoice: draft.id, number: posted.number, lines: lines.map((l) => l.id) };
