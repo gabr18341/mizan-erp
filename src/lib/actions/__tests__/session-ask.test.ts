@@ -46,4 +46,20 @@ describe("the dialog's question about the session (PX-1)", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(asked[1].signal.aborted).toBe(false);
   });
+  // PX-10: a 401 that comes while Supabase Auth is only busy says nothing about the session
+  it("over only when it is known: the answer took the session's cookies away, or the app itself judged it; otherwise nobody knows", async () => {
+    const put = (cookie: string) => vi.stubGlobal("document", { cookie });
+    const said = async (status: number, headers: Record<string, string> = {}) => sessionAsk(async () => new Response("{}", { status, headers })).state();
+    put("mizan_locale=ar; sb-127-auth-token.0=base64-abc; sb-127-auth-token.1=def");
+    expect(await said(200)).toBe("in");
+    expect(await said(401)).toBe("unknown"); // busy: the proxy keeps the session
+    expect(await said(401, { "cache-control": "private, no-store" })).toBe("over"); // the route asked the database: closed elsewhere
+    expect(await said(503)).toBe("unknown");
+    put("mizan_locale=ar");
+    expect(await said(401)).toBe("over");
+    vi.unstubAllGlobals();
+    const session = sessionAsk(net), cut = session.state(3_000);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await cut).toBe("unknown");
+  });
 });

@@ -12,14 +12,13 @@ import { DateInput } from "@/components/ui/DateInput";
 import { Form } from "@/components/ui/Form";
 import { FreshForm, useFormCreated } from "@/components/ui/FreshForm";
 import { LeaveGuard } from "@/components/ui/LeaveGuard";
-import { RecordedBefore } from "@/components/ui/RecordedBefore";
-import { SearchSelect } from "@/components/ui/SearchSelect";
 import { CellInput, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Row, Stack, StickyBar } from "@/components/ui/layout";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 import { Text } from "@/components/ui/text";
 import { holdUnanswered } from "@/lib/actions/closed-watch";
 import { isStaleActionError } from "@/lib/actions/stale-action";
+import type { Recorded } from "@/lib/actions/recorded-read";
 import type { ActionResult } from "@/lib/actions/result";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { useErrorState } from "@/lib/hooks/useErrorState";
@@ -28,19 +27,27 @@ import { useNotify } from "@/lib/hooks/useNotify";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import { dropPending, keepPending, keptKeys, tabStore } from "@/lib/inventory/pending-receipt";
+import { browserStore, dropPending, heldId, hold, keepPending, keptKeys, release, tabStore } from "@/lib/inventory/pending-receipt";
 import { choose, hasRest, judges, NO_RIGHT, openForm, reread, setParts } from "@/lib/inventory/receive-form";
 import { receiptHref, receiptParts, receiptsHref, restIn } from "@/lib/inventory/receipts";
 import type { ReceiptPart } from "@/lib/inventory/receipts";
 import type { PriceSuggestion } from "@/types/purchases";
 import type { ReceiptLine, ReceiptLoad, ReceiptNoteInput } from "@/types/receipt";
 import { postReceiptAction } from "../../actions";
-import { NO_ERRORS } from "../stock/doc-errors";
-import type { DocErrors } from "../stock/doc-errors";
+import { NO_ERRORS } from "../stock/no-errors";
+import type { DocErrors } from "../stock/no-errors";
 import { fmtIsoDate, fmtNum, nameOf, unbroken } from "../stock/stock-format";
-import { receiptErrorsOf } from "./receipt-errors";
 
 const never = () => () => {};
+/** another tab of the browser kept or judged a request */
+const onStorage = (tell: () => void) => { window.addEventListener("storage", tell); return () => window.removeEventListener("storage", tell); };
+/** what the press met is said at the top of the form, and the press was at its foot */
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" });
+// parts that few receipts need, or only after an answer: they are not in the page's first load (P2-19)
+const RecordedBefore = lazyRetry(() => import("@/components/ui/RecordedBefore").then((m) => m.RecordedBefore));
+/** the words of a refusal; fetched in the background once the form stands */
+const wording = () => import("./receipt-errors").then((m) => m.receiptErrorsOf);
+const SearchSelect = lazyRetry(() => import("@/components/ui/SearchSelect").then((m) => m.SearchSelect));
 const PriceSuggestions = lazyRetry(() => import("@/features/purchases/components/PriceSuggestions").then((m) => m.PriceSuggestions));
 
 /**
@@ -50,7 +57,8 @@ const PriceSuggestions = lazyRetry(() => import("@/features/purchases/components
  * A press sends what the screen shows. While its answer is awaited, or was lost, the form stands still, and the next press sends the SAME request again: the server gives
  * back the note it had made. Only an answer that judges the request ends that: not one that says the session is over (the sign-in opens in another tab, and the page
  * stays: it is not read again either, which would leave for the sign-in). The request is kept in the tab as well (pending-receipt.ts), for the person who pressed: a page drawn again, reloaded or left comes
- * back to it. So one intention is one note. No price is on this screen before the note, nor in what it was given; after it, the new sale prices for who may change them.
+ * back to it. So one intention is one note. It can be let go once the server proves that no note was made of it (P2-20), and its id stays
+ * with the next request of this place, here and in the browser's other tabs (P2-21): should it arrive after all, the database makes one note of the two. No price is on this screen before the note, nor in what it was given; after it, the new sale prices for who may change them.
  */
 function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, closed = null, prices, preview }: {
   companyId: string; load: ReceiptLoad; /** the company's day, from the server */ today: string; /** who is signed in; absent in design previews: nothing is kept and nothing read again */ userId?: string; /** the warehouse the way here named */ warehouseId?: string | null;
@@ -86,8 +94,15 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
   const [problem, setProblem] = useErrorState<string | null>(null);
   /** an earlier attempt of ANOTHER member in this tab may have been recorded */
   const [other, setOther] = useState(false);
-  /** the form belonged to a member who is not signed in any more: it opens anew with the next read of the page */
-  const [reopen, setReopen] = useState(false);
+  /** the last press met it, and it stands until another one goes: a different member is signed in; the request another tab sent was recorded, and this one did not go */
+  const [met, setMet] = useState<"switched" | Recorded | null>(null);
+  /** what the server says became of the lost request: its note, null = there is none, undefined = not known */
+  const [found, setFound] = useState<Recorded | null | undefined>(undefined);
+  const [dropping, setDropping] = useState(false);
+  /** the id of a request this page let go, or had judged after a lost answer: the next one goes under it */
+  const [ownId, setOwnId] = useState<string | null>(null);
+  /** the form belonged to a member who is not signed in any more, or its request was let go: it opens anew, on `at`, with the next read of the page */
+  const [reopen, setReopen] = useState<{ at: string | null | undefined } | null>(null);
   /** the tab's storage was looked in for a kept request (after the first draw, which is the server's) */
   const [looked, setLooked] = useState(false);
   /** something is kept there: the form stands still until it is read. `picked`: the person chose this warehouse now */
@@ -105,7 +120,7 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
       setForm(was);
       setTouched(true);
       fill(mine.body);
-      if (mine.lost) setLost(mine.body);
+      if (mine.lost) { setLost(mine.body); setOwnId(mine.body.requestId); }
     } else if (picked) setForm((f) => choose(f, taken, id!));
     setReading(null);
   });
@@ -118,13 +133,15 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
   }, [reading]);
   if (load !== taken && !pending && !lost) {
     setTaken(load);
-    setForm(reopen ? openForm(load, asked) : reread(form, load));
-    if (reopen) { setReopen(false); setLooked(false); }
+    setForm(reopen ? openForm(load, reopen.at) : reread(form, load));
+    if (reopen) { setReopen(null); setLooked(false); }
   } else if (inBrowser && userId && !looked) {
     setLooked(true);
     if (kept(asked ?? null)) setReading({ id: asked ?? null, picked: false });
   }
-  const still = pending || lost !== null || reopen || reading !== null;
+  const still = pending || lost !== null || reopen !== null || reading !== null;
+  const place = { companyId, invoiceId: load.invoiceId, warehouseId: form.chosen, userId: userId ?? "" };
+  const held = useSyncExternalStore(onStorage, () => (userId ? heldId(browserStore(), place) : null), () => null);
   const warehouse = form.chosen ? form.opened[form.chosen] : undefined;
   const lines = warehouse?.lines ?? [];
   /** goods are left here, and the purchase is in force; a request on its way is about what the screen shows, whatever happened since */
@@ -132,9 +149,9 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
   const others = taken.status === "posted" ? taken.warehouses.filter((w) => w.warehouseId !== form.chosen) : [];
   const all = [...Object.values(form.opened), ...taken.warehouses].flatMap((w) => w.lines);
   const partsOf = (l: ReceiptLine) => warehouse!.parts[l.invoiceLineId];
-  const say = (res: ActionResult<unknown>, sent: string[]) => receiptErrorsOf(tr, te, res, { today, item: (id) => { const l = all.find((x) => x.itemId === id); return l && nameOf(l, locale); },
+  const say = async (res: ActionResult<unknown>, sent: string[]): Promise<DocErrors> => (await wording())(tr, te, res, { today, item: (id) => { const l = all.find((x) => x.itemId === id); return l && nameOf(l, locale); },
     line: (n) => { const l = all.find((x) => x.invoiceLineId === sent[n - 1]); return l && nameOf(l, locale); } });
-  const [errors, setErrors] = useErrorState<DocErrors>(() => (preview ? say(preview, lines.map((l) => l.invoiceLineId)) : NO_ERRORS));
+  const [errors, setErrors] = useErrorState<DocErrors>(NO_ERRORS);
   /** what the last press was refused with: it stays until the person closes it or sends again, though the line it names may be done by now */
   const [refusal, setRefusal] = useErrorState<{ text: string; of: ActionResult<unknown> } | null>(null);
   /** the lines as sent with the last refusal: an error names the n-th of them */
@@ -144,11 +161,42 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
   const read = lines.map((l) => ({ l, r: receiptParts(l, partsOf(l)) }));
   const typed = touched || lost !== null || deliveredBy.trim() !== "" || notes.trim() !== "";
 
+  const showPreview = useEffectEvent(() => { if (preview) void say(preview, lines.map((l) => l.invoiceLineId)).then(setErrors); });
+  useEffect(() => { void wording().catch(() => {}); showPreview(); }, []);
+
   // a colleague may have received some of it meanwhile. Not while an answer is awaited or was lost: what was sent stays on the screen
   useFocusRefresh(() => !!userId && !inFlight.current && !unjudged.current && !lost && !done && !preview, () => { unjudged.current = true; });
   // while it may have been recorded, the dialog of a closed session does not say that nothing was
   const unsure = lost !== null;
   useEffect(() => (unsure ? holdUnanswered() : undefined), [unsure]);
+
+  // whether it was recorded: only then, or when it was not, can more be said than «maybe»
+  useEffect(() => {
+    if (!lost || !userId || pending) return;
+    let stop = () => {}, here = true;
+    import("@/lib/inventory/kept-receipt").then((m) => { if (here) stop = m.watchKept(lost, setFound); }, () => {});
+    return () => { here = false; stop(); };
+  }, [lost, userId, pending]);
+  const ask = (at: { companyId: string; invoiceId: string; requestId: string }) => import("@/lib/inventory/kept-receipt").then((m) => m.askKept(at, AbortSignal.timeout(15_000)), () => undefined);
+  /** «تجاهل الطلب المحفوظ»: asked again at the press, and only a request without a note is let go */
+  async function drop() {
+    if (inFlight.current || !lost) return;
+    edited();
+    inFlight.current = true;
+    setDropping(true);
+    const was = await ask(lost);
+    inFlight.current = false;
+    setDropping(false);
+    if (was !== null) return was ? setFound(was) : setProblem(t("form.dropUnproven"));
+    dropPending(tabStore(), lost);
+    hold(browserStore(), lost); // it may still be on its way
+    setOwnId(lost.requestId);
+    setLost(null); setFound(undefined); setRefusal(null); setTouched(false); fill({}); setSent([]); setChecked(false);
+    setReopen({ at: lost.warehouseId });
+    unjudged.current = false;
+    notify.success(t("form.dropped"));
+    refresh();
+  }
 
   function edited() { setErrors(NO_ERRORS); setProblem(null); }
   const change = (l: ReceiptLine, by: (parts: ReceiptPart[]) => ReceiptPart[]) => { edited(); setTouched(true); setForm((f) => setParts(f, f.chosen!, l.invoiceLineId, by)); };
@@ -188,11 +236,31 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
       if (!date) return setErrors({ ...NO_ERRORS, fields: { doc_date: tr("note_date.required") } });
       body = { companyId, requestId: requestIds.get(), invoiceId: load.invoiceId, warehouseId: warehouse!.warehouseId, by: userId, noteDate: date, deliveredBy, notes, lines };
     }
-    const going = body.lines, store = userId ? tabStore() : null;
-    // before it goes: the page may not be there when the answer comes
-    keepPending(store, { body, lost: true });
+    const going = body.lines, store = userId ? tabStore() : null, tabs = userId ? browserStore() : null;
     inFlight.current = true;
     setPending(true);
+    setMet(null);
+    // sent before under this id, from another tab or in a request that was let go: if it was recorded, this press adds nothing to it unasked
+    const before = lost ? null : heldId(tabs, place);
+    if (before) {
+      const was = await ask({ ...body, requestId: before });
+      if (was) {
+        release(tabs, { ...body, requestId: before });
+        requestIds.startOver();
+        setOwnId(null);
+        setMet(was);
+        inFlight.current = false;
+        setPending(false);
+        return refresh();
+      }
+      body = { ...body, requestId: before };
+    } else if (!lost && ownId) body = { ...body, requestId: ownId };
+    // before it goes: the page may not be there when the answer comes
+    keepPending(store, { body, lost: true });
+    hold(tabs, body);
+    setFound(undefined);
+    /** nothing was done with this press; an earlier one under its id may still have no answer */
+    const undone = () => { if (!lost && !before) release(tabs, body!); };
     try {
       const res = await postReceiptAction(body);
       const reason = res.ok ? null : (res.detail as { reason?: unknown } | undefined)?.reason;
@@ -201,12 +269,14 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
       if (reason === "other_user") {
         // another member signed in since: nothing goes in one's name for the other. A request that may be recorded waits in the tab for its own; what was only typed stays here
         if (lost) {
-          setLost(null); setOther(true); setReopen(true); setTouched(false); fill({});
+          setLost(null); setOther(true); setReopen({ at: asked }); setTouched(false); fill({});
         } else {
           dropPending(store, body);
-          setRefusal({ text: t("form.otherMember"), of: res });
+          undone();
+          setMet("switched"); // on the page: the notes of the member before leave with them
         }
         requestIds.startOver();
+        setOwnId(null);
         unjudged.current = false;
         inFlight.current = false;
         setPending(false);
@@ -214,8 +284,9 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
       }
       const judged = judges(res);
       unjudged.current = !judged;
-      if (judged) { dropPending(store, body); setLost(null); } else if (!lost) keepPending(store, { body, lost: false });
+      if (judged) { dropPending(store, body); release(tabs, body); setLost(null); if (lost || before) setOwnId(body.requestId); } else if (!lost) { keepPending(store, { body, lost: false }); undone(); }
       if (res.ok) {
+        setOwnId(null);
         requestIds.reset();
         created(); // the note exists: receiving this purchase opens on what is left next time
         const doc = { id: res.data.id, label: res.data.number, href: carryBranch(receiptHref(companyId, res.data.id), window.location.search) };
@@ -230,8 +301,9 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
         return; // the button stays blocked while the page changes
       }
       setSent(going.map((g) => g.invoiceLineId));
-      if (!requestIds.refused(res)) {
-        const said = say(res, going.map((g) => g.invoiceLineId));
+      if (requestIds.refused(res)) setOwnId(null); else {
+        // the line dropped just now: the refusal is said by its kind alone
+        const said = await say(res, going.map((g) => g.invoiceLineId)).catch((): DocErrors => ({ ...NO_ERRORS, form: te(res.code) }));
         setErrors({ ...said, form: null });
         const named = Object.entries(said.lines).map(([n, text]) => { const l = all.find((x) => x.invoiceLineId === going[Number(n) - 1]?.invoiceLineId); return l ? `«${nameOf(l, locale)}»: ${text}` : text; });
         setRefusal({ text: named.length > 0 ? [...new Set(named)].join(" · ") : said.form ?? te("UNKNOWN"), of: res });
@@ -240,7 +312,7 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
     } catch (err) {
       const stale = isStaleActionError(err);
       if (!stale) setLost(body);
-      else if (!lost) keepPending(store, { body, lost: false }); // an older page: the server did not run it
+      else if (!lost) { keepPending(store, { body, lost: false }); undone(); } // an older page: the server did not run it
       setProblem(te(stale ? "staleVersion" : "network"));
     }
     inFlight.current = false;
@@ -262,10 +334,21 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
       <LeaveGuard when={!pending && typed} messages={ui.leave} />
       {usable ? <Text>{t("form.intro")}</Text> : null}
       <ErrorAlert error={problem} />
-      <RecordedBefore answer={requestIds.earlier} list={receiptsHref(companyId)} open={(id) => receiptHref(companyId, id)} />
+      {requestIds.earlier ? <RecordedBefore answer={requestIds.earlier} list={receiptsHref(companyId)} open={(id) => receiptHref(companyId, id)} /> : null}
       <ErrorAlert error={refusal?.text ?? errors.form} refusal={refusal?.of ?? errors.refusal ?? null} testId="receipt-refusal" />
       {other ? <Alert tone="warning"><span data-testid="receipt-other-member">{t("form.lostOther")}</span></Alert> : null}
-      {lost && !pending ? <Alert tone="warning">{noRight ? t("form.lostNoRight", { why: noRight }) : t("form.lost")}</Alert> : null}
+      {met === "switched" ? <Alert tone="warning"><span data-testid="receipt-switched" ref={intoView}>{t("form.otherMember")}</span></Alert> : null}
+      {met && met !== "switched" ? (
+        <Alert tone="warning" action={<Button variant="ghost" href={carryBranch(receiptHref(companyId, met.id), window.location.search)}>{t("form.openNote")}</Button>}>
+          <span data-testid="receipt-kept-recorded" ref={intoView}>{t("form.keptRecorded", { number: met.label ?? "", state: met.status })}</span>
+        </Alert>
+      ) : null}
+      {held && held !== ownId && usable && !still && !met ? <Alert tone="warning"><span data-testid="receipt-held">{t("form.heldElsewhere")}</span></Alert> : null}
+      {lost && !pending ? (
+        <Alert tone="warning" action={found === null ? <Button type="button" variant="ghost" pending={dropping} pendingLabel={t("form.dropping")} onClick={drop}>{t("form.drop")}</Button> : undefined}>
+          {found ? t("form.lostRecorded", { number: found.label ?? "", state: found.status }) : found === null ? t("form.lostAbsent") : noRight ? t("form.lostNoRight", { why: noRight }) : t("form.lost")}
+        </Alert>
+      ) : null}
       {usable ? (<>
       <Card>
         <Stack>
@@ -315,7 +398,7 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
           <TextInput label={t("form.notes")} maxLength={400} value={notes} disabled={still} onChange={(e) => { edited(); setNotes(e.target.value); }} />
         </Stack>
       </Card>
-      <StickyBar><Button variant="primary" type="submit" block pending={pending} pendingLabel={t("form.submitting")}>{t("form.submit")}</Button></StickyBar>
+      <StickyBar><Button variant="primary" type="submit" block pending={pending} disabled={dropping} pendingLabel={t("form.submitting")}>{t("form.submit")}</Button></StickyBar>
       </>) : (
         <Card>
           <Stack>

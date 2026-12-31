@@ -202,17 +202,16 @@ export function rpcFilters(kind: InventoryReport, q: ReportQuery, ctx: { branchI
   return f;
 }
 
-/** The `next` of a page as one URL parameter (base64url of its JSON); null when it is not one. */
+/** The `next` of a page as one URL parameter (base64url of its JSON); null when it is not one. Without Node's Buffer: named here, it came whole (7 KB) into the pages that receive and deliver. */
 export function encodeAfter(next: unknown): string {
-  const json = JSON.stringify(next);
-  const b64 = typeof Buffer !== "undefined" ? Buffer.from(json, "utf8").toString("base64") : btoa(unescape(encodeURIComponent(json)));
+  const b64 = btoa(Array.from(new TextEncoder().encode(JSON.stringify(next)), (b) => String.fromCharCode(b)).join(""));
   return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 export function decodeAfter(v: string): unknown | null {
   if (!/^[A-Za-z0-9_-]{1,2000}$/.test(v)) return null;
   try {
     const b64 = v.replace(/-/g, "+").replace(/_/g, "/");
-    const json = typeof Buffer !== "undefined" ? Buffer.from(b64, "base64").toString("utf8") : decodeURIComponent(escape(atob(b64)));
+    const json = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
     const o = JSON.parse(json) as unknown;
     return o && typeof o === "object" && !Array.isArray(o) ? o : null;
   } catch {

@@ -1,4 +1,5 @@
-// Reads back a receipt request kept in the tab (pending-receipt.ts), and stands the form on it (T013). Loaded only when there is one.
+// Reads back a receipt request kept in the tab (pending-receipt.ts), stands the form on it, and asks the server what became of it (T013). Loaded only when there is one.
+import type { Recorded } from "@/lib/actions/recorded-read";
 import type { ReceiptLoad, ReceiptNoteInput } from "@/types/receipt";
 import { keptKeys, keyOf } from "./pending-receipt";
 import type { KeptAt, PendingNote, Store } from "./pending-receipt";
@@ -53,4 +54,37 @@ export function restored(load: ReceiptLoad, body: ReceiptNoteInput, gone: { name
   });
   for (const l of now.lines) if (parts[l.invoiceLineId].length === 0) parts[l.invoiceLineId].push({ ...firstPart(l), qty: "" });
   return { chosen: id, opened: { [id]: { ...now, lines, parts } } };
+}
+
+type Ids = { companyId: string; invoiceId: string; requestId: string };
+/** The note the request made; null = the server proved that there is none now; undefined = not known. */
+export async function askKept(at: Ids, signal?: AbortSignal, send: typeof fetch = (...a) => fetch(...a)): Promise<Recorded | null | undefined> {
+  try {
+    const res = await send(`/api/inventory/receipts/request?company=${at.companyId}&invoice=${at.invoiceId}&request=${at.requestId}`, { credentials: "same-origin", cache: "no-store", signal });
+    const said = res.ok ? ((await res.json()) as { ok?: boolean; data?: { recorded?: Recorded | null } } | null) : null;
+    return said?.ok === true ? said.data?.recorded : undefined;
+  } catch {
+    return undefined;
+  }
+}
+/**
+ * Asks now, and again whenever the person comes back to the page, until it is known. Cut when the page is left: asked with a session that is over, the answer would take its
+ * cookie away, and with it the one of a sign-in in another tab (session-ask.ts).
+ */
+export function watchKept(at: Ids, tell: (recorded: Recorded | null) => void, doc: Document = document, send?: typeof fetch): () => void {
+  let going: AbortController | null = null, known = false;
+  const stop = () => { going?.abort(); going = null; };
+  const look = async () => {
+    stop();
+    if (known || doc.visibilityState !== "visible") return;
+    const mine = (going = new AbortController());
+    const was = await askKept(at, mine.signal, send);
+    if (was === undefined || mine.signal.aborted) return;
+    known = true;
+    tell(was);
+  };
+  const turned = () => void look();
+  void look();
+  doc.addEventListener("visibilitychange", turned);
+  return () => { known = true; stop(); doc.removeEventListener("visibilitychange", turned); };
 }

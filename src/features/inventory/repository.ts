@@ -542,6 +542,13 @@ export const stockRepo = {
     call((db) => db.rpc("receipt_note_reverse", { p_company_id: companyId, p_note_id: noteId, p_reason: reason, p_request_id: requestId })),
   receiptLoad: (companyId: string, invoiceId: string) => call((db) => db.rpc("receipt_load", { p_company_id: companyId, p_invoice_id: invoiceId })),
   unreceived: (companyId: string, filters: Json) => call((db) => db.rpc("report_unreceived_purchases", { p_company_id: companyId, p_filters: filters })),
+  /** The notes of a purchase this member may look into, each with the request that made it (null = a paper of the invoice itself), under RLS. */
+  async receiptRequests(companyId: string, invoiceId: string): Promise<{ id: string; label: string; status: string; requestId: string | null }[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("receipt_notes").select("id,number,status,client_request_id").eq("company_id", companyId).eq("invoice_id", invoiceId);
+    if (error) readFailed("receipt requests", error);
+    return (data ?? []).map((n) => ({ id: n.id, label: n.number, status: n.status, requestId: n.client_request_id }));
+  },
   /** One receipt paper of a purchase under RLS: who receives goods in the branch, or reads its purchases (T013). */
   async receiptNote(companyId: string, id: string): Promise<ReceiptNote | null> {
     const db = await createServerClient();

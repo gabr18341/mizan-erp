@@ -789,3 +789,106 @@ test("the person comes back to the page after the session ended, before any pres
   await expect.poll(() => stock(w), { timeout: 20_000 }).toEqual([4, 0]);
   expect(await noteCount(w)).toBe(1);
 });
+
+// ---------------------------------------------------------------- P2-20, 21, 22: one intention, one note, also when the request never arrived, in two tabs, and for the member who signs in since
+/** The first press never reaches the server; the bodies as the page sent them. */
+async function neverArrives(page: Page, w: World): Promise<SentNote[]> {
+  const sent: SentNote[] = [];
+  await page.route(`**/${w.id}/inventory/receipts/new**`, async (route) => {
+    const r = route.request(), body = r.method() === "POST" ? r.postData() : null;
+    if (!body?.includes('"requestId"')) return route.continue();
+    sent.push((JSON.parse(body) as SentNote[])[0]);
+    return sent.length > 1 ? route.continue() : route.abort();
+  });
+  return sent;
+}
+
+test("a request that never arrived, and the goods received by another note: it can be let go, also after a reload; what is left is shown, and the old request adds nothing should it still arrive", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  page.on("dialog", (d) => void d.accept());
+  const sent = await neverArrives(page, w);
+  const { qty, send } = receiving(page), drop = page.getByRole("button", { name: "تجاهل الطلب المحفوظ" });
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("4");
+  await send.click();
+  await expect(drop).toBeVisible({ timeout: 20_000 });
+  expect(await noteCount(w)).toBe(0);
+  await colleague(w, invoice, 4);
+  await page.reload();
+  await expect(qty).toHaveValue("4", { timeout: 20_000 });
+  await expect(qty).toBeDisabled();
+  await expect(drop).toBeVisible({ timeout: 20_000 });
+  await clickHydrated(drop);
+  await expect(qty).toHaveValue("6", { timeout: 20_000 }); // what is truly left
+  await expect(qty).toBeEnabled();
+  await expect(drop).toHaveCount(0);
+  await qty.fill("5");
+  await send.click();
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(2);
+  expect(await stock(w)).toEqual([9, 0]);
+  // the one that was let go comes at last, as it was: its id is taken
+  const old = sent[0] as SentNote & { noteDate?: string };
+  expect(sent[1].requestId).toBe(old.requestId);
+  const line = must(await w.db.from("purchase_invoice_lines").select("id").eq("invoice_id", invoice).eq("warehouse_id", w.main).single(), "line") as { id: string };
+  const late = await w.db.rpc("receipt_note_post", { p_company_id: w.id, p_note: { request_id: old.requestId, invoice_id: invoice, warehouse_id: w.main, lines: [{ invoice_line_id: line.id, qty: 1 }] } });
+  expect(late.error?.message).toBe("VALIDATION_FAILED");
+  expect([await noteCount(w), await stock(w)]).toEqual([2, [9, 0]]);
+});
+
+test("a request that was recorded cannot be let go, and a second tab makes no second note: it names the first; then what it sends is a request of its own", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  await sentAndLost(page, w, invoice, "4");
+  await expect(page.getByText("لكن طلبك هذا سُجّل بالإذن", { exact: false })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "تجاهل الطلب المحفوظ" })).toHaveCount(0);
+  const tab = await page.context().newPage(), b = receiving(tab);
+  const sent = await sentNotes(tab, w);
+  await tab.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(b.qty).toHaveValue("6", { timeout: 20_000 });
+  await expect(tab.getByTestId("receipt-held")).toBeVisible();
+  await hydrated(b.send);
+  await b.qty.fill("4");
+  await b.send.click();
+  await expect(tab.getByTestId("receipt-kept-recorded")).toContainText("GRN-", { timeout: 20_000 });
+  expect([sent.length, await noteCount(w), await stock(w)]).toEqual([0, 1, [4, 0]]);
+  await expect(b.qty).toHaveValue("4");
+  await b.send.click();
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(2);
+  // the first tab's request is judged at last, and adds nothing
+  await page.bringToFront();
+  await receiving(page).send.click();
+  await noteOpened(page);
+  expect([await noteCount(w), await stock(w)]).toEqual([2, [8, 0]]);
+});
+
+test("another member signs in, nothing was lost: it is said until the next request goes, and that one is recorded in their name", async ({ page, browser }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(240_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  const theirs = await storekeeper(page, browser, w);
+  const { qty, send } = receiving(page), told = page.getByTestId("receipt-switched");
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("4");
+  await page.context().clearCookies({ name: /^sb-/ });
+  await page.context().addCookies(theirs);
+  await send.click();
+  await expect(told).toContainText("دخل عضو آخر على هذا الجهاز", { timeout: 20_000 });
+  await page.waitForTimeout(3000); // the page was read again for the new member by now
+  await expect(told).toBeVisible();
+  await expect(qty).toHaveValue("4");
+  expect(await noteCount(w)).toBe(0);
+  await send.click();
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(1);
+  const [note] = must(await w.db.from("receipt_notes").select("created_by").eq("company_id", w.id), "note") as { created_by: string }[];
+  expect(note.created_by).not.toBe((await w.db.auth.getUser()).data.user!.id);
+});

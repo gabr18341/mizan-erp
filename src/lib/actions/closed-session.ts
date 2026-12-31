@@ -15,6 +15,13 @@ export const CLOSED_HEADER = "x-mz-closed";
 const AUTH_COOKIE = /^sb-.+-auth-token(\.\d+)?$/;
 
 export const isAuthCookie = (name: string): boolean => AUTH_COOKIE.test(name);
+/**
+ * Does this 401 to a question of the browser say that the session is over? Only when that is known (PX-10): the answer took the session's cookies away (or there were
+ * none), or a route handler gave it, after it asked the database (its answers are private). A 401 of the proxy that leaves the session where it is says only that Supabase
+ * Auth is busy or cannot be reached. `cookies` = document.cookie once the answer is there.
+ */
+export const knownOver = (res: Response, cookies: string): boolean =>
+  res.status === 401 && (/\bprivate\b/.test(res.headers.get("cache-control") ?? "") || !cookies.split(/;\s*/).some((c) => isAuthCookie(c.split("=")[0])));
 /** Where a device goes whose session was closed; it comes back to `next` after the sign-in. A session that is alive after all goes straight to `next`. */
 export const closedHref = (next: string): string => {
   const to = safeNext(next);

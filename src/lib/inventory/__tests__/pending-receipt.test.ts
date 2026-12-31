@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ReceiptNoteInput } from "@/types/receipt";
-import { findPending } from "../kept-receipt";
-import { dropPending, keepPending } from "../pending-receipt";
+import { askKept, findPending, watchKept } from "../kept-receipt";
+import { dropPending, heldId, hold, keepPending, release } from "../pending-receipt";
 
 const id = (n: number) => `aaaaaaaa-0000-4000-8000-00000000000${n}`;
 const [C, REQ, INV, W, W2, ME, OTHER, LINE, PC] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
@@ -56,5 +56,61 @@ describe("a request whose answer was lost, kept for the tab", () => {
       expect(() => { keepPending(s, { body: body(), lost: true }); dropPending(s, body()); }).not.toThrow();
       expect(findPending(s, at())).toEqual({ mine: null, others: false });
     }
+  });
+});
+
+// P2-21: two tabs of one browser on the same goods are one intention: they share the request's id, and nothing of its content
+describe("the id of a request without an answer, shared by the browser's tabs", () => {
+  it("is found by the same person for the same purchase and warehouse until it is judged; holds nothing but ids", () => {
+    const s = box();
+    hold(s, body({ deliveredBy: "السائق", notes: "سر" }));
+    expect(heldId(s, at() as Parameters<typeof heldId>[1])).toBe(REQ);
+    expect(JSON.stringify({ ...s })).not.toMatch(/السائق|سر|qty/);
+    for (const x of [{ warehouseId: W2 }, { invoiceId: W2 }, { companyId: W2 }, { userId: OTHER }, { warehouseId: null }]) expect(heldId(s, at(x))).toBeNull();
+    release(s, body({ requestId: W2 })); // another request's end is not this one's
+    expect(heldId(s, at())).toBe(REQ);
+    release(s, body());
+    expect([heldId(s, at()), s.length]).toEqual([null, 0]);
+  });
+  it("what is not an id is none; no storage, or a forbidden one, is none", () => {
+    const s = box();
+    hold(s, body());
+    s.setItem(s.key(0)!, "<b>");
+    expect(heldId(s, at())).toBeNull();
+    const no = () => { throw new Error("denied"); };
+    for (const x of [null, { getItem: no, setItem: no, removeItem: no } as unknown as Storage]) { expect(() => { hold(x, body()); release(x, body()); }).not.toThrow(); expect(heldId(x, at())).toBeNull(); }
+  });
+});
+
+// P2-20
+describe("asking the server what became of a kept request", () => {
+  const ids = { companyId: C, invoiceId: INV, requestId: REQ };
+  const answer = (status: number, data: unknown) => vi.fn(async () => Response.json(data, { status })) as unknown as typeof fetch;
+  it("its note, or none; anything but a clear answer proves nothing", async () => {
+    const note = { id: "n", label: "GRN-1", status: "posted" };
+    const send = answer(200, { ok: true, data: { recorded: note } });
+    expect(await askKept(ids, undefined, send)).toEqual(note);
+    expect(send).toHaveBeenCalledWith(`/api/inventory/receipts/request?company=${C}&invoice=${INV}&request=${REQ}`, expect.objectContaining({ cache: "no-store" }));
+    expect(await askKept(ids, undefined, answer(200, { ok: true, data: { recorded: null } }))).toBeNull();
+    for (const bad of [answer(401, { ok: false }), answer(500, { ok: true, data: { recorded: null } }), answer(200, { ok: true }), answer(200, { ok: true, data: {} }), answer(200, null), (async () => { throw new Error("cut"); }) as unknown as typeof fetch, (async () => new Response("<html>")) as unknown as typeof fetch])
+      expect(await askKept(ids, undefined, bad)).toBeUndefined();
+  });
+  it("asks at once; cut when the page is left (the person may be signing in elsewhere), asked again on the way back, and no more once it is told", async () => {
+    const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    const signals: AbortSignal[] = [], settle: ((r: Response) => void)[] = [];
+    const send = ((_: string, i: RequestInit) => new Promise<Response>((done, no) => { signals.push(i.signal!); settle.push(done); i.signal!.addEventListener("abort", () => no(new Error("cut"))); })) as unknown as typeof fetch;
+    const tell = vi.fn(), turn = (v: string) => { doc.visibilityState = v; doc.dispatchEvent(new Event("visibilitychange")); };
+    const stop = watchKept(ids, tell, doc as unknown as Document, send);
+    expect(signals).toHaveLength(1);
+    turn("hidden");
+    expect(signals[0].aborted).toBe(true);
+    turn("visible");
+    expect(signals).toHaveLength(2);
+    settle[1](Response.json({ ok: true, data: { recorded: null } }));
+    await vi.waitFor(() => expect(tell).toHaveBeenCalledTimes(1));
+    expect(tell).toHaveBeenCalledWith(null);
+    turn("hidden"); turn("visible");
+    expect(signals).toHaveLength(2);
+    stop();
   });
 });

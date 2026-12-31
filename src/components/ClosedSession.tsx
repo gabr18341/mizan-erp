@@ -12,7 +12,7 @@ export function ClosedSession() {
   useEffect(() => {
     const stop = watchClosed(window);
     // told by the listener, or by a page that asked for the session itself (useFocusRefresh.ts), which adds nothing
-    const show = (e: Event) => setOpen({ lost: (e as CustomEvent<{ lost: boolean } | undefined>).detail?.lost ?? false, maybeSaved: unanswered() });
+    const show = (e: Event) => { const d = (e as CustomEvent<{ lost: boolean; maybeSaved?: boolean } | undefined>).detail; setOpen({ lost: d?.lost ?? false, maybeSaved: d?.maybeSaved ?? unanswered() }); };
     window.addEventListener(CLOSED_EVENT, show);
     return () => { stop(); window.removeEventListener(CLOSED_EVENT, show); };
   }, []);
