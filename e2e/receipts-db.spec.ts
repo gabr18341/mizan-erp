@@ -17,7 +17,7 @@ let skipReason: string | null = "BLOCKER: Supabase was not probed";
 test.beforeAll(async () => { skipReason = dbSkipReason(await probeSupabase()); });
 const must = <T,>(r: { data: T; error: { message: string } | null }, what: string): T => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
 
-type World = { id: string; db: SupabaseClient; code: string; item: string; unit: string; main: string; back: string; supplier: { id: string; code: string; name: string } };
+type World = { email: string; id: string; db: SupabaseClient; code: string; item: string; unit: string; main: string; back: string; supplier: { id: string; code: string; name: string } };
 /** An owner, one branch with two warehouses, an item without stock, a supplier in pounds. */
 async function world(page: Page): Promise<World> {
   const email = testEmail("receipt-owner");
@@ -45,7 +45,7 @@ async function world(page: Page): Promise<World> {
     units: [{ unit_id: unit.id, factor: 1 }], prices: [{ price_list_id: list.id, unit_id: unit.id, price: 5000 }] } }), "item_upsert") as { id: string };
   const s = must(await db.rpc("supplier_upsert", { p_company_id: id, p_supplier: { name: "شركة الحبوب", currency: "SDG", phone: "0912345678" } }), "supplier_upsert") as { id: string };
   const supplier = must(await db.from("suppliers").select("id,code,name").eq("id", s.id).single(), "supplier") as World["supplier"];
-  return { id, db, code, item: item.id, unit: unit.id, main: wh.id, back: back.id, supplier };
+  return { email, id, db, code, item: item.id, unit: unit.id, main: wh.id, back: back.id, supplier };
 }
 const stock = async (w: World) => {
   const rows = must(await w.db.from("stock_balances").select("warehouse_id,qty").eq("company_id", w.id), "balances") as { warehouse_id: string; qty: number }[];
@@ -441,4 +441,159 @@ test("one person, all of the warehouse's goods, the answer lost, the phone locke
   const w = await world(page);
   const sent = await lostAndBack(page, w, await boughtLater(w), "10", ["10"], [10, 0]);
   expect(sent.map((s) => s.warehouseId)).toEqual([w.main, w.main]);
+});
+
+/** The session ends on this device while the form is open; the page stays, and the person signs in again in another tab, as the dialog says. */
+const sessionOver = (page: Page) => page.context().clearCookies();
+async function signInAgain(page: Page, w: World) {
+  const tab = await page.context().newPage();
+  await tab.goto("/login");
+  await tab.getByLabel("البريد الإلكتروني").fill(w.email);
+  await tab.getByLabel("كلمة المرور").fill(PASSWORD);
+  await tab.getByRole("button", { name: "ادخل", exact: true }).click();
+  await tab.waitForURL((u) => u.pathname !== "/login", { timeout: 20_000 });
+  await tab.close();
+}
+const closedDialog = (page: Page) => page.getByRole("dialog", { name: "أُغلقت جلستك على هذا الجهاز" });
+const focusAgain = async (page: Page) => { await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await page.waitForTimeout(3000); };
+
+test("the session is over when the person presses: the form stays with what is typed, and after the sign-in the same request makes one note", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  const sent = await sentNotes(page, w);
+  const { qty, send } = receiving(page);
+  const here = `/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`;
+  await page.goto(here);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("4");
+  await page.getByLabel("اسم المسلِّم (اختياري)").fill("السائق");
+  await sessionOver(page);
+  await send.click();
+  await expect(closedDialog(page)).toContainText("لم يُحفظ شيء", { timeout: 20_000 });
+  await closedDialog(page).getByRole("button", { name: "ابقَ في الصفحة" }).click();
+  await focusAgain(page); // still signed out: reading the page again would leave it for the sign-in
+  expect(page.url()).toContain(here);
+  await expect(qty).toHaveValue("4");
+  await expect(qty).toBeEnabled();
+  await expect(page.getByLabel("اسم المسلِّم (اختياري)")).toHaveValue("السائق");
+  expect(await noteCount(w)).toBe(0);
+  await signInAgain(page, w);
+  await send.click();
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(1);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  expect([await noteCount(w), await stock(w)]).toEqual([1, [4, 0]]);
+});
+
+test("the answer is lost, then the session is over: after the sign-in the press sends the same request, and there is one note", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  const sent = await sentNotes(page, w, true);
+  const { qty, send } = receiving(page);
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("4");
+  await send.click();
+  await expect.poll(() => noteCount(w), { timeout: 20_000 }).toBe(1);
+  await expect(page.getByText("لم يصل جواب الخادم", { exact: false })).toBeVisible({ timeout: 20_000 });
+  await expect(send).toBeEnabled();
+  await sessionOver(page);
+  await send.click();
+  await expect(closedDialog(page)).toContainText("ربما سُجّلت", { timeout: 20_000 });
+  await expect(closedDialog(page)).not.toContainText("لم يُحفظ شيء");
+  await closedDialog(page).getByRole("button", { name: "ابقَ في الصفحة" }).click();
+  await focusAgain(page);
+  await expect(qty).toHaveValue("4");
+  await expect(qty).toBeDisabled();
+  await signInAgain(page, w);
+  await send.click();
+  await expect(page).toHaveURL(/\/inventory\/receipts\/[0-9a-f-]{36}/, { timeout: 20_000 });
+  expect(sent).toHaveLength(3);
+  expect([sent[1], sent[2]]).toEqual([sent[0], sent[0]]);
+  expect([await noteCount(w), await stock(w)]).toEqual([1, [4, 0]]);
+});
+
+test("the app had no answer from the database, though the note was made: the form stands, the same request goes again, one note; then the form shows what is truly left", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  const { qty, send } = receiving(page);
+  const sent: SentNote[] = [];
+  await page.route(`**/${w.id}/inventory/receipts/new**`, async (route) => {
+    const r = route.request(), body = r.method() === "POST" ? r.postData() : null;
+    if (!body?.includes('"requestId"')) return route.continue();
+    sent.push((JSON.parse(body) as SentNote[])[0]);
+    if (sent.length > 1) return route.continue();
+    // recorded; the action answers what it answers for a gateway's 504 (repository.test.ts)
+    const answer = await route.fetch();
+    const text = (await answer.text()).replace(/\{"ok":true,"data":\{.*\}/, '{"ok":false,"code":"UNKNOWN","detail":{"reason":"network"}}');
+    expect(text).toContain('"reason":"network"');
+    return route.fulfill({ response: answer, body: text });
+  });
+  const here = `/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`;
+  await page.goto(here);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("8");
+  await send.click();
+  await expect(page.getByText("لم يصل جواب الخادم", { exact: false })).toBeVisible({ timeout: 20_000 });
+  expect(await noteCount(w)).toBe(1);
+  await focusAgain(page);
+  await expect(qty).toHaveValue("8");
+  await expect(qty).toBeDisabled();
+  await expect(page.getByText("أكثر من الباقي", { exact: false })).toHaveCount(0);
+  await send.click();
+  await expect(page).toHaveURL(/\/inventory\/receipts\/[0-9a-f-]{36}/, { timeout: 20_000 });
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  expect([await noteCount(w), await stock(w)]).toEqual([1, [8, 0]]);
+  await page.goto(here);
+  await expect(qty).toHaveValue("2", { timeout: 20_000 });
+});
+
+test("a colleague cancels a note while the form is open: what is left rises and no quantity changes; opened again from the list, it receives", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w);
+  const sent = await sentNotes(page, w);
+  const { qty, send, nothing } = receiving(page);
+  const over = page.locator("#main").getByText("أكثر من الباقي", { exact: false }).filter({ visible: true }).first();
+  const cancelled = async () => {
+    const note = must(await w.db.from("receipt_notes").select("id").eq("company_id", w.id).eq("status", "posted").single(), "note") as { id: string };
+    must(await w.db.rpc("receipt_note_reverse", { p_company_id: w.id, p_note_id: note.id, p_reason: "سُجّل خطأً", p_request_id: crypto.randomUUID() }), "reverse");
+  };
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await expect(qty).toHaveValue("10", { timeout: 20_000 });
+  await hydrated(send);
+  await qty.fill("5");
+  await colleague(w, invoice, 7);
+  await backToThePage(page);
+  await expect(over).toContainText("(3", { timeout: 20_000 });
+  await cancelled();
+  await backToThePage(page);
+  await expect(over).toHaveCount(0, { timeout: 20_000 });
+  await expect(qty).toHaveValue("5");
+  // all of it taken, the form left for the list, the note cancelled, and «استلم» pressed there: no reload of the browser in between
+  await colleague(w, invoice, 10);
+  await backToThePage(page);
+  await expect(nothing).toBeVisible({ timeout: 20_000 });
+  await cancelled();
+  await page.getByRole("navigation").getByRole("link", { name: "المشتريات المنتظرة" }).first().click();
+  await page.getByRole("dialog", { name: "هل تغادر دون حفظ؟" }).getByRole("button", { name: "غادر دون حفظ" }).click();
+  await page.locator(`a[href*="invoice=${invoice}"][href*="${w.main}"]`).first().click();
+  await expect(qty).toBeVisible({ timeout: 20_000 });
+  await expect(qty).toHaveValue("5");
+  await expect(over).toHaveCount(0);
+  expect(sent).toHaveLength(0);
+  await clickHydrated(send);
+  await expect.poll(() => stock(w), { timeout: 20_000 }).toEqual([5, 0]);
+  expect(sent.map((s) => [s.warehouseId, s.lines.map((l) => l.qty)])).toEqual([[w.main, ["5"]]]);
 });

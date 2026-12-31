@@ -238,6 +238,37 @@ test("receiving: starts at what is left, two units of one line, never above it; 
   expect(sent[0].lines.map((l) => l.qty)).toEqual(["7", "20"]);
 });
 
+test("receiving: an answer that says only that the session is over does not settle a lost one: the form stands, what is said does not deny the earlier attempt, and the same request goes again", async ({ page }) => {
+  // the first answer is lost; from then on the server refuses: nobody is signed in here (the proxy marks such an answer on the app's own pages)
+  const sent: unknown[] = [];
+  await page.route("**/design/receipts/**", async (route) => {
+    const r = route.request();
+    if (r.method() !== "POST") return route.continue();
+    sent.push(JSON.parse(r.postData()!));
+    if (sent.length === 1) return route.abort();
+    const answer = await route.fetch();
+    return route.fulfill({ response: answer, headers: { ...answer.headers(), "x-mz-closed": "1" } });
+  });
+  await page.goto(at("receive"));
+  const qty = page.getByLabel(`الكمية المستلمة ${SUGAR}`, { exact: false }), send = page.getByRole("button", { name: "استلم وأصدر الإذن" });
+  await hydrated(send);
+  await qty.fill("7");
+  await send.click();
+  await expect(page.getByText("لم يصل جواب الخادم", { exact: false })).toBeVisible();
+  await expect(send).toBeEnabled();
+  await send.click();
+  const dialog = page.getByRole("dialog", { name: "أُغلقت جلستك على هذا الجهاز" });
+  await expect(dialog).toContainText("ربما سُجّلت");
+  await expect(dialog).not.toContainText("لم يُحفظ شيء");
+  await dialog.getByRole("button", { name: "ابقَ في الصفحة" }).click();
+  await expect(page.getByText("لم يصل جواب الخادم", { exact: false })).toBeVisible();
+  await expect(qty).toHaveValue("7");
+  await expect(qty).toBeDisabled();
+  await send.click();
+  await expect.poll(() => sent.length).toBe(3);
+  expect([sent[1], sent[2]]).toEqual([sent[0], sent[0]]);
+});
+
 test("receiving: an emptied date is said at the field and nothing is sent; no date is taken for today in silence", async ({ page }) => {
   const sent = await lost<{ noteDate?: string }>(page);
   await page.goto(at("receive"));
