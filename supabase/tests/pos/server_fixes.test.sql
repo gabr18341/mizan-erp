@@ -509,7 +509,7 @@ begin
   -- before the terminal's approval: taken at the approval
   perform tests.as_postgres();
   v_appr := ((select approved_at from public.pos_terminals where id = tests.tr_k(r, 't1')) at time zone v_tz)::date;
-  perform private.ensure_fiscal_year(c, v_appr);
+  perform tests.dd_cover(c, v_appr);   -- early in the year the approval, 60 days ago, is a day of the year before
   i := tests.pos_inv(r, 't1', 2, jsonb_build_array(tests.pos_l(tests.tr_k(r, 'sv'), 1, 100)), 100, null, '{"client_created_at": "2001-01-01T00:00:00Z"}'::jsonb);
   o := tests.pos_sync(r, 'cash_u', 't1', tests.pos_seq('invoice', i));
   return next ok(tests.pos_st(o) = 'posted' and o -> 'results' -> 0 -> 'warnings' @> '[{"code":"CLOCK_SKEW"}]', 'a device clock in 2001: posted with CLOCK_SKEW');
@@ -526,7 +526,6 @@ begin
   v_it := tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'OP1');
   perform tests.stk_doc(c, tests.tr_k(r, 'main'), tests.tr_k(r, 'w'), v_it, 10, 5, null, 'opening');
   perform tests.as_postgres();
-  perform private.ensure_fiscal_year(c, (now() at time zone v_tz)::date - 1);
   i := tests.pos_inv(r, 't1', 4, jsonb_build_array(tests.pos_l(v_it, 1, 100)), 100, null,
                      jsonb_build_object('shift_client_uuid', s ->> 'client_uuid', 'client_created_at', now() - interval '1 day'));
   update public.pos_shifts set opened_at = now() - interval '2 days' where id = (s ->> 'client_uuid')::uuid;
