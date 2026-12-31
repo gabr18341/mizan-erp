@@ -79,7 +79,7 @@ describe("the refusals", () => {
   });
   it("goods on the way keep the item, its units, the warehouse and the branch as they are, and the refusal names the invoices", () => {
     for (const [field, reason] of [["is_active", "open_documents"], ["base_unit_id", "open_documents"], ["track_batches", "open_documents"], ["kind", "open_documents"], ["is_weighed", "open_documents"], ["allows_fractions", "fractions_in_use"]]) {
-      for (const l of ["ar", "en"] as const) expect(errorMessage(tr(l, "errors"), fail("IN_USE", { field, reason, kind: "purchase_open", documents: ["PUR-3"], balances: 0 })), field).toMatch(/PUR-3.*(استلمها أولاً|receive them first)/);
+      for (const l of ["ar", "en"] as const) expect(errorMessage(tr(l, "errors"), fail("IN_USE", { field, reason, kind: "purchase_open", documents: ["PUR-3"], balances: 0 })), field).toMatch(/PUR-3.*(استلمها أو أغلقها بمطالبة أولاً|receive them first, or close them with a claim)/);
     }
   });
 });
@@ -99,9 +99,9 @@ describe("the form", () => {
     expect(form({ draft: draft("later") })).not.toContain("تشغيلة دواء");
     expect(form({ draft: draft("immediate") })).toContain("تشغيلة دواء");
   });
-  it("what a later purchase cannot do yet is said before it is chosen; its arrival is asked for only then", () => {
+  it("its arrival is asked for only once it is chosen; nothing is put off to a later update any more", () => {
     const parts = (later: boolean) => html(<ReceiptModeFields later={later} arrival="" errors={{}} onChange={() => {}} />);
-    expect(parts(false)).toContain("المرتجع والإشعار الدائن والمطالبة لهذه الفاتورة تأتي في التحديث القادم.");
+    for (const later of [false, true]) expect(parts(later)).not.toContain("التحديث القادم");
     expect(parts(false)).not.toContain("الوصول المتوقع");
     expect(parts(true)).toContain("الوصول المتوقع");
   });

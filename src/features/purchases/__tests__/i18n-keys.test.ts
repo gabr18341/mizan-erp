@@ -40,7 +40,7 @@ describe.each([["ar", ar], ["en", en]])("purchase messages (%s)", (_name, messag
   });
   it("has the words of each status, section and source the screens build from data", () => {
     for (const s of ["draft", "posted", "cancelled", "sent", "partly_received", "received", "closed"]) expect(typeof get(messages, `purchases.status.${s}`)).toBe("string");
-    for (const k of ["quickBuy", "invoices", "orders", "returns", "payables", "payments", "suppliers", "reports"]) {
+    for (const k of ["quickBuy", "invoices", "orders", "returns", "claims", "payables", "payments", "suppliers", "reports"]) {
       expect(typeof get(messages, `purchases.hub.${k}`)).toBe("string");
       expect(typeof get(messages, `purchases.hub.${k}Desc`)).toBe("string");
     }

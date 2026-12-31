@@ -148,13 +148,35 @@ export const returnSchema = z.object({
   notes: text(1000),
   /** with an invoice: its lines; without one (fix round 1): the items, their price and, for a batch item, the batch */
   lines: z.array(z.union([
-    z.object({ originalLineId: z.uuid(), qty: decimalText(6) }),
+    // T013: the batch that goes back, of a purchase received by notes. Absent = the page did not say one: it is passed on as absent
+    z.object({ originalLineId: z.uuid(), qty: decimalText(6), batchId: z.uuid().optional() }),
     z.object({ itemId: z.uuid(), unitId: z.uuid(), qty: decimalText(6), unitCost: decimalText(4, true), taxId: z.uuid().optional(), batchId: z.uuid().optional() }),
   ])).max(200).optional(),
   amount: decimalText(2).optional(),
   taxId: z.uuid().optional(),
 });
 export type ReturnInput = z.infer<typeof returnSchema>;
+
+// ---------------------------------------------------------------- claims (T013 PR 3)
+export const claimSchema = z.object({
+  companyId: z.uuid(),
+  requestId: z.uuid(),
+  invoiceId: z.uuid(),
+  /** absent = the day the server posts it */
+  claimDate: date.optional(),
+  notes: text(400),
+  outcome: z.enum(["open", "accepted", "rejected"]),
+  supplierRef: text(60),
+  lines: z.array(z.object({ invoiceLineId: z.uuid(), unitId: z.uuid(), qty: decimalText(6), reason: z.enum(["missing", "damaged"]) })).min(1).max(200),
+});
+export type ClaimInput = z.infer<typeof claimSchema>;
+export const claimSettleSchema = z.object({
+  companyId: z.uuid(), requestId: z.uuid(), claimId: z.uuid(), outcome: z.enum(["accepted", "rejected"]), amount: decimalText(2), settleDate: date.optional(), supplierRef: text(60),
+});
+export type ClaimSettleInput = z.infer<typeof claimSettleSchema>;
+const undo = { companyId: z.uuid(), requestId: z.uuid(), reason: z.string().trim().max(400) };
+export const claimCancelSchema = z.object({ ...undo, claimId: z.uuid() });
+export const settlementCancelSchema = z.object({ ...undo, settlementId: z.uuid() });
 
 // ---------------------------------------------------------------- supplier payments
 export const paymentSchema = z.object({

@@ -182,17 +182,17 @@
         "has_moves": "The item has stock movements, so its base unit cannot change",
         "open_documents": "The item is on open documents: {documents} — their quantities are in the current base unit, so it cannot change until they are posted or cancelled",
         "has_unit_amounts": "The lowest sale price, the reorder quantity, the weight or the volume is recorded for one of the previous base unit — write it for the new one or clear it",
-        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or cancel the invoice if nothing of it arrived."
+        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or close them with a claim."
       },
       "track_batches": {
         "has_moves": "The item has stock movements, so batch tracking cannot change",
         "open_documents": "The item is on open documents: {documents} — batch tracking cannot change until they are posted or cancelled",
-        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or cancel the invoice if nothing of it arrived."
+        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or close them with a claim."
       },
       "kind": {
         "has_moves": "The item has stock movements, so its type cannot change",
         "open_documents": "The item is on open documents: {documents} — its type cannot change until they are posted or cancelled",
-        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or cancel the invoice if nothing of it arrived."
+        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or close them with a claim."
       },
       "units": {
         "referenced": "One of the units is used in documents or movements, so it cannot be removed or have its factor changed"
@@ -209,17 +209,18 @@
         "has_stock": "This warehouse holds stock (positive or negative), so it cannot be stopped — move it with a transfer or correct it with a count, then stop it",
         "open_documents": "This warehouse has open documents: {documents} — post or cancel them, then stop the warehouse",
         "open_documents_purchase_draft": "This warehouse is used by a saved purchase invoice ({documents}): post it or change its warehouse first.",
-        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or cancel the invoice if nothing of it arrived."
+        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or close them with a claim.",
+        "open_documents_claim_open": "The branch has an open claim ({documents}): settle it or cancel it first."
       },
       "allows_fractions": {
         "fractions_in_use": "Fractions cannot be turned off for this unit yet: it still has fractional quantities{documents_count, plural, =0 {} one { in the open document {documents}} other { in the open documents {documents}}}{balances, plural, =0 {} one { and in the balance of one item} other { and in the balances of # items}} — finish or cancel those documents and correct the balances with a count, then try again",
         "fractional_factors": "Fractions cannot be turned off for this unit yet: it is the base unit of items with a fractional unit factor: {items}. Make the smallest unit the base of those items or make their factors whole numbers, then try again",
-        "fractions_in_use_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or cancel the invoice if nothing of it arrived."
+        "fractions_in_use_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or close them with a claim."
       },
       "is_weighed": {
         "has_moves": "The item has stock movements, so it cannot stop being weighed (its balance may hold fractions its base unit does not take)",
         "open_documents": "The item is on open documents: {documents} — it cannot stop being weighed until they are posted or cancelled",
-        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or cancel the invoice if nothing of it arrived."
+        "open_documents_purchase_open": "Purchased goods have not arrived yet (invoices {documents}): receive them first, or close them with a claim."
       },
       "has_deliveries": "Some of this invoice was delivered: reverse its delivery notes first."
     },
@@ -2410,7 +2411,8 @@
         "inventory_adjust": "Inventory adjustments",
         "fx_loss": "Exchange losses",
         "salaries_expense": "Salaries expense",
-        "purchases_in_transit": "Purchases on the way"
+        "purchases_in_transit": "Purchases on the way",
+        "supplier_claims": "Claims on suppliers"
       }
     }
   },
@@ -3904,7 +3906,7 @@
       },
       "errors": {
         "hasReturns": "Some goods of this note were returned to the supplier, so it cannot be cancelled. What is left goes back with a return.",
-        "consumed": "{received} of “{item}” were received and {available} are available now: some were sold or moved, so the note cannot be cancelled.",
+        "consumed": "{received} of “{item}” were received and {available} are available now: some were sold or moved, so the note cannot be cancelled. What is left goes back with a return.",
         "batchRequired": "Enter the batch number and its expiry date.",
         "changed": "This document changed; this is how it stands now.",
         "invoice_id": {
@@ -3922,7 +3924,7 @@
           "invalid": "Not a valid date.",
           "future": "The receipt date is after today.",
           "before_invoice": "The receipt date is before the invoice date ({invoice_date}).",
-          "before_cost_change": "{what, select, expense {An expense was added} reversal {A receipt was cancelled} other {A claim was cancelled}} on {date}: use that day or a later one.",
+          "before_cost_change": "{what, select, expense {An expense was added} reversal {A receipt was cancelled} cost {The cost of these goods changed} other {The cost of these goods changed}} on {date}: use that day or a later one.",
           "required": "Enter the receipt date."
         },
         "invoice_line_id": {
@@ -6678,7 +6680,9 @@
       "suppliers": "Suppliers",
       "suppliersDesc": "Whom you buy from: phone, currency, payment terms and opening balance.",
       "reports": "Purchase reports",
-      "reportsDesc": "Purchases by supplier, item and day, and supplier aging."
+      "reportsDesc": "Purchases by supplier, item and day, and supplier aging.",
+      "claims": "Claims",
+      "claimsDesc": "What did not arrive and is claimed from the supplier, and his answer."
     },
     "status": {
       "draft": "Draft",
@@ -7117,7 +7121,8 @@
       "kind": "Kind",
       "kindName": {
         "goods": "Goods return",
-        "price_credit": "Credit note"
+        "price_credit": "Credit note",
+        "claim_credit": "Credit note for a claim"
       },
       "supplier": "Supplier",
       "invoice": "Invoice",
@@ -7185,7 +7190,15 @@
       "eachWarehouse": "The goods of this invoice went into more than one warehouse: one return for each.",
       "otherWarehouseTyped": "What you typed for the other warehouse is not in this return: record it in another one after this.",
       "oneWarehouse": "The items of this return are from two warehouses: record a return for each.",
-      "confirmGoodsFrom": "{count, plural, one {# item leaves} other {# items leave}} “{warehouse}” and the supplier’s account is reduced."
+      "confirmGoodsFrom": "{count, plural, one {# item leaves} other {# items leave}} “{warehouse}” and the supplier’s account is reduced.",
+      "status": "Status",
+      "cancelled": "Cancelled",
+      "claim": "Claim",
+      "claimCreditOf": "Credit note for claim {number}",
+      "claimCreditCancelled": "Cancelled: the claim settlement that made it was cancelled.",
+      "claimCreditUndo": "It is cancelled by cancelling the settlement on the claim’s page.",
+      "onlyArrived": "Only what arrived can go back, from its batch. What did not arrive is closed with a claim on the invoice’s page.",
+      "noneArrived": "Nothing of this invoice arrived to go back. What will not come is closed with a claim on the invoice’s page."
     },
     "pay": {
       "title": "Pay a supplier",
@@ -7638,10 +7651,15 @@
       "lines": {
         "needs_lines": "Send the items with this change.",
         "stale": "This page is older than the system, and saving from it would lose the items’ warehouses or weights. Refresh the page, then save.",
-        "stale_has_receipts": "Some of this invoice was received: cancel its receipt notes first ({numbers}).",
+        "stale_has_receipts": "Some of this invoice was received: cancel its receipt notes first ({numbers}). If some of the goods were sold, the invoice cannot be cancelled; return what is left.",
         "stale_later_invoice": "Returns and credit notes for an invoice received in parts come with the next update.",
         "stale_has_invoices": "This order has a posted invoice ({numbers}), so its items cannot change. For anything else open a new order.",
-        "stale_has_invoices_draft": "This order has a saved purchase invoice ({numbers}): post it or cancel it first."
+        "stale_has_invoices_draft": "This order has a saved purchase invoice ({numbers}): post it or cancel it first.",
+        "stale_exceeds_received": "Only what arrived can go back: {received} arrived, {returned} went back, so {returnable} is left. What did not arrive is closed with a claim.",
+        "stale_before_receipt": "Part of the goods arrived on {note_date} (note {number}): use that day or a later one.",
+        "stale_batch_not_received": "This batch did not arrive with this invoice: choose one from its receipt notes.",
+        "stale_has_claims": "This invoice has claim {number}: cancel it first.",
+        "stale_has_claims_settled": "Claim {number} was settled: cancel the settlement first, then the claim."
       },
       "name": {
         "duplicate": "A supplier with the same name and phone exists."
@@ -7710,7 +7728,6 @@
       "immediate": "Received now",
       "later": "Received later",
       "laterHint": "Received later: the debt to the supplier is recorded now; the goods enter the warehouse with a receipt note when they arrive, at once or in parts.",
-      "notYet": "Returns, credit notes and claims for such an invoice come with the next update.",
       "expected": "Expected arrival",
       "expectedHint": "Optional.",
       "batchLater": "The batch number and its expiry date are entered on receipt.",
@@ -7718,9 +7735,8 @@
       "posted": "Invoice {number} was recorded. The goods are not in stock yet: receive them when they arrive.",
       "receive": "Receive",
       "cancelWarning": "Its entry and the debt to the supplier are reversed. Nothing of it is in stock.",
-      "cancelDetail": "Refused while a receipt note of it is in force, or when it was paid.",
+      "cancelDetail": "Refused while a receipt note or a claim of it is in force, or when it was paid.",
       "costAtPost": "Cost when posted",
-      "noReturns": "Returns and credit notes for an invoice received in parts come with the next update.",
       "state": {
         "none": "Not received",
         "partial": "Partly received ({received} of {ordered})",
@@ -7734,6 +7750,173 @@
       "short": "Closed",
       "open": "Remaining",
       "noneYet": "Nothing of it has arrived yet."
+    },
+    "claims": {
+      "title": "Claims",
+      "intro": "Goods you bought that will not come, claimed from the supplier. Record his answer here: accepted or refused.",
+      "eyebrow": "Claim on a supplier",
+      "titleOf": "Claim {number}",
+      "tabOpen": "Open",
+      "tabAll": "All",
+      "empty": "No claims here.",
+      "openTotal": "Still open",
+      "number": "Number",
+      "invoice": "Invoice",
+      "supplier": "Supplier",
+      "date": "Date",
+      "age": "Age",
+      "days": "{count, plural, =0 {Today} one {# day} other {# days}}",
+      "amount": "Amount",
+      "tax": "Tax",
+      "plusTax": "plus tax {tax}",
+      "open": "Open",
+      "status": "Status",
+      "actions": "Action",
+      "state": {
+        "open": "Open",
+        "settled": "Settled",
+        "cancelled": "Cancelled"
+      },
+      "lines": "Items",
+      "item": "Item",
+      "left": "Left",
+      "qty": "Quantity",
+      "qtyOf": "Of {item}, what will not come",
+      "reason": "Reason",
+      "reasonOf": "Reason for {item}",
+      "reasonName": {
+        "missing": "Missing",
+        "damaged": "Damaged"
+      },
+      "answers": "The supplier’s answer",
+      "noAnswer": "No answer from the supplier yet.",
+      "nothingToAnswer": "No amount of this claim awaits an answer.",
+      "answerCancelled": "{answer} (cancelled)",
+      "creditNote": "Credit note",
+      "supplierRef": "Supplier’s reference",
+      "cancelledNotice": "This claim was cancelled: {reason}",
+      "theseGoods": "these goods",
+      "closeRest": "Close the rest",
+      "closeTitle": "Close what will not come",
+      "closeIntro": "What you write here is no longer awaited, and is recorded as a claim on the supplier.",
+      "closeSubmit": "Record the claim",
+      "zeroStays": "Write 0 for an item that is still coming.",
+      "supplierSaid": "What did the supplier say?",
+      "said": {
+        "open": "No answer yet",
+        "accepted": "Accepted",
+        "rejected": "Refused"
+      },
+      "saidHint": {
+        "open": "The claim stays open until you record his answer.",
+        "accepted": "A credit note is made, and what you owe him goes down.",
+        "rejected": "The amount is recorded as a loss."
+      },
+      "dateHint": "Leave it empty for today.",
+      "notes": "Notes",
+      "overOpen": "More than is left ({open}).",
+      "posted": {
+        "open": "Claim {number} was recorded.",
+        "accepted": "Claim {number} was recorded, and the supplier accepted it.",
+        "rejected": "Claim {number} was recorded, and the supplier refused it."
+      },
+      "orderStillOpen": "Purchase order {number} still awaits this quantity. Close it if it is not coming.",
+      "openOrder": "Open the order",
+      "settle": "Record his answer",
+      "settleTitle": "The supplier’s answer to claim {number}",
+      "settleSubmit": "Record the answer",
+      "amountOf": "Amount ({currency})",
+      "amountBeforeTax": "Amount before tax ({currency})",
+      "openHint": "{open} is open. For a part, write its amount; the rest stays open.",
+      "openHintTax": "{open} is open, plus tax {tax}. For a part, write its amount: its tax follows, and the rest stays open.",
+      "settled": {
+        "accepted": "The supplier’s acceptance of claim {number} was recorded.",
+        "rejected": "The supplier’s refusal of claim {number} was recorded."
+      },
+      "cancel": "Cancel the claim",
+      "cancelTitle": "Cancel claim {number}",
+      "cancelBody": "The quantity is awaited from the supplier again, and the claim’s entry is reversed.",
+      "cancelledNow": "Claim {number} was cancelled.",
+      "undoSettlement": "Cancel the settlement",
+      "undoTitle": "Cancel the last settlement of claim {number}",
+      "undoBody": {
+        "accepted": "The credit note of {amount} is cancelled, and the amount is open in the claim again.",
+        "rejected": "The loss of {amount} is cancelled, and the amount is open in the claim again."
+      },
+      "undone": "The last settlement of claim {number} was cancelled.",
+      "why": "Reason",
+      "back": "Back",
+      "lost": "No answer came from the server, and it may have been recorded. Press again: it will not be recorded twice.",
+      "errors": {
+        "changed": "This document has changed; this is how it stands now.",
+        "inUse": {
+          "claim_settled": "This claim was settled in full or in part: cancel the settlement first.",
+          "later_event_claim": "Claim {number} was recorded after it: cancel that one first.",
+          "later_event_return": "Return or credit note {number} was recorded after it, so the claim cannot be cancelled.",
+          "later_event_price_credit": "Return or credit note {number} was recorded after it, so the claim cannot be cancelled.",
+          "own_transit": "All we have of “{item}” is on the road between our warehouses: receive the transfer first, then cancel again.",
+          "warehouse_inactive": "The warehouse of these goods is stopped: turn it on again first.",
+          "item_changed": "The base unit of “{item}” changed after the claim, so it cannot be cancelled.",
+          "branch_inactive": "The branch of this invoice is stopped: turn it on again first.",
+          "not_last": "Cancel the last settlement of this claim first.",
+          "has_settlements": "The credit note of this settlement is used by voucher {numbers}: cancel the voucher first."
+        },
+        "invoice_id": {
+          "not_posted": "This invoice is not posted now. Refresh the page.",
+          "not_later": "The goods of this invoice entered the warehouse with it."
+        },
+        "invoice_line_id": {
+          "not_found": "This line is not of the invoice. Refresh the page.",
+          "invalid": "This line is not of the invoice. Refresh the page."
+        },
+        "unit_id": {
+          "not_found": "The unit of this item changed. Refresh the page.",
+          "invalid": "The unit of this item changed. Refresh the page."
+        },
+        "qty": {
+          "invalid": "Not a valid quantity.",
+          "exceeds_remaining": "More than is left: only {remaining} has neither arrived nor been closed."
+        },
+        "reason": {
+          "invalid": "Choose the reason: missing or damaged.",
+          "required": "Write the reason.",
+          "too_long": "The reason is too long: 400 characters at most."
+        },
+        "lines": {
+          "invalid": "Write a quantity for at least one item.",
+          "too_many_lines": "200 lines at most.",
+          "duplicate": "The item, unit and reason are repeated: put them on one line."
+        },
+        "claim_date": {
+          "invalid": "Not a valid date.",
+          "future": "After today.",
+          "before_invoice": "Before the invoice date ({invoice_date}).",
+          "before_receipt": "Part of the goods arrived on {note_date} (note {number}): use that day or a later one.",
+          "before_cost_change": "{what, select, expense {An expense was added} reversal {A receipt was cancelled} other {The cost of these goods changed}} on {date}: use that day or a later one."
+        },
+        "settle_date": {
+          "invalid": "Not a valid date.",
+          "future": "After today.",
+          "before_claim": "Before the claim’s date ({claim_date})."
+        },
+        "amount": {
+          "invalid": "Write an amount above zero.",
+          "exceeds_open": "More than is left of the claim ({open})."
+        },
+        "claim_id": {
+          "not_open": "This claim is closed."
+        },
+        "outcome": {
+          "invalid": "Choose what the supplier said."
+        },
+        "supplier_ref": {
+          "too_long": "The reference is too long: 60 characters at most.",
+          "not_allowed": "The reference is for the supplier’s answer alone."
+        },
+        "notes": {
+          "too_long": "The note is too long: 400 characters at most."
+        }
+      }
     }
   },
   "hr": {
@@ -8917,7 +9100,11 @@
       "subscription_request_approve": "Subscription request {doc} approved by Mizan",
       "subscription_request_reject": "Subscription request {doc} rejected by Mizan",
       "receipt_note_post": "Goods received on note {doc}",
-      "receipt_note_reverse": "Receipt note {doc} cancelled"
+      "receipt_note_reverse": "Receipt note {doc} cancelled",
+      "purchase_claim_post": "Claim {doc} recorded",
+      "purchase_claim_settle": "Supplier’s answer to claim {doc} recorded",
+      "purchase_claim_cancel": "Claim {doc} cancelled",
+      "purchase_claim_settlement_cancel": "Settlement of claim {doc} cancelled"
     },
     "noun": {
       "sync_issues": "a till document for review",
@@ -9034,7 +9221,9 @@
       "iban": "IBAN",
       "annual_days": "Days a year",
       "unlimited": "no limit",
-      "barcode": "Barcode"
+      "barcode": "Barcode",
+      "outcome": "Supplier’s answer",
+      "credit_note": "Credit note"
     },
     "status": {
       "draft": "draft",
@@ -9106,7 +9295,8 @@
       "company_members": "Members",
       "company_role_overrides": "Role permissions",
       "import_jobs": "Imports",
-      "receipt_notes": "Receipt notes"
+      "receipt_notes": "Receipt notes",
+      "purchase_claims": "Claims on suppliers"
     }
   }
 }

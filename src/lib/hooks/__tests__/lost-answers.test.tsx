@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams()
 vi.mock("@/lib/hooks/useActionForm", () => ({ useActionForm: (f: (i: unknown) => unknown) => ({ submit: async (i: unknown) => (act.last = await f(i)), pending: false, fields: {}, error: null, requestFailed: false, refusal: null, result: act.last }) }));
 vi.mock("@/features/sales/actions", () => ({ ...all(["postReceiptAction", "postReturnAction", "setCustomerOpeningAction", "saveCustomerAction"]), customerDebtsAction: async () => null, undoCustomerOpeningAction: vi.fn(), deactivateCustomerAction: vi.fn() }));
 vi.mock("@/features/sales/quote-actions", () => ({ saveQuoteAction: (_c: string, i: unknown) => act.send(i) }));
-vi.mock("@/features/purchases/actions", () => ({ ...all(["confirmPurchaseAction", "savePurchaseDraftAction", "postPurchaseReturnAction", "postSupplierPaymentAction", "setSupplierOpeningAction", "saveOrderAction", "saveSupplierAction"]),
+vi.mock("@/features/purchases/actions", () => ({ ...all(["confirmPurchaseAction", "savePurchaseDraftAction", "postPurchaseReturnAction", "postSupplierPaymentAction", "setSupplierOpeningAction", "saveOrderAction", "saveSupplierAction", "postClaimAction", "settleClaimAction", "cancelClaimAction", "cancelSettlementAction"]),
   itemFlagsAction: vi.fn(), orderLinesAction: vi.fn(), itemBatchesAction: vi.fn(), supplierDebtsAction: async () => null, undoSupplierOpeningAction: vi.fn(), ...all(["applyPartyImportAction"]), validatePartyImportAction: async () => ({ ok: true, data: { valid: true, errors: [], rows: 1, openings: 0, warnings: [] } }), deactivateSupplierAction: vi.fn() }));
 vi.mock("@/features/hr/actions", () => ({ ...all(["createAdvanceAction", "saveEmployeeAction", "setSalaryAction", "setComponentAction", "saveLeaveTypeAction", "saveDepartmentAction", "adjustLineAction", "applyEmployeesImportAction"]),
   validateEmployeesImportAction: async () => ({ ok: true, data: { valid: true, errors: [] } }), importAttendanceAction: vi.fn(), savePayComponentAction: vi.fn(), saveHrSettingsAction: vi.fn(),
@@ -63,6 +63,7 @@ import { BranchesManager } from "@/features/platform/components/BranchesManager"
 import { MembersManager } from "@/features/platform/components/MembersManager";
 import { OnboardingWizard } from "@/features/platform/components/OnboardingWizard";
 import { WarehousesManager } from "@/features/platform/components/WarehousesManager";
+import { CloseRestDialog, SettleDialog, UndoDialog } from "@/features/purchases/components/ClaimDialogs";
 import { OrderForm } from "@/features/purchases/components/OrderForm";
 import { PartyImport } from "@/features/purchases/components/PartyImport";
 import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
@@ -99,6 +100,11 @@ const click = (label: string) => async (f: Driven) => { await (f.elements().find
 const press = (label: string) => (m: Driven) => (m.elements().find((e) => e.props.children === label && "onClick" in e.props)!.props.onClick as () => void)();
 const set = (label: string, v: string, how: "event" | "value" = "event") => (f: Driven) => f.change(label, v, how);
 const nothing = () => {};
+const claim = { id: "k", number: "CLM-1", status: "open", branchId: "b-a", supplierId: "p", supplierName: "p", invoiceId: "inv", invoiceNumber: "PUR-1", date: "2026-12-22", currency: "SDG", amount: 100, tax: 0, open: 100, openTax: 0,
+  lastSettlement: { id: "s", outcome: "accepted", amount: 100 } } as const;
+const confirmOf = (f: Driven) => f.elements().find((e) => "onConfirm" in e.props)!.props as { onConfirm: () => unknown; reason?: { onChange: (v: string) => void } };
+const reason = (v: string) => (f: Driven) => confirmOf(f).reason!.onChange(v);
+const confirmed = async (f: Driven) => { await confirmOf(f).onConfirm(); await new Promise((r) => setTimeout(r)); };
 
 const documents: Record<string, Case> = {
   "customer collection": { form: () => <CollectForm companyId="c" debtors={[{ id: "c1", label: "c1", currency: "SDG" }]} boxes={[box]} place={place} />, type: set("amount", "500"), edit: set("amount", "600") },
@@ -111,6 +117,10 @@ const documents: Record<string, Case> = {
   "purchase return": { form: () => <PurchaseReturnForm companyId="c" invoice={null} kind="price_credit" suppliers={suppliers} branches={names} warehouses={warehouses} defaultWarehouseId="w" place={place} defaultBranchId={A} taxes={[]} />,
     type: (f) => { f.change("supplier", "p", "value"); f.change("amount", "50"); }, edit: set("amount", "60"),
     press: async (f) => { await f.submit(); await (f.elements().find((e) => "onConfirm" in e.props)!.props.onConfirm as () => unknown)(); await new Promise((r) => setTimeout(r)); } },
+  "claim on a supplier": { form: () => <CloseRestDialog companyId="c" invoice={{ id: "inv", currency: "SDG" }} lines={[{ lineId: "l", itemName: "سكر", unitId: "u", unitName: "كيلو", open: 5 }]} open onClose={nothing} onDone={nothing} />, type: nothing, edit: set("notes", "x") },
+  "a supplier's answer to a claim": { form: () => <SettleDialog companyId="c" claim={claim} open onClose={nothing} onDone={nothing} />, type: set("amountOf", "50"), edit: set("amountOf", "60") },
+  "cancel of a claim": { form: () => <UndoDialog companyId="c" claim={claim} what="claim" open onClose={nothing} onDone={nothing} />, type: reason("خطأ"), edit: reason("خطأ آخر"), press: confirmed },
+  "cancel of a claim's settlement": { form: () => <UndoDialog companyId="c" claim={claim} what="answer" open onClose={nothing} onDone={nothing} />, type: reason("خطأ"), edit: reason("خطأ آخر"), press: confirmed },
   "purchase order": { form: () => <OrderForm companyId="c" suppliers={suppliers} warehouses={warehouses} defaultWarehouseId="w" place={place} today="2026-12-22" canManageSuppliers={false} order={{ supplierId: "p", warehouseId: "w", expectedDate: null, notes: "", lines: [lineL] } as never} />,
     type: nothing, edit: set("notes", "x"), press: async (f) => { await f.submit(); await new Promise((r) => setTimeout(r)); } },
   "supplier opening": { form: () => <SupplierOpening companyId="c" supplier={{ id: "s", currency: "SDG", isActive: true }} opening={null} canSet isOwner branches={names} defaultBranchId={A} />, type: set("amount", "500"), edit: set("amount", "600") },

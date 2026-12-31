@@ -27,7 +27,7 @@ import type { LookupItem } from "@/types/inventory";
 import type { PurchaseInvoiceDetail, SupplierRow } from "@/types/purchases";
 import type { SaleTax, WarehouseRef } from "@/types/sales";
 import { itemBatchesAction, itemFlagsAction, postPurchaseReturnAction } from "../actions";
-import { badNumber, returnWarehouses, returnableQty, typed } from "../purchase-model";
+import { badNumber, returnWarehouses, returnableQty, returnedLine, typed } from "../purchase-model";
 import { NO_PURCHASE_ERRORS, purchaseErrorsOf, recordFix } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 import type { DocumentPlace } from "@/lib/branch/document-default";
@@ -118,7 +118,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
 
   function body() {
     const common = { ...(supplierRef.trim() ? { supplierRef: supplierRef.trim() } : {}), ...(notes.trim() ? { notes: notes.trim() } : {}) };
-    if (kind === "goods" && invoice) return { kind, invoiceId: invoice.id, ...(source ? { warehouseId: source.id } : {}), lines: picked.map((l) => ({ originalLineId: l.id, qty: typed(qtys[l.id]) })), ...common };
+    if (kind === "goods" && invoice) return { kind, invoiceId: invoice.id, ...(source ? { warehouseId: source.id } : {}), lines: picked.map((l) => ({ ...returnedLine(l.id), qty: typed(qtys[l.id]) })), ...common };
     if (kind === "goods") {
       return { kind, supplierId, warehouseId, ...common, lines: free.map((l) => ({ itemId: l.itemId, unitId: l.unitId, qty: typed(l.qty), unitCost: typed(l.unitCost),
         ...(l.taxId ? { taxId: l.taxId } : {}), ...(l.tracked && l.batchId ? { batchId: l.batchId } : {}) })) };
@@ -184,7 +184,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
         if (row > 0) lines[row] = text;
       }
       // only a page that names no warehouse is told so (`lines / stale`, which such a page can read); if the server ever says it here, it is said in full (ref 45)
-      const both = res && !res.ok && ((res.detail as { errors?: { field?: string; code?: string }[] } | undefined)?.errors ?? []).some((e) => e.field === "lines" && e.code === "stale");
+      const both = res && !res.ok && ((res.detail as { errors?: { field?: string; code?: string; reason?: string }[] } | undefined)?.errors ?? []).some((e) => e.field === "lines" && e.code === "stale" && !e.reason);
       return setErrors({ ...mapped, ...(both ? { form: t("oneWarehouse") } : {}), lines });
     }
     setErrors(mapped);
@@ -221,6 +221,7 @@ function ReturnFormBody({ companyId, invoice, kind: initialKind, suppliers, bran
         <Card>
           <Stack>
             <Heading>{t("lines")}</Heading>
+            {invoice.receiptMode === "later" ? <Text variant="meta">{t(invoice.lines.length ? "onlyArrived" : "noneArrived")}</Text> : null}
             {sources.length > 1 ? (
               <>
                 <RadioGroup legend={t("fromWarehouse")} name="return-warehouse" value={source?.id ?? ""} onChange={(v) => { setErrors(NO_PURCHASE_ERRORS); setSource(v); }} options={sources.map((w) => ({ value: w.id, label: w.name }))} />

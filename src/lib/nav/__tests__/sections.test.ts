@@ -236,7 +236,7 @@ describe("the purchases area (T005 Task 11)", () => {
   it("is offered to a member with a purchases right, its documents only with the cost view (q8)", () => {
     const owner = navAreas(shell({ costView: true, purchaseInvoice: true, purchaseOrder: true, purchasePayment: true, purchaseReturn: true, suppliersManage: true }));
     expect(owner.map((a) => a.id)).toContain("purchases");
-    expect(owner.find((a) => a.id === "purchases")!.sections.map((s) => s.key)).toEqual(["quickBuy", "invoices", "orders", "returns", "payables", "payments", "suppliers", "reports"]);
+    expect(owner.find((a) => a.id === "purchases")!.sections.map((s) => s.key)).toEqual(["quickBuy", "invoices", "orders", "returns", "claims", "payables", "payments", "suppliers", "reports"]);
     // a branch manager whose cost view was withdrawn keeps the suppliers only (no cost there); the hub says who can do the rest
     const noCost = navAreas(shell({ purchaseInvoice: true, purchaseOrder: true, suppliersManage: true }));
     expect(noCost.find((a) => a.id === "purchases")!.sections.map((s) => s.key)).toEqual(["suppliers"]);

@@ -8,6 +8,7 @@ import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { defaultWarehouseId } from "@/features/inventory/components/stock/default-warehouse";
 import { ReturnForm } from "@/features/purchases/components/ReturnForm";
+import { arrivedForReturn } from "@/features/purchases/purchase-model";
 import { purchasesService } from "@/features/purchases/service";
 import { salesService } from "@/features/sales/service";
 import { currentBranchId, documentBranchId } from "@/lib/branch/current-branch";
@@ -29,10 +30,12 @@ async function NewReturn({ params, searchParams }: { params: Promise<{ companyId
   const { shell, refusal } = await purchaseShell(companyId, (c) => !!c.purchaseReturn);
   if (refusal || !shell) return refusal;
   const invoiceId = typeof sp.invoice === "string" && z.uuid().safeParse(sp.invoice).success ? sp.invoice : null;
-  const [t, tr, invoice, suppliers, taxes, warehouses] = await Promise.all([
-    getTranslations("purchases.returns"), getTranslations("purchases.receipt"), invoiceId ? purchasesService.invoice(companyId, invoiceId) : null,
+  const [t, stored, suppliers, taxes, warehouses] = await Promise.all([
+    getTranslations("purchases.returns"), invoiceId ? purchasesService.invoice(companyId, invoiceId) : null,
     purchasesService.suppliers(companyId, { status: "all" }), salesService.taxes(companyId), salesService.warehouses(companyId),
   ]);
+  // T013: of a purchase received by notes, what arrived can go back, by batch
+  const invoice = stored?.receiptMode === "later" && stored.status === "posted" ? { ...stored, ...arrivedForReturn(stored, await purchasesService.receivedBatches(companyId, stored)) } : stored;
   const scoped = shell.allBranches ? warehouses : warehouses.filter((w) => shell.branches.some((b) => b.id === w.branchId));
   const current = currentBranchId(sp, shell.branches);
   // with an invoice: goods unless ?kind=price_credit; without one: a credit note unless ?kind=goods (a goods return without an invoice)
@@ -42,9 +45,7 @@ async function NewReturn({ params, searchParams }: { params: Promise<{ companyId
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={invoice ? t("newTitleOf", { number: invoice.number ?? "" }) : kind === "goods" ? t("newGoodsTitle") : t("newCreditTitle")} intro={t("newIntro")} />
-      {invoice && invoice.status !== "posted" ? <Alert tone="warning">{t("notPosted")}</Alert>
-        // T013: received by notes: refused here, not after the person has written all of it
-        : invoice?.receiptMode === "later" ? <Alert tone="info">{tr("noReturns")}</Alert> : (
+      {invoice && invoice.status !== "posted" ? <Alert tone="warning">{t("notPosted")}</Alert> : (
         // T7-F fix 1: keyed on the invoice and kind the address names: another invoice's return on the kept-alive page starts from that invoice
         <ReturnForm key={`${invoiceId ?? ""}:${kind}`} companyId={companyId} invoice={invoice} kind={kind} suppliers={suppliers} taxes={taxes} warehouses={scoped}
           defaultWarehouseId={defaultWarehouseId(scoped, shell.branches, current)} place={place} defaultBranchId={documentBranchId(current, shell.branches)}

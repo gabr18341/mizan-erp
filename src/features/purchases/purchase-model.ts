@@ -3,7 +3,7 @@
 // percent a person types into the fraction the RPC stores, and plan a supplier payment the way the RPC would.
 import { parseUnits, roundDiv, unitsToFixed } from "@/lib/money/decimal-text";
 import { parseAmountInput } from "@/lib/money/parse";
-import type { ReceiptState } from "@/types/purchases";
+import type { ReceiptState, ReceivedBatch } from "@/types/purchases";
 
 const ZERO = BigInt(0);
 const ONE = BigInt(1);
@@ -188,6 +188,22 @@ export function lineWarehouse(line: { warehouseId?: string }, warehouses: { id: 
 export function returnWarehouses(inv: { lines: (Received["lines"][number] & { id: string; qty: number; factor: number })[]; returnedBase: Record<string, number> }): { id: string; name: string }[] {
   const all = [...new Map(inv.lines.map((l) => [l.warehouseId, l.warehouseName]))].map(([id, name]) => ({ id, name, left: inv.lines.some((l) => l.warehouseId === id && returnableQty(l, inv.returnedBase) > 0) }));
   return [...all.filter((w) => w.left), ...all.filter((w) => !w.left)].map(({ id, name }) => ({ id, name }));
+}
+
+/** T013: a row of the return of a purchase received by notes: one batch of one invoice line. */
+export const batchRow = (lineId: string, batchId: string | null) => (batchId ? `${lineId}:${batchId}` : lineId);
+/** What a row of the return form sends: the invoice's line and, when it has one, the batch. */
+export const returnedLine = (rowId: string): { originalLineId: string; batchId?: string } => {
+  const [originalLineId, batchId] = rowId.split(":");
+  return { originalLineId, ...(batchId ? { batchId } : {}) };
+};
+/**
+ * A purchase received by notes as the return form reads it: a row for each batch that arrived of a line, with what arrived of it as its quantity. What did not arrive is
+ * on no row: it is closed with a claim, not returned.
+ */
+export function arrivedForReturn<L extends { id: string; qty: number; factor: number; batchNo: string | null }>(inv: { lines: L[] }, batches: ReceivedBatch[]): { lines: L[]; returnedBase: Record<string, number> } {
+  const lines = inv.lines.flatMap((l) => batches.filter((b) => b.lineId === l.id).map((b) => ({ ...l, id: batchRow(l.id, b.batchId), qty: Number((b.received / (l.factor || 1)).toFixed(6)), batchNo: b.batchNo })));
+  return { lines, returnedBase: Object.fromEntries(batches.map((b) => [batchRow(b.lineId, b.batchId), b.returned])) };
 }
 
 // ------------------------------------------------------------------ a supplier payment's plan (decision D of 20270120000006)

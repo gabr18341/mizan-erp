@@ -6,7 +6,7 @@ import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import { negativeCash } from "@/lib/actions/negative-cash";
 import type { ActionResult } from "@/lib/actions/result";
 import type { Currency } from "@/types/purchases";
-import { money, qty } from "./format";
+import { day, money, qty } from "./format";
 
 export type PurchaseErrors = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; payments: Record<number, string>;
   /** the server's refusal these sentences say: its fix action travels with it (FixLink `refusal`) */
@@ -23,7 +23,7 @@ export function purchaseValues(e: Record<string, unknown>, currency: Currency = 
   for (const [k, v] of Object.entries(e)) {
     if (k === "field" || k === "code" || k === "errors") continue;
     if (typeof v !== "string" && typeof v !== "number") continue;
-    out[k] = MONEY.has(k) ? money(v, currency) : QTY.has(k) ? qty(v) : v;
+    out[k] = k === "note_date" ? day(String(v)) : MONEY.has(k) ? money(v, currency) : QTY.has(k) ? qty(v) : v;
   }
   return out;
 }
@@ -89,8 +89,8 @@ export function purchaseErrorsOf(tp: ErrorsTranslator, te: ErrorsTranslator, res
     // cost-leak guard of e2e/vouchers-db.spec.ts, the same mapping voucher-model.ts uses for stock vouchers (unit_cost -> cost)
     // T013: a line's own warehouse, apart from the document's
     const key = `${e.field === "unit_cost" ? "price" : e.field === "warehouse_id" && typeof e.line === "number" ? "line_warehouse" : e.field}.${e.code}`;
-    // T013: `reason` says why the lines are refused, where the code alone is the word an older page has for it (`draft`: only a saved invoice stands in the way)
-    const own = typeof e.reason === "string" ? [`${key}_${e.reason}${e.draft === true ? "_draft" : ""}`, `${key}_${e.reason}`].find((k) => tp.has(k)) : undefined;
+    // T013: `reason` says why the lines are refused, where the code alone is the word an older page has for it (`draft`: only a saved invoice stands in the way; `settled`: the claim that does was answered)
+    const own = typeof e.reason === "string" ? [`${key}_${e.reason}${e.draft === true ? "_draft" : e.settled === true ? "_settled" : ""}`, `${key}_${e.reason}`].find((k) => tp.has(k)) : undefined;
     if (own && Array.isArray(e.numbers)) values.numbers = e.numbers.join(", ");
     const text = own ? tp(own, values) : tp.has(key) ? tp(key, values) : fieldMessage(te, e.field, e.code, values);
     if (e.field === "payments" && typeof e.line === "number") add(out.payments, e.line, text);

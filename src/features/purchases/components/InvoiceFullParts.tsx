@@ -68,7 +68,6 @@ export function ReceiptModeFields({ later, arrival, errors, onChange }: {
       <RadioGroup legend={t("legend")} name="receipt-mode" value={later ? "later" : "immediate"} onChange={(v) => onChange({ later: v === "later" })}
         options={[{ value: "immediate", label: t("immediate") }, { value: "later", label: t("later") }]} errors={[errors.receipt_mode]} />
       <Text variant="meta">{t("laterHint")}</Text>
-      <Text variant="meta">{t("notYet")}</Text>
       {later ? <DateInput label={t("expected")} value={arrival} onChange={(v) => onChange({ arrival: v })} messages={ui.date} hint={t("expectedHint")} error={errors.expected_arrival_date} /> : null}
     </Stack>
   );

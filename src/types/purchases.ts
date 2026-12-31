@@ -133,12 +133,18 @@ export type StoredPurchase = {
 
 export type PriceSuggestion = { item_id: string; unit_id: string; old_cost: number; new_cost: number; current_price: number | null; price_currency: Currency; margin_pct: number | null };
 
+/** T013: what came in of an invoice line in one batch (null: the item keeps none), and what of it went back; base quantities */
+export type ReceivedBatch = { lineId: string; batchId: string | null; batchNo: string | null; expiry: string | null; received: number; returned: number };
+/** T013: `claim_credit` is the credit note a supplier gives by accepting a claim: made and cancelled by the claim's settlement */
+export type ReturnKind = "goods" | "price_credit" | "claim_credit";
 export type ReturnRow = {
-  id: string; number: string; kind: "goods" | "price_credit"; supplierId: string; supplierName: string; originalInvoiceId: string | null;
+  id: string; number: string; kind: ReturnKind; /** only a claim's credit note can be cancelled */ cancelled?: boolean; supplierId: string; supplierName: string; originalInvoiceId: string | null;
   originalNumber: string | null; returnDate: string; currency: Currency; total: number;
 };
 export type ReturnLine = { lineNo: number; itemName: string; unitName: string; qty: number; unitCost: number; taxAmount: number; lineTotal: number; batchNo: string | null };
 export type ReturnDetail = ReturnRow & {
+  /** T013: the claim whose acceptance it is */
+  claim?: { id: string; number: string } | null;
   /** M7: the supplier's tax number and registration as the return shows them (snapshot first); supplierName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
   branchId: string; subtotal: number; discountTotal: number;

@@ -4,7 +4,7 @@ import type { AccountRow, MappingRow } from "@/types/accounting";
 
 /** The 27 system keys in the order of the chart (accounts.system_key check). */
 export const MAPPING_KEYS = [
-  "cash", "bank_default", "ar", "inventory", "goods_in_transit", "purchases_in_transit", "inventory_undelivered", "employee_advances", "tax_input", "interbranch",
+  "cash", "bank_default", "ar", "inventory", "goods_in_transit", "purchases_in_transit", "inventory_undelivered", "employee_advances", "tax_input", "interbranch", "supplier_claims",
   "ap", "tax_output", "salaries_payable", "opening_balance", "retained_earnings", "current_year_earnings",
   "sales", "sales_returns", "sales_discount", "fx_gain", "rounding", "cash_over_short",
   "cogs", "inventory_loss", "inventory_adjust", "fx_loss", "salaries_expense",
@@ -14,8 +14,8 @@ export const MAPPING_KEYS = [
 export const OWNER_KEYS: ReadonlySet<string> = new Set(["ar", "ap", "inventory"]);
 /** CC (R23): a cost key is mapped only by a holder of inventory.cost.view. */
 export const COST_KEYS: ReadonlySet<string> = new Set(["inventory", "cogs", "goods_in_transit", "inventory_loss", "inventory_adjust"]);
-/** The engine's own accounts never move: between branches, the goods sold and not delivered (T012), and those bought and not arrived (T013). */
-export const FIXED_KEYS: ReadonlySet<string> = new Set(["interbranch", "inventory_undelivered", "purchases_in_transit"]);
+/** The engine's own accounts never move: between branches, the goods sold and not delivered (T012), those bought and not arrived, and what is claimed from suppliers (T013). */
+export const FIXED_KEYS: ReadonlySet<string> = new Set(["interbranch", "inventory_undelivered", "purchases_in_transit", "supplier_claims"]);
 
 export type MappingAccess = "ok" | "owner" | "cost" | "fixed";
 
