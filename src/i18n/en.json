@@ -8553,11 +8553,11 @@
   },
   "closedSession": {
     "title": "Your session on this device was closed",
-    "text": "Nothing was saved, and what you typed is still on this page. Sign in in a new tab, then come back here and press save again.",
+    "text": "This press was not accepted because your session is over. What you typed is still on this page: sign in in a new tab, then come back here and press the same button again.",
     "signIn": "Sign in in a new tab",
     "stay": "Stay on the page",
     "backTitle": "You are signed in again",
-    "backText": "What you typed is still here. Press save again.",
+    "backText": "What you typed is still here. Press the same button again.",
     "goOn": "Carry on"
   },
   "auditLog": {

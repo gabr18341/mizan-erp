@@ -103,8 +103,16 @@ export async function proxy(request: NextRequest) {
     // T010: a form that was pressed stays with what was typed in it: its action runs (and refuses: nobody is signed in) and the answer says why (closed-watch.ts). A
     // redirect would throw the page away. Not the till: it asks /api/pos/session and says it itself (terminal.ts)
     if (request.method === "POST" && request.headers.has("next-action") && !pathname.startsWith("/pos/")) {
-      response.headers.set(CLOSED_HEADER, "1");
-      return applySession(response);
+      // Supabase Auth did not answer: nobody knows whether the session is over, so nothing says that it is, and the database judges the token as it came
+      if (hadSession && !ended) return applySession(response);
+      // PX-1: the answer writes no cookie, neither the cleared session nor the mark: Next draws the page again when the proxy hands an action a cookie, signed out, and the
+      // form is gone. The dead session leaves the browser with its next request that is no press (the dialog sends one at once: ClosedSessionDialog.tsx). The action never
+      // receives it, whatever the refusal was
+      for (const { name } of request.cookies.getAll()) if (isAuthCookie(name)) request.cookies.delete(name);
+      const stay = NextResponse.next({ request });
+      Object.entries(noCache).forEach(([k, v]) => stay.headers.set(k, v));
+      stay.headers.set(CLOSED_HEADER, "1");
+      return stay;
     }
     return applySession(NextResponse.redirect(url));
   }
