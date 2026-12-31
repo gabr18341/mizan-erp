@@ -23,6 +23,11 @@ const PRS = [
       "public.report_stock_slips", "public.report_stock_valuation", "public.unit_upsert", "public.warehouse_upsert"],
     created: ["private.order_line_refresh", "private.purchase_last_value_event", "private.purchase_receipt_refresh", "private.receipt_note_json", "private.receipt_reader",
       "public.receipt_load", "public.receipt_note_post", "public.receipt_note_reverse", "public.report_unreceived_purchases"] },
+  { n: 3, files: /^20270202\d{6}_/,
+    copied: ["private.purchase_last_value_event", "public.account_mapping_set", "public.branch_upsert", "public.opening_stock_undo", "public.purchase_invoice_cancel", "public.purchase_return_post",
+      "public.receipt_note_reverse", "public.report_purchases_summary", "public.report_tax"],
+    created: ["private.purchase_claim_settlement_issue", "private.purchase_currency_share", "private.purchase_value_spread", "private.purchase_value_unspread", "public.purchase_claim_cancel",
+      "public.purchase_claim_post", "public.purchase_claim_settle", "public.purchase_claim_settlement_cancel"] },
 ];
 
 function definition(text, name) {
@@ -68,6 +73,11 @@ function suspects(body, n) {
 const ON_PURPOSE = {
   // one more source in the list of the filter's sources: an arm of the CASE that stands there
   "2 public.report_stock_slips": ["branch: when 'receipt_note' then array['receipt_note']"],
+  // one source of days more, and the two become one row a line, the latest: the old query stands whole as the second arm of the union that the two marks close around it
+  "3 private.purchase_last_value_event": ["open: select distinct on (q.line_id) q.line_id, q.event_date, q.what from ( select cl.invoice_li",
+    "open: ) q order by q.line_id, q.event_date desc, q.what"],
+  // the price credit of a purchase received later has an arm of its own, before the one of an immediate purchase, which would share it by another rule
+  "3 public.purchase_return_post": ["branch: if v_inv.receipt_mode = 'later' then for r in select x from jsonb_array_elements(v_rows) x"],
 };
 
 const marks = [];
@@ -108,6 +118,22 @@ test("the backfill of 1144 is one text wherever it runs", () => {
   const every = [...all.flatMap((f) => blocks(read(f))), ...blocks(fs.readFileSync(path.join(dir, "..", "tests", "t13_later_state", "state.test.sql"), "utf8"))];
   assert.equal(every.length, 3);
   assert.equal(new Set(every).size, 1);
+});
+test("the backfill of 1156 is one text wherever it runs", () => {
+  const blocks = (s) => s.match(/^-- ==== BEGIN BACKFILL T13-1156 ====\n[\s\S]*?^-- ==== END BACKFILL T13-1156 ====$/gm) ?? [];
+  const every = [...all.flatMap((f) => blocks(read(f))), ...blocks(fs.readFileSync(path.join(dir, "..", "tests", "t13_claims", "account.test.sql"), "utf8"))];
+  assert.equal(every.length, 3);
+  assert.equal(new Set(every).size, 1);
+});
+// An immediate purchase and a return without an invoice post what they posted: only these five texts are replaced, and each keeps the old one for whoever is not `later`
+test("PR 3 replaces exactly five texts of purchase_return_post", () => {
+  const body = definition(read(all.find((x) => /^20270202000004_/.test(x))), "public.purchase_return_post");
+  const was = [...body.matchAll(/\/\*T13-3 was "([^"]*)"\*\/([\s\S]*?)\/\*<T13-3\*\//g)].map((m) => [m[1].trim().replace(/\s+/g, " "), m[2]]);
+  assert.equal(was.length, 5);
+  assert.match(was[0][0], /^-- a purchase received later: .* if v_inv\.receipt_mode = 'later' then raise exception .*'later_invoice'.* end if;$/);
+  assert.equal(was[0][1], "");
+  for (const [old, now] of was.slice(1, 4)) assert.equal(now, old.replace(/^if /, "if v_inv.receipt_mode is distinct from 'later' and "));
+  assert.deepEqual(was[4], ["'batch_id', v_ol.batch_id,", "'batch_id', case when v_inv.receipt_mode = 'later' then (v_line ->> 'batch_id')::uuid else v_ol.batch_id end,"]);
 });
 test("PR 1, file 2 changes functions alone: no table, column, policy, row or right but the new function's", () => {
   const f = all.find((x) => /^20270130000002_/.test(x)), text = read(f);

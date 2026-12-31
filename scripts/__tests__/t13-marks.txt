@@ -151,3 +151,46 @@ private.stock_doc_date_errors(p_company_id, g.wh, v_date, case when v_later then
 case when k.st = 'delivery_note' and not k.inn then sum(dl.remaining)
 +++ is
 case when (k.st = 'delivery_note' and not k.inn) or (k.st = 'receipt_note' and k.inn) then sum(dl.remaining)
+
+=== T13-3 public.receipt_note_reverse
+--- was
+      jsonb_build_array(jsonb_build_object('account_id', v_inv.transit_account_id, 'branch_id', v_n.branch_id, 'currency', 'SDG', case when v_diff > 0 then 'debit' else 'credit' end, abs(v_diff)),
+                        jsonb_build_object('account_key', 'inventory', 'branch_id', v_n.branch_id, 'currency', 'SDG', case when v_diff > 0 then 'credit' else 'debit' end, abs(v_diff))));
++++ is
+      (select jsonb_agg(x.l || jsonb_build_object('branch_id', v_n.branch_id, 'currency', 'SDG', case when x.dr > 0 then 'debit' else 'credit' end, abs(x.dr)) order by x.n)
+         from (values (1, jsonb_build_object('account_id', v_inv.transit_account_id), v_diff), (2, jsonb_build_object('account_key', 'inventory'), v_late - v_diff),
+                      (3, jsonb_build_object('account_key', 'cogs'), - v_late)) x(n, l, dr) where x.dr <> 0));
+
+=== T13-3 public.purchase_return_post
+--- was
+      -- a purchase received later: its returns and credit notes come with the next part of T013
+      if v_inv.receipt_mode = 'later' then
+        raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED',
+          detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'lines', 'code', 'stale', 'reason', 'later_invoice')))::text;
+      end if;
++++ is
+
+
+=== T13-3 public.purchase_return_post
+--- was
+if v_ol.id = any (v_seen) then
++++ is
+if v_inv.receipt_mode is distinct from 'later' and v_ol.id = any (v_seen) then
+
+=== T13-3 public.purchase_return_post
+--- was
+if coalesce(jsonb_typeof(v_line -> 'batch_id'), 'null') <> 'null' and (v_line ->> 'batch_id')::uuid is distinct from v_ol.batch_id then
++++ is
+if v_inv.receipt_mode is distinct from 'later' and coalesce(jsonb_typeof(v_line -> 'batch_id'), 'null') <> 'null' and (v_line ->> 'batch_id')::uuid is distinct from v_ol.batch_id then
+
+=== T13-3 public.purchase_return_post
+--- was
+if v_prior.q + v_base > v_ol.base_qty then
++++ is
+if v_inv.receipt_mode is distinct from 'later' and v_prior.q + v_base > v_ol.base_qty then
+
+=== T13-3 public.purchase_return_post
+--- was
+'batch_id', v_ol.batch_id,
++++ is
+'batch_id', case when v_inv.receipt_mode = 'later' then (v_line ->> 'batch_id')::uuid else v_ol.batch_id end,
