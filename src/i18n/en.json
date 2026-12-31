@@ -8780,6 +8780,7 @@
   "closedSession": {
     "title": "Your session on this device was closed",
     "text": "Nothing was saved, and what you typed is still on this page. Sign in in a new tab, then come back here and press save again.",
+    "textMaybe": "The answer to your earlier attempt did not arrive; it may have been recorded. What you typed is still on this page: sign in in a new tab, then come back here and press the same button again. It is never recorded twice.",
     "signIn": "Sign in in a new tab",
     "stay": "Stay on the page",
     "backTitle": "You are signed in again",

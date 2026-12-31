@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -18,6 +18,7 @@ import { CellInput, Select, TextInput } from "@/components/ui/inputs";
 import { Actions, Row, Stack, StickyBar } from "@/components/ui/layout";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 import { Text } from "@/components/ui/text";
+import { holdUnanswered } from "@/lib/actions/closed-watch";
 import { isStaleActionError } from "@/lib/actions/stale-action";
 import type { ActionResult } from "@/lib/actions/result";
 import { carryBranch } from "@/lib/branch/current-branch";
@@ -27,7 +28,7 @@ import { useNotify } from "@/lib/hooks/useNotify";
 import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import { choose, hasRest, openForm, reread, setParts } from "@/lib/inventory/receive-form";
+import { choose, hasRest, judges, openForm, reread, setParts } from "@/lib/inventory/receive-form";
 import { receiptHref, receiptParts, receiptsHref, restIn } from "@/lib/inventory/receipts";
 import type { ReceiptPart } from "@/lib/inventory/receipts";
 import type { PriceSuggestion } from "@/types/purchases";
@@ -43,9 +44,10 @@ const PriceSuggestions = lazyRetry(() => import("@/features/purchases/components
 /**
  * «استلم» (T013): what arrived of ONE warehouse of a purchase now, against a numbered note. Each line starts at all that is left of it; a line may arrive in several
  * units and batches. The server judges under the invoice's lock (the rest, the dates, the period) and says it on its line. What a colleague received meanwhile is read
- * again when the page gets the focus back and after a refusal: it lowers what is left and changes nothing else, never the warehouse (receive-form.ts).
+ * again when the page gets the focus back and after a refusal: what is left follows it, and no quantity on the screen, nor the warehouse (receive-form.ts).
  * A press sends what the screen shows. While its answer is awaited, or was lost, the form stands still, and the next press sends the SAME request again: the server gives
- * back the note it had made. So one intention is one note. No price is on this screen before the note, nor in what it was given; after it, the new sale prices for who
+ * back the note it had made. Only an answer that judges the request ends that: not one that says the session is over (the sign-in opens in another tab, and the page
+ * stays: it is not read again either, which would leave for the sign-in). So one intention is one note. No price is on this screen before the note, nor in what it was given; after it, the new sale prices for who
  * may change them.
  */
 function ReceiptFormBody({ companyId, load, today, warehouseId: asked, closed = null, prices, preview }: {
@@ -65,6 +67,8 @@ function ReceiptFormBody({ companyId, load, today, warehouseId: asked, closed = 
   const { refresh } = useSettledRefresh();
   const requestIds = useDocumentRequestId();
   const inFlight = useRef(false);
+  /** the last answer judged nothing (the session is over, no right to ask): reading the page again would throw it away with what is typed */
+  const unjudged = useRef(false);
   const nextKey = useRef(0);
   const [pending, setPending] = useState(false);
   const [form, setForm] = useState(() => openForm(load, asked));
@@ -102,7 +106,10 @@ function ReceiptFormBody({ companyId, load, today, warehouseId: asked, closed = 
   const typed = touched || lost !== null || deliveredBy.trim() !== "" || notes.trim() !== "";
 
   // a colleague may have received some of it meanwhile. Not while an answer is awaited or was lost: what was sent stays on the screen
-  useFocusRefresh(() => !inFlight.current && !lost && !done && !preview);
+  useFocusRefresh(() => !inFlight.current && !unjudged.current && !lost && !done && !preview);
+  // while it may have been recorded, the dialog of a closed session does not say that nothing was
+  const unsure = lost !== null;
+  useEffect(() => (unsure ? holdUnanswered() : undefined), [unsure]);
 
   function edited() { setErrors(NO_ERRORS); setProblem(null); }
   const change = (l: ReceiptLine, by: (parts: ReceiptPart[]) => ReceiptPart[]) => { edited(); setTouched(true); setForm((f) => setParts(f, f.chosen!, l.invoiceLineId, by)); };
@@ -143,6 +150,9 @@ function ReceiptFormBody({ companyId, load, today, warehouseId: asked, closed = 
       const res = await postReceiptAction(body);
       // the server had no answer from the database: as lost as one that did not reach the page
       if (!res.ok && res.code === "UNKNOWN" && (res.detail as { reason?: unknown } | undefined)?.reason === "network") throw new Error("lost");
+      const judged = judges(res);
+      unjudged.current = !judged;
+      if (judged) setLost(null);
       if (res.ok) {
         requestIds.reset();
         created(); // the note exists: receiving this purchase opens on what is left next time
@@ -157,7 +167,6 @@ function ReceiptFormBody({ companyId, load, today, warehouseId: asked, closed = 
         router.push(doc.href);
         return; // the button stays blocked while the page changes
       }
-      setLost(null);
       setSent(going.map((g) => g.invoiceLineId));
       if (!requestIds.refused(res)) {
         const said = say(res, going.map((g) => g.invoiceLineId));
@@ -165,7 +174,7 @@ function ReceiptFormBody({ companyId, load, today, warehouseId: asked, closed = 
         const named = Object.entries(said.lines).map(([n, text]) => { const l = all.find((x) => x.invoiceLineId === going[Number(n) - 1]?.invoiceLineId); return l ? `«${nameOf(l, locale)}»: ${text}` : text; });
         setRefusal({ text: named.length > 0 ? [...new Set(named)].join(" · ") : said.form ?? te("UNKNOWN"), of: res });
       }
-      refresh(); // what is left now
+      if (judged) refresh(); // what is left now
     } catch (err) {
       const stale = isStaleActionError(err);
       if (!stale) setLost(body);

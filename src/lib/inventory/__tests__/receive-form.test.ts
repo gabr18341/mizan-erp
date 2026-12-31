@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { fail, ok } from "@/lib/actions/result";
 import type { ReceiptLine, ReceiptLoad } from "@/types/receipt";
-import { choose, hasRest, openForm, reread, setParts } from "../receive-form";
+import { choose, hasRest, judges, openForm, reread, setParts } from "../receive-form";
 import { receiptParts } from "../receipts";
 
 const line = (id: string, left: number, ordered = 10): ReceiptLine => ({ invoiceLineId: id, lineNo: 1, itemId: `i-${id}`, code: id, nameAr: id, nameEn: null, unitId: "pc", units: [{ unitId: "pc", nameAr: "حبة", nameEn: null, factor: "1", allowsFractions: false }],
@@ -35,24 +36,44 @@ describe("which warehouse the form is on", () => {
 });
 
 describe("another read of the page", () => {
-  it("lowers what is left, and leaves every quantity on the screen, typed or filled in; one above what is left is marked", () => {
+  it("follows what is left down, and leaves every quantity on the screen, typed or filled in; one above what is left is marked", () => {
     let f = setParts(openForm(load({ W: { a: 10, c: 8 } }), "W"), "W", "a", (p) => [{ ...p[0], qty: "4" }]);
     f = reread(f, load({ W: { a: 6, c: 5 } }));
     expect(f.opened.W.lines.map((l) => [l.remaining, l.received])).toEqual([["6", "4"], ["5", "5"]]);
     expect(typed(f, "W")).toEqual({ a: ["4"], c: ["8"] });
     expect(f.opened.W.lines.map((l) => receiptParts(l, f.opened.W.parts[l.invoiceLineId]))).toEqual([[{ invoiceLineId: "a", unitId: "pc", qty: "4" }], "over"]);
   });
-  it("never raises what is left, nor a quantity, though a note was cancelled meanwhile; and what it lowered stays lowered", () => {
-    const f = reread(reread(openForm(load({ W: { a: 6 } }), "W"), load({ W: { a: 2 } })), load({ W: { a: 10 } }));
-    expect([f.opened.W.lines[0].remaining, typed(f, "W")]).toEqual(["2", { a: ["6"] }]);
+  it("what is left follows the server up as well, when a colleague cancelled a note; no quantity on the screen changes", () => {
+    const taken = reread(openForm(load({ W: { a: 6 } }), "W"), load({}));
+    expect(hasRest(taken.opened.W)).toBe(false);
+    const f = reread(taken, load({ W: { a: 10 } }));
+    expect([f.opened.W.lines[0].remaining, f.opened.W.lines[0].received, typed(f, "W")]).toEqual(["10", "0", { a: ["6"] }]);
+    expect(hasRest(f.opened.W)).toBe(true);
+    const cleared = reread(setParts(taken, "W", "a", (ps) => [{ ...ps[0], qty: "" }]), load({ W: { a: 10 } }));
+    expect(typed(cleared, "W")).toEqual({ a: [""] });
   });
   it("a line that is done stays on the screen with nothing left, so what a refusal said of it does not disappear", () => {
     const f = reread(openForm(load({ W: { a: 10, c: 8 } }), "W"), load({ W: { c: 8 } }));
     expect(f.opened.W.lines.map((l) => [l.invoiceLineId, l.received, l.remaining])).toEqual([["a", "10", "0"], ["c", "2", "8"]]);
     expect(hasRest(f.opened.W)).toBe(true);
   });
-  it("adds no line and no warehouse", () => {
+  it("a line that has something left again, though it had nothing when the warehouse was opened, comes with an empty quantity; no other warehouse is opened", () => {
     const f = reread(openForm(load({ W: { a: 10 } }), "W"), load({ W: { a: 10, z: 3 }, W3: { y: 1 } }));
-    expect([f.opened.W.lines.length, Object.keys(f.opened)]).toEqual([1, ["W"]]);
+    expect([typed(f, "W"), Object.keys(f.opened)]).toEqual([{ a: ["10"], z: [""] }, ["W"]]);
+  });
+  it("the warehouse the form is on had nothing left, and has again: its lines come, every quantity empty", () => {
+    const f = reread(openForm(load({ W2: { b: 7 } }), "W"), load({ W: { a: 10 }, W2: { b: 7 } }));
+    expect([f.chosen, Object.keys(f.opened), typed(f, "W")]).toEqual(["W", ["W"], { a: [""] }]);
+    expect(hasRest(f.opened.W)).toBe(true);
+  });
+});
+
+describe("which answer judges the request that was sent", () => {
+  it("a success, and a refusal of what it asks for", () => {
+    expect(judges(ok({}))).toBe(true);
+    for (const code of ["VALIDATION_FAILED", "NOT_FOUND", "PERIOD_CLOSED", "BATCH_REQUIRED", "DUPLICATE", "IN_USE"] as const) expect(judges(fail(code))).toBe(true);
+  });
+  it("not one given before the server looked for the note an earlier press made: it may be there", () => {
+    for (const code of ["NOT_AUTHENTICATED", "MFA_REQUIRED", "RATE_LIMITED", "UNKNOWN", "NOT_A_MEMBER", "INSUFFICIENT_PERMISSION", "BRANCH_OUT_OF_SCOPE", "SUBSCRIPTION_READ_ONLY"] as const) expect(judges(fail(code))).toBe(false);
   });
 });

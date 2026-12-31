@@ -1,8 +1,10 @@
 // What the receiving form holds between two reads of the page (T013). Pure. The rules (fix round 1 of PR 2):
 //  * the warehouse is the one the form was opened on, or the one the person chose. No read of the page changes it, and none fills in a quantity for another;
-//  * a warehouse is opened once, by the person: only then are its quantities filled in, at all that is left. What a later read says may lower what is left and nothing else:
-//    a quantity on the screen stays as it is, and is marked when it is now above what is left;
+//  * a warehouse is opened once, by the person: only then are its quantities filled in, at all that is left. What is left then follows every later read, down (a colleague
+//    received) and up (a note was cancelled); a quantity on the screen, typed or empty, never does: it stays, and is marked when it is above what is left;
+//  * a line that has goods again, and had none when the warehouse was opened, comes with an empty quantity;
 //  * a line that is done meanwhile stays, with nothing left of it: what the person sees, and what a refusal names, does not disappear.
+import type { ActionResult, ErrorCode } from "@/lib/actions/result";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import type { ReceiptLine, ReceiptLoad, ReceiptWarehouse } from "@/types/receipt";
 import { firstPart } from "./receipts";
@@ -29,19 +31,31 @@ export function openForm(load: ReceiptLoad, asked: string | null | undefined): R
   return first ? choose(none, load, first) : none;
 }
 
-/** A line after another read: what is left of it only falls (null = it is done, or its purchase is no longer in force). */
-function lowered(l: ReceiptLine, now: ReceiptLine | null): ReceiptLine {
+/** A line after another read: what is left of it is what the server says now (null = it is done, or its purchase is no longer in force). */
+function follow(l: ReceiptLine, now: ReceiptLine | null): ReceiptLine {
   if (!now) return { ...l, received: unitsToFixed(units(l.ordered) - units(l.short), 6).replace(/\.?0+$/, "") || "0", remaining: "0", remainingBase: "0" };
-  return units(now.remainingBase) < units(l.remainingBase) ? { ...l, received: now.received, short: now.short, remaining: now.remaining, remainingBase: now.remainingBase } : l;
+  return { ...l, received: now.received, short: now.short, remaining: now.remaining, remainingBase: now.remainingBase };
 }
 
 /** The page was read again. The chosen warehouse, the lines and everything typed stay. */
 export function reread(form: ReceiveForm, load: ReceiptLoad): ReceiveForm {
-  return { chosen: form.chosen, opened: Object.fromEntries(Object.entries(form.opened).map(([id, w]) => {
+  const opened = { ...form.opened };
+  // the form stands on a warehouse that had nothing to open, and has now
+  const back = load.warehouses.find((x) => x.warehouseId === form.chosen);
+  if (back && !opened[back.warehouseId]) opened[back.warehouseId] = { ...back, lines: [], parts: {} };
+  return { chosen: form.chosen, opened: Object.fromEntries(Object.entries(opened).map(([id, w]) => {
     const now = load.warehouses.find((x) => x.warehouseId === id);
-    return [id, { ...w, earliestDate: now?.earliestDate ?? w.earliestDate, lines: w.lines.map((l) => lowered(l, now?.lines.find((x) => x.invoiceLineId === l.invoiceLineId) ?? null)) }];
+    const more = (now?.lines ?? []).filter((x) => !w.parts[x.invoiceLineId]);
+    return [id, { ...w, earliestDate: now?.earliestDate ?? w.earliestDate,
+      lines: [...w.lines.map((l) => follow(l, now?.lines.find((x) => x.invoiceLineId === l.invoiceLineId) ?? null)), ...more],
+      parts: { ...w.parts, ...Object.fromEntries(more.map((l) => [l.invoiceLineId, [{ ...firstPart(l), qty: "" }]])) } }];
   })) };
 }
+
+/** Answers given before the server looks for the note an earlier press of the same request made (receipt_note_post: the session and the rights come first), or by no judge at all. */
+const UNJUDGED: readonly ErrorCode[] = ["NOT_AUTHENTICATED", "MFA_REQUIRED", "RATE_LIMITED", "UNKNOWN", "NOT_A_MEMBER", "INSUFFICIENT_PERMISSION", "BRANCH_OUT_OF_SCOPE", "SUBSCRIPTION_READ_ONLY"];
+/** Does this answer settle the request that was sent? Else what an earlier press of it recorded is still not known, and only the same request may go again. */
+export const judges = (res: ActionResult<unknown>): boolean => res.ok || !UNJUDGED.includes(res.code);
 
 /** Something is left to receive in this warehouse, as far as the form knows. */
 export const hasRest = (w: Pick<ReceiptWarehouse, "lines"> | undefined): boolean => !!w && w.lines.some((l) => units(l.remainingBase) > BigInt(0));
