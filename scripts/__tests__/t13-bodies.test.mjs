@@ -121,7 +121,7 @@ test("the backfill of 1144 is one text wherever it runs", () => {
 });
 test("the backfill of 1156 is one text wherever it runs", () => {
   const blocks = (s) => s.match(/^-- ==== BEGIN BACKFILL T13-1156 ====\n[\s\S]*?^-- ==== END BACKFILL T13-1156 ====$/gm) ?? [];
-  const every = [...all.flatMap((f) => blocks(read(f))), ...blocks(fs.readFileSync(path.join(dir, "..", "tests", "t13_claims", "account.test.sql"), "utf8"))];
+  const every = [...all.flatMap((f) => blocks(read(f))), ...blocks(fs.readFileSync(path.join(dir, "..", "tests", "t13_claims_who", "account.test.sql"), "utf8"))];
   assert.equal(every.length, 3);
   assert.equal(new Set(every).size, 1);
 });
