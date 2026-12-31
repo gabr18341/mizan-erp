@@ -8,6 +8,7 @@
 |---|---|
 | `/` | الصفحة بالعربية (`/ar` يُحوَّل إليه تحويلًا دائمًا) |
 | `/en` | الصفحة بالإنجليزية |
+| `/course` و`/en/course` | التسجيل في دورة أنظمة ERP. النموذج يُحفظ في قاعدة البيانات عبر `/api/course` (الإعداد: `docs/ops/marketing-course.md`) |
 | `/robots.txt` و`/sitemap.xml` | للفهرسة، مع روابط اللغتين |
 
 الصفحتان تُولَّدان ثابتتين وقت البناء (SSG). زر اللغة رابط عادي بين `/` و`/en`، فيعمل من دون JavaScript.
@@ -30,6 +31,8 @@
 | `SITE_URL` | الرابط الأساسي (canonical)، وخريطة الموقع، ومعاينات المشاركة | `https://mizan-erp-sd.com` |
 | `SIGNUP_URL` | أزرار «ابدأ مجاناً» | `https://app.mizan-erp-sd.com/signup` |
 | `WHATSAPP_NUMBER` | أزرار واتساب، بصيغة دولية (أي رمز غير رقمي يُتجاهل) | `966565950609` |
+
+متغيرات نموذج الدورة (بلا قيم افتراضية، ومن دونها تعرض الصفحة «التسجيل يفتح قريباً»): `COURSE_DB_URL` و`COURSE_DB_CA` و`TURNSTILE_SECRET_KEY` و`NEXT_PUBLIC_TURNSTILE_SITE_KEY`. التفاصيل في `docs/ops/marketing-course.md`.
 
 النطاق الرئيسي `mizan-erp-sd.com` (و`www` يُحوَّل إليه) مربوط بهذا المشروع، و`app.mizan-erp-sd.com` مربوط بمشروع التطبيق. سجلات DNS في Hostinger.
 

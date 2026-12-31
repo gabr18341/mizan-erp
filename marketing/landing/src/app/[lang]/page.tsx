@@ -13,6 +13,7 @@ import { WhatsApp } from "@/components/whatsapp";
 import { People } from "@/components/people";
 import { Pricing } from "@/components/pricing";
 import { Survey } from "@/components/survey";
+import { CourseBand } from "@/components/course-sections";
 import { Faq } from "@/components/faq";
 import { StructuredData } from "@/components/structured-data";
 import { Final } from "@/components/final";
@@ -52,6 +53,7 @@ export default async function Page({ params }: PageProps<"/[lang]">) {
         <People {...props} />
         <Pricing {...props} />
         <Survey {...props} />
+        <CourseBand lang={lang} />
         <Faq {...props} />
         <Final {...props} />
       </main>

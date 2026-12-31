@@ -1772,6 +1772,8 @@ a.mz-chart-parts__row:hover { background: var(--ice); }
 @media (min-width: 1024px) {
   .mz-topbar {
     display: flex; align-items: center; gap: var(--space-2); min-height: 64px; padding: var(--space-2) var(--space-8);
+    /* stays in view as the page scrolls: over what a page stacks inside itself, under the skip link (50), the lists and tips (60) and the notes (70) */
+    position: sticky; inset-block-start: 0; z-index: 30;
     background: var(--paper); border-block-end: 1px solid var(--rule);
   }
   .mz-topbar__field {
@@ -1805,4 +1807,13 @@ a.mz-chart-parts__row:hover { background: var(--ice); }
   .mz-app:not(.is-folded) .mz-topbar__field { max-width: 170px; }
   .mz-app:not(.is-folded) .mz-topbar .mz-rate:not(.mz-rate--none) .mz-rate__label:first-child { display: none; }
   .mz-app:not(.is-folded) .mz-topbar .mz-rate .mz-amount::before { content: "$\00a0"; }
+}
+/* the bar is sticky: a field focused, an anchor or a scrollIntoView stops below it (64px and a little air). The root's class is there only while
+   a shell with the bar is shown (AppShell): the till and the sign-in pages keep no room. */
+/* Chrome counts that room for what is already pinned in view too (the bar, the side menu) and moves the page under it on a focus: their parts give
+   the room back. The menu, a scroller of its own, keeps the same room, so inside it the two cancel. Its dialogs are left as they are. */
+@media screen and (min-width: 1024px) {
+  html.mz-topbar-page { scroll-padding-block-start: 72px; }
+  .mz-app .mz-sidebar { scroll-padding-block-start: 72px; }
+  .mz-app .mz-topbar *, .mz-app .mz-sidebar :not(dialog, dialog *) { scroll-margin-block-start: -72px; }
 }

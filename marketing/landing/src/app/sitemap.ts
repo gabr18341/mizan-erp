@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { aboutPath, contactPath, localePath, locales, tourPath, type Locale } from "@/i18n/dictionaries";
+import { aboutPath, contactPath, coursePath, localePath, locales, tourPath, type Locale } from "@/i18n/dictionaries";
 import { org, site } from "@/lib/site";
 
 export default function sitemap(): MetadataRoute.Sitemap {
@@ -7,6 +7,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const pages: { path: (l: Locale) => string; priority: number }[] = [
     { path: localePath, priority: 1 },
     { path: tourPath, priority: 0.8 },
+    { path: coursePath, priority: 0.8 },
     { path: aboutPath, priority: 0.7 },
     { path: contactPath, priority: 0.6 },
   ];
