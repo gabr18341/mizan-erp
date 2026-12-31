@@ -6,7 +6,7 @@ import { recordedAs, recordedUnder } from "@/lib/supabase/recorded";
 import { fail, ok, toActionError } from "@/lib/actions/result";
 import type { ActionResult, Warning } from "@/lib/actions/result";
 import type { DeliveryNote } from "@/types/delivery";
-import type { ReceiptNote } from "@/types/receipt";
+import type { ReceiptNote, RequestNote } from "@/types/receipt";
 import type { Database, Json } from "@/types/database";
 import type { ReportRpc } from "@/lib/inventory/reports";
 import { isAbsent, ITEM_IMAGE_BUCKET, itemImageExtension } from "@/lib/inventory/item-image";
@@ -548,6 +548,14 @@ export const stockRepo = {
     const { data, error } = await db.from("receipt_notes").select("id,number,status,client_request_id").eq("company_id", companyId).eq("invoice_id", invoiceId);
     if (error) readFailed("receipt requests", error);
     return (data ?? []).map((n) => ({ id: n.id, label: n.number, status: n.status, requestId: n.client_request_id }));
+  },
+  /** What a note holds, line by line: names and quantities, under RLS. */
+  async receiptGoods(companyId: string, noteId: string): Promise<RequestNote["goods"]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("receipt_note_lines").select("line_no,qty,items(name_ar,name_en),units(name_ar,name_en)").eq("company_id", companyId).eq("note_id", noteId).order("line_no").limit(200);
+    if (error) readFailed("receipt goods", error);
+    type Named = { name_ar: string; name_en: string | null } | null;
+    return (data ?? []).map((l) => { const [i, u] = [l.items as Named, l.units as Named]; return { nameAr: i?.name_ar ?? "", nameEn: i?.name_en ?? null, qty: plain(l.qty) ?? "0", unitAr: u?.name_ar ?? "", unitEn: u?.name_en ?? null }; });
   },
   /** One receipt paper of a purchase under RLS: who receives goods in the branch, or reads its purchases (T013). */
   async receiptNote(companyId: string, id: string): Promise<ReceiptNote | null> {

@@ -3,18 +3,18 @@ import { errorMessage, fieldMessage } from "@/lib/actions/error-message";
 import type { ErrorsTranslator } from "@/lib/actions/error-message";
 import type { ActionResult } from "@/lib/actions/result";
 import { isoToDisplay } from "@/lib/date/dates";
-import { NO_ERRORS } from "./no-errors";
-import type { DocErrors } from "./no-errors";
 import { isLineDateError, lineDateValues, PERIOD_CLOSED_DATE, PERIOD_CLOSED_ON } from "./doc-date";
 
-export { NO_ERRORS };
-export type { DocErrors };
 export type FieldErr = { field: string; code: string; line?: number; row?: number } & Record<string, unknown>;
 
 /** the extra keys of a field error as message values (fraction_base_qty: unit, qty, base_unit, base_qty) */
 export const valuesOf = (e: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(e).filter(([k, v]) => k !== "field" && k !== "code" && (typeof v === "string" || typeof v === "number"))) as Record<string, string | number>;
 
+export type DocErrors = { form: string | null; fields: Record<string, string>; lines: Record<number, string>; rows: Record<number, Record<string, string>>;
+  /** the server's refusal the form sentence says: its fix action travels with it (nav N3, ErrorAlert `refusal`) */
+  refusal?: ActionResult<unknown> | null };
+export const NO_ERRORS: DocErrors = { form: null, fields: {}, lines: {}, rows: {} };
 
 /**
  * What a screen tells the mapping about itself: `dateEditable` = the person can change the document's date here (an editor, or the

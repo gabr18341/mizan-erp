@@ -370,8 +370,8 @@ test("on paper, a later receipt says its purchase and what is left, no price", a
 // ---------------------------------------------------------------- what became of a request without an answer (P2-20, 21, 22), and the session's dialog (PX-10, 11, 12)
 type Sent = { requestId: string; lines: { qty: string }[] };
 /** What the server says of a request: `is` null = no note of it, a note, "down" = no clear answer. */
-type Became = { id: string; label: string; status: string } | null | "down";
-const NOTE = { id: "aaaaaaaa-0000-4000-8000-00000000000a", label: "GRN-MAIN-000099", status: "posted" };
+type Became = { id: string; label: string; status: string; goods: object[] } | null | "down";
+const NOTE = { id: "aaaaaaaa-0000-4000-8000-00000000000a", label: "GRN-MAIN-000099", status: "posted", goods: [{ nameAr: SUGAR, nameEn: null, qty: "3", unitAr: "كرتونة", unitEn: null }] };
 /** A signed-in member's form: its sends are lost, the session answers `session`, and the server's word on a request is `now.is`. */
 async function kept(page: Page, now: { is: Became }) {
   const asked: string[] = [];
@@ -430,7 +430,7 @@ test("a kept request cannot be let go while nobody knows, nor when it was record
   await expect(drop).toBeVisible();
   now.is = NOTE;
   await drop.click();
-  await expect(page.getByText(`لكن طلبك هذا سُجّل بالإذن ${NOTE.label}.`, { exact: false })).toBeVisible();
+  await expect(page.getByText(`لهذا الطلب إذناً مسجَّلاً: ${NOTE.label}، وفيه: ${SUGAR}: 3 كرتونة.`, { exact: false })).toBeVisible();
   await expect(drop).toHaveCount(0);
   await expect(qty).toBeDisabled();
   await send.click();
@@ -512,6 +512,8 @@ test("back on the page: the session's dialog opens only when the session is know
   answer = "slow";
   const cut = page.waitForEvent("requestfailed", { predicate: (r) => r.url().includes("/api/pos/session"), timeout: 6_000 });
   await back();
+  await expect.poll(() => asked).toBe(2);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur"))); // he turns to another window, maybe to sign in there
   await cut;
   await expect(dialog).toHaveCount(0);
   answer = "closed";
@@ -536,4 +538,40 @@ test("a lost answer, then the page is drawn again without a session: the dialog 
   const dialog = page.getByRole("dialog", { name: "أُغلقت جلستك على هذا الجهاز" });
   await expect(dialog).toContainText("وربما سُجّلت");
   await expect(dialog).toContainText("حدّث الصفحة");
+});
+
+// ---------------------------------------------------------------- fix round 1 of the follow-up: a slow line decides nothing
+test("back on the page over a slow line: it says that the figures are being read, reads them however late the answer; a late «signed out» is not acted on", async ({ page }) => {
+  await kept(page, { is: null });
+  await page.unroute("**/api/pos/session");
+  let status = 200;
+  await page.route("**/api/pos/session", async (r) => { await new Promise((x) => setTimeout(x, 4_500)); await r.fulfill({ status, json: { ok: status === 200 }, headers: { "cache-control": "private, no-store" } }).catch(() => {}); });
+  const back = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const word = page.getByTestId("receipt-figures");
+  await expect(word).toHaveCount(0);
+  const read = page.waitForRequest((r) => r.url().includes("_rsc") && r.url().includes("/design/receipts/receive"), { timeout: 10_000 });
+  await back();
+  await expect(word).toContainText("جارٍ تحديث");
+  await read;
+  await expect(word).toHaveCount(0);
+  status = 401;
+  await back();
+  await expect(word).toContainText("لم نستطع تحديث", { timeout: 10_000 });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the question at «تجاهل» is cut when the person turns to another window: the request stays, and it is said", async ({ page }) => {
+  const { drop, qty } = await kept(page, { is: null }), send = page.getByRole("button", { name: "استلم وأصدر الإذن" });
+  await send.click();
+  await expect(drop).toBeVisible();
+  await page.unroute("**/api/inventory/receipts/request?**");
+  await page.route("**/api/inventory/receipts/request?**", () => {}); // never answered
+  const cut = page.waitForEvent("requestfailed", { predicate: (r) => r.url().includes("receipts/request"), timeout: 6_000 });
+  const going = page.waitForRequest((r) => r.url().includes("receipts/request"));
+  await drop.click();
+  await going;
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await cut;
+  await expect(page.getByText("لم نستطع التأكد من أن الطلب لم يُسجَّل", { exact: false })).toBeVisible();
+  await expect(qty).toBeDisabled();
 });

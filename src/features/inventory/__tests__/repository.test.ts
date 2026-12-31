@@ -168,3 +168,19 @@ describe("receiptNotePost: an answer that is not the database's own is a lost on
     expect(await stockRepo.receiptNoteReverse(C, C, "x", C)).toEqual({ ok: false, code: "UNKNOWN" });
   });
 });
+
+// P2-20: «none of the purchase's notes is of this request» holds only when it is this purchase, in this company, that was looked into
+describe("the notes of a purchase and what is in one", () => {
+  it("reads one purchase of one company, each note with its request; its goods by name and quantity, no cost", async () => {
+    const calls: [string, ...unknown[]][] = [];
+    db.from.mockReturnValue(query({ data: [{ id: "n", number: "GRN-1", status: "posted", client_request_id: "r" }], error: null }, calls));
+    expect(await stockRepo.receiptRequests(C, "inv")).toEqual([{ id: "n", label: "GRN-1", status: "posted", requestId: "r" }]);
+    expect(db.from).toHaveBeenLastCalledWith("receipt_notes");
+    expect(calls.filter(([m]) => m === "eq")).toEqual([["eq", "company_id", C], ["eq", "invoice_id", "inv"]]);
+    calls.length = 0;
+    db.from.mockReturnValue(query({ data: [{ line_no: 1, qty: 6, items: { name_ar: "أرز", name_en: null }, units: { name_ar: "حبة", name_en: "pc" } }], error: null }, calls));
+    expect(await stockRepo.receiptGoods(C, "n")).toEqual([{ nameAr: "أرز", nameEn: null, qty: "6", unitAr: "حبة", unitEn: "pc" }]);
+    expect(calls.filter(([m]) => m === "eq")).toEqual([["eq", "company_id", C], ["eq", "note_id", "n"]]);
+    expect(String(calls.find(([m]) => m === "select")![1])).not.toMatch(/cost|amount|value/);
+  });
+});

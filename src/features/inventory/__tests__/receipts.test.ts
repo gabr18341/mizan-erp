@@ -67,11 +67,12 @@ describe("posting and cancelling a note", () => {
   });
   // P2-20: a kept request may be dropped only when the server proves that no note was made under it
   describe("what became of a request", () => {
+    const GOODS = { nameAr: "سكر", nameEn: null, unitAr: "حبة", unitEn: null };
     const seen = (id: string, requestId: string | null) => ({ id, label: `GRN-${id}`, status: "posted", requestId });
     const under = (rows: ReturnType<typeof seen>[], notes: { id: string }[] | undefined, more: Partial<StockRepo> = {}) =>
-      service({ receiptRequests: vi.fn().mockResolvedValue(rows), receiptLoad: vi.fn().mockResolvedValue(ok({ invoice: { id: U(3) }, notes })), ...more }).receiptUnder(U(1), U(3), U(2));
-    it("its note, by its number and where it stands", async () => {
-      expect(await under([seen("a", U(9)), { ...seen("b", U(2)), status: "reversed" }], [{ id: "a" }, { id: "b" }])).toEqual(ok({ recorded: { id: "b", label: "GRN-b", status: "reversed" } }));
+      service({ receiptRequests: vi.fn().mockResolvedValue(rows), receiptLoad: vi.fn().mockResolvedValue(ok({ invoice: { id: U(3) }, notes })), receiptGoods: vi.fn(async (_: string, id: string) => [{ ...GOODS, qty: id }]), ...more }).receiptUnder(U(1), U(3), U(2));
+    it("its note, by its number, where it stands and what is in it (another tab may have sent other quantities)", async () => {
+      expect(await under([seen("a", U(9)), { ...seen("b", U(2)), status: "reversed" }], [{ id: "a" }, { id: "b" }])).toEqual(ok({ recorded: { id: "b", label: "GRN-b", status: "reversed", goods: [{ ...GOODS, qty: "b" }] } }));
     });
     it("none: every note of the purchase was seen, and none is of this request", async () => {
       expect(await under([], [])).toEqual(ok({ recorded: null }));

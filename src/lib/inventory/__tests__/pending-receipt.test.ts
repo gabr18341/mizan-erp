@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReceiptNoteInput } from "@/types/receipt";
-import { askKept, findPending, watchKept } from "../kept-receipt";
+import { findPending } from "../kept-receipt";
 import { dropPending, heldId, hold, keepPending, release } from "../pending-receipt";
+import { askKept, watchKept } from "../request-note";
 
 const id = (n: number) => `aaaaaaaa-0000-4000-8000-00000000000${n}`;
 const [C, REQ, INV, W, W2, ME, OTHER, LINE, PC] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
@@ -100,7 +101,7 @@ describe("asking the server what became of a kept request", () => {
     const signals: AbortSignal[] = [], settle: ((r: Response) => void)[] = [];
     const send = ((_: string, i: RequestInit) => new Promise<Response>((done, no) => { signals.push(i.signal!); settle.push(done); i.signal!.addEventListener("abort", () => no(new Error("cut"))); })) as unknown as typeof fetch;
     const tell = vi.fn(), turn = (v: string) => { doc.visibilityState = v; doc.dispatchEvent(new Event("visibilitychange")); };
-    const stop = watchKept(ids, tell, doc as unknown as Document, send);
+    const win = new EventTarget(), stop = watchKept(ids, tell, doc as unknown as Document, send, win as unknown as Window);
     expect(signals).toHaveLength(1);
     turn("hidden");
     expect(signals[0].aborted).toBe(true);
@@ -111,6 +112,23 @@ describe("asking the server what became of a kept request", () => {
     expect(tell).toHaveBeenCalledWith(null);
     turn("hidden"); turn("visible");
     expect(signals).toHaveLength(2);
+    stop();
+  });
+  it("an answer that says nothing is no answer: not told, and asked again when the person is back; another window cuts it too", async () => {
+    const doc = Object.assign(new EventTarget(), { visibilityState: "visible" }), win = new EventTarget(), tell = vi.fn(), signals: AbortSignal[] = [];
+    let settle: (r: Response) => void = () => {};
+    const send = ((_: string, i: RequestInit) => new Promise<Response>((done, no) => { signals.push(i.signal!); settle = done; i.signal!.addEventListener("abort", () => no(new Error("cut"))); })) as unknown as typeof fetch;
+    const stop = watchKept(ids, tell, doc as unknown as Document, send, win as unknown as Window);
+    settle(Response.json({ ok: false }, { status: 500 }));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(tell).not.toHaveBeenCalled();
+    win.dispatchEvent(new Event("focus"));
+    expect(signals).toHaveLength(2);
+    win.dispatchEvent(new Event("blur"));
+    expect(signals[1].aborted).toBe(true);
+    win.dispatchEvent(new Event("focus"));
+    settle(Response.json({ ok: true, data: { recorded: null } }));
+    await vi.waitFor(() => expect(tell).toHaveBeenCalledWith(null));
     stop();
   });
 });
