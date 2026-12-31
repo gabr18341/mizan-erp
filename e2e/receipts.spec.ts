@@ -575,3 +575,69 @@ test("the question at «تجاهل» is cut when the person turns to another win
   await expect(page.getByText("لم نستطع التأكد من أن الطلب لم يُسجَّل", { exact: false })).toBeVisible();
   await expect(qty).toBeDisabled();
 });
+
+test("a phone without the newest browser parts (AbortSignal.any, .timeout): letting go and a second tab's press both end, and nothing hangs", async ({ page, context }) => {
+  await context.addInitScript(() => { Object.assign(AbortSignal, { any: undefined, timeout: undefined }); });
+  const now: { is: Became } = { is: null };
+  const a = await kept(page, now);
+  await a.qty.fill("4");
+  await a.send.click();
+  await expect(a.drop).toBeVisible();
+  const tab = await context.newPage(), b = await kept(tab, now);
+  await expect(b.held).toBeVisible();
+  await b.send.click();
+  await expect.poll(() => b.sent.length).toBe(1);
+  expect(b.sent[0].requestId).toBe(a.sent[0].requestId);
+  await a.drop.click();
+  await expect(a.qty).toBeEnabled();
+  await expect(a.qty).toHaveValue("8");
+});
+
+test("whatever breaks in the question about a request, it ends in a word and the form goes on", async ({ page }) => {
+  const { drop, qty, send, sent } = await kept(page, { is: null });
+  await send.click();
+  await expect(drop).toBeVisible();
+  await page.evaluate(() => { window.AbortController = class { constructor() { throw new TypeError("gone"); } } as unknown as typeof AbortController; });
+  await drop.click();
+  await expect(page.getByText("لم نستطع التأكد من أن الطلب لم يُسجَّل", { exact: false })).toBeVisible();
+  await expect(drop).toBeEnabled();
+  await expect(qty).toBeDisabled();
+  await send.click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toEqual(sent[0]);
+});
+
+test("«could not update» goes as soon as the figures are read again, whatever read them", async ({ page }) => {
+  const { qty, send } = await kept(page, { is: null });
+  await page.unroute("**/api/pos/session");
+  await page.route("**/api/pos/session", (r) => r.fulfill({ status: 503, body: "" }));
+  await page.route("**/design/receipts/**", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const answer = await route.fetch();
+    return route.fulfill({ response: answer, body: (await answer.text()).replace('"NOT_AUTHENTICATED"', '"VALIDATION_FAILED","detail":{"errors":[{"line":1,"field":"qty","code":"exceeds_remaining","ordered":20,"received":15,"short":0,"remaining":5}]}') });
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const word = page.getByTestId("receipt-figures");
+  await expect(word).toContainText("لم نستطع تحديث");
+  await qty.fill("7");
+  await expect(word).toBeVisible();
+  await send.click(); // refused, and the page is read again
+  await expect(page.getByTestId("receipt-refusal")).toBeVisible();
+  await expect(word).toHaveCount(0);
+});
+
+test("a request let go after another tab gave its id up is shared again: the next tab is told, and sends under it", async ({ page, context }) => {
+  const now: { is: Became } = { is: null };
+  const a = await kept(page, now);
+  await a.send.click();
+  await expect(a.drop).toBeVisible();
+  // the other tab's own press under the id was refused: that settles it there, not here
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("mizan-receipt-id")).forEach((k) => localStorage.removeItem(k)));
+  await a.drop.click();
+  await expect(a.qty).toBeEnabled();
+  const tab = await context.newPage(), b = await kept(tab, now);
+  await expect(b.held).toBeVisible();
+  await b.send.click();
+  await expect.poll(() => b.sent.length).toBe(1);
+  expect(b.sent[0].requestId).toBe(a.sent[0].requestId);
+});

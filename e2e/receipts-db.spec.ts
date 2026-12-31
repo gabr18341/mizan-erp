@@ -1039,3 +1039,38 @@ test("the server's refusal is said at once, whatever has not arrived of the page
   await expect(send).toBeEnabled();
   expect(await noteCount(w)).toBe(1);
 });
+
+test("reloaded over a slow line with a kept request: until it is back the form says so and the button is off; when its part cannot be had it says that, and the button tries again", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(180_000);
+  const w = await world(page);
+  const invoice = await boughtLater(w), here = `/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`;
+  const sent = await sentAndLost(page, w, invoice, "4");
+  const html = await (await page.request.get(here)).text();
+  const late: (() => Promise<void>)[] = [];
+  let mode: "hold" | "fail" | "go" = "hold";
+  await page.route("**/_next/static/chunks/**", (r) => {
+    if (mode === "go" || html.includes(r.request().url().split("/").pop()!.split("?")[0])) return r.continue();
+    if (mode === "fail") return r.abort();
+    late.push(() => r.continue().catch(() => {}));
+  });
+  const { qty, send } = receiving(page), said = page.getByTestId("receipt-restoring");
+  await page.reload();
+  await expect(said).toContainText("جارٍ استعادته", { timeout: 20_000 });
+  await expect(send).toBeDisabled();
+  await expect(qty).toBeDisabled();
+  mode = "go";
+  for (const go of late) await go();
+  await comesBackLocked(page, "4");
+  await expect(said).toHaveCount(0);
+  await expect(send).toBeEnabled();
+  mode = "fail";
+  await page.reload();
+  await expect(said).toContainText("لم نستطع استعادته", { timeout: 20_000 });
+  await expect(qty).toBeDisabled();
+  await expect(send).toBeEnabled();
+  mode = "go";
+  await send.click();
+  await comesBackLocked(page, "4");
+  expect([sent.length, await noteCount(w)]).toEqual([1, 1]);
+});

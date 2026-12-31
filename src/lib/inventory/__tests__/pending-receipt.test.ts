@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ReceiptNoteInput } from "@/types/receipt";
 import { findPending } from "../kept-receipt";
 import { dropPending, heldId, hold, keepPending, release } from "../pending-receipt";
-import { askKept, watchKept } from "../request-note";
+import { askKept, askKeptHere, watchKept } from "../request-note";
 
 const id = (n: number) => `aaaaaaaa-0000-4000-8000-00000000000${n}`;
 const [C, REQ, INV, W, W2, ME, OTHER, LINE, PC] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
@@ -130,5 +130,33 @@ describe("asking the server what became of a kept request", () => {
     settle(Response.json({ ok: true, data: { recorded: null } }));
     await vi.waitFor(() => expect(tell).toHaveBeenCalledWith(null));
     stop();
+  });
+  it("the form's own question always ends: by an answer, after 15 s, when the person leaves, when the form is gone, and when a part of the browser is missing", async () => {
+    const win = new EventTarget();
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
+    vi.stubGlobal("AbortSignal", class {}); // no .any, no .timeout
+    vi.useFakeTimers();
+    try {
+      const never = ((_: string, i: RequestInit) => new Promise((_done, no) => i.signal!.addEventListener("abort", () => no(new Error("cut"))))) as unknown as typeof fetch;
+      let stop = () => {};
+      const hand = (s: () => void) => { stop = s; };
+      expect(await askKeptHere(ids, hand, answer(200, { ok: true, data: { recorded: null } }))).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+      const late = askKeptHere(ids, hand, never);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(await late).toBeUndefined();
+      const left = askKeptHere(ids, hand, never);
+      win.dispatchEvent(new Event("blur"));
+      expect(await left).toBeUndefined();
+      const gone = askKeptHere(ids, hand, never);
+      stop();
+      expect(await gone).toBeUndefined();
+      vi.stubGlobal("AbortController", class { constructor() { throw new TypeError("gone"); } });
+      expect(await askKeptHere(ids, hand, never)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });

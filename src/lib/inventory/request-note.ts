@@ -13,13 +13,21 @@ export async function askKept(at: Ids, signal?: AbortSignal, send: typeof fetch 
     return undefined;
   }
 }
-/** One question, given up when the person leaves the page (session-ask.ts: why), after 15 s, or by `over` (the form is gone). */
-export async function askKeptHere(at: Ids, over: AbortSignal): Promise<RequestNote | null | undefined> {
-  const mine = new AbortController(), stop = onLeaving(() => mine.abort());
+/**
+ * One question, given up when the person leaves the page (session-ask.ts: why), after 15 s, or by the function handed to `hand` (the form is gone). It always ends, and
+ * whatever breaks in it is «not known»: a form waits for it. One controller for all the reasons (AbortSignal.any is too new for the phones in use).
+ */
+export async function askKeptHere(at: Ids, hand: (stop: () => void) => void, send?: typeof fetch): Promise<RequestNote | null | undefined> {
+  let end = () => {};
   try {
-    return await askKept(at, AbortSignal.any([mine.signal, over, AbortSignal.timeout(15_000)]));
+    const mine = new AbortController(), cut = () => mine.abort(), left = onLeaving(cut), timer = setTimeout(cut, 15_000);
+    end = () => { clearTimeout(timer); left(); };
+    hand(cut);
+    return await askKept(at, mine.signal, send);
+  } catch {
+    return undefined;
   } finally {
-    stop();
+    end();
   }
 }
 /** Asks now, and again whenever the person comes back to the page, until it is known. Cut when they leave it. */
@@ -35,7 +43,7 @@ export function watchKept(at: Ids, tell: (recorded: RequestNote | null) => void,
     known = true;
     tell(was);
   };
-  const back = () => void look();
+  const back = () => void look().catch(() => {});
   back();
   const stay = onLeaving(cut, win, doc);
   doc.addEventListener("visibilitychange", back);

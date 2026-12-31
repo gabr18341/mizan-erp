@@ -3911,7 +3911,9 @@
         "warehouseEmpty": "Nothing of this invoice is left to receive in the warehouse you opened.",
         "chooseFirst": "The goods of this invoice are for more than one warehouse. Choose the one you are receiving into now.",
         "otherWarehouse": "Receive into another warehouse",
-        "pickWarehouse": "Choose the warehouse"
+        "pickWarehouse": "Choose the warehouse",
+        "restoring": "An earlier receipt request is kept in this window and is being brought back. Nothing is sent before that.",
+        "notRestored": "An earlier receipt request is kept in this window and could not be brought back. Press “Receive and issue the note” to try again: nothing is sent before that."
       },
       "warning": {
         "EXPIRED_ON_ARRIVAL": "“{item}” arrived expired ({expiry_date}) and is in stock.",

@@ -111,6 +111,8 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
   const [looked, setLooked] = useState(false);
   /** something is kept there: the form stands still until it is read. `picked`: the person chose this warehouse now */
   const [reading, setReading] = useState<{ id: string | null; picked: boolean } | null>(null);
+  /** it could not be read; the next press tries again */
+  const [unread, setUnread] = useState(false);
   const inBrowser = useSyncExternalStore(never, () => true, () => false);
   const kept = (warehouseId: string | null) => !!userId && keptKeys(tabStore(), { companyId, invoiceId: load.invoiceId, warehouseId }).length > 0;
   function fill(b: Partial<ReceiptNoteInput>) { setDate(b.noteDate ?? today); setDeliveredBy(b.deliveredBy ?? ""); setNotes(b.notes ?? ""); }
@@ -128,7 +130,7 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
     } else if (picked) setForm((f) => choose(f, taken, id!));
     setReading(null);
   });
-  const notRead = useEffectEvent(() => setProblem(te("network")));
+  const notRead = useEffectEvent(() => { setUnread(true); setProblem(te("network")); });
   useEffect(() => {
     if (!reading) return;
     let here = true;
@@ -166,7 +168,7 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
   const typed = touched || lost !== null || deliveredBy.trim() !== "" || notes.trim() !== "";
 
   // a colleague may have received some of it meanwhile. Not while an answer is awaited or was lost: what was sent stays on the screen
-  const figures = useFocusRefresh(() => !!userId && !inFlight.current && !unjudged.current && !lost && !conflict && !done && !preview, () => { unjudged.current = true; });
+  const figures = useFocusRefresh(() => !!userId && !inFlight.current && !unjudged.current && !lost && !conflict && !done && !preview, () => { unjudged.current = true; }, taken);
   // while it may have been recorded, the dialog of a closed session does not say that nothing was
   const unsure = lost !== null;
   useEffect(() => (unsure ? holdUnanswered() : undefined), [unsure]);
@@ -177,9 +179,9 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
     return watchKept(lost, setFound);
     // `held`: another tab had this id judged since
   }, [lost, userId, pending, held]);
-  const gone = useRef<AbortController>(null);
-  useEffect(() => { const c = (gone.current = new AbortController()); return () => c.abort(); }, []);
-  const ask = (at: { companyId: string; invoiceId: string; requestId: string }) => askKeptHere(at, gone.current!.signal);
+  const stopAsking = useRef(() => {});
+  useEffect(() => () => stopAsking.current(), []);
+  const ask = (at: { companyId: string; invoiceId: string; requestId: string }) => askKeptHere(at, (stop) => { stopAsking.current = stop; });
   /** the form opens on what is left of the warehouse, once the page is read again */
   function openAnew(at: string, said: string) {
     notify.success(said);
@@ -231,7 +233,7 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
     if (inFlight.current || conflict) return;
     if (reopen || (!lost && (!warehouse || !usable))) return;
     edited();
-    if (reading) return setReading({ ...reading }); // it could not be read: nothing else goes before it is
+    if (reading) { setUnread(false); return setReading({ ...reading }); } // it could not be read: nothing else goes before it is
     setRefusal(null);
     let body = lost;
     if (!body) {
@@ -368,6 +370,7 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
         </Alert>
       ) : null}
       {held && held !== ids[form.chosen ?? ""] && usable && !still && !met ? <Alert tone="warning"><span data-testid="receipt-held">{t("form.heldElsewhere")}</span></Alert> : null}
+      {reading ? <Alert tone="warning"><span data-testid="receipt-restoring">{t(unread ? "form.notRestored" : "form.restoring")}</span></Alert> : null}
       {lost && !pending ? (
         <Alert tone="warning" action={found === null ? <Button type="button" variant="ghost" pending={dropping} pendingLabel={t("form.dropping")} onClick={drop}>{t("form.drop")}</Button> : undefined}>
           {found ? t("form.lostRecorded", { number: found.label, state: found.status, goods: found.goods.map((g) => `${nameOf(g, locale)}: ${fmtNum(g.qty)} ${nameOf({ nameAr: g.unitAr, nameEn: g.unitEn }, locale)}`).join(locale === "ar" ? "، " : ", ") }) : found === null ? t("form.lostAbsent") : noRight ? t("form.lostNoRight", { why: noRight }) : t("form.lost")}
@@ -423,7 +426,7 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
         </Stack>
       </Card>
       {figures ? <Text variant="meta" testId="receipt-figures">{t(figures === "reading" ? "form.figuresReading" : "form.figuresStale")}</Text> : null}
-      <StickyBar><Button variant="primary" type="submit" block pending={pending} disabled={dropping || conflict !== null} pendingLabel={t("form.submitting")}>{t("form.submit")}</Button></StickyBar>
+      <StickyBar><Button variant="primary" type="submit" block pending={pending} disabled={dropping || conflict !== null || (reading !== null && !unread)} pendingLabel={t("form.submitting")}>{t("form.submit")}</Button></StickyBar>
       </>) : (
         <Card>
           <Stack>

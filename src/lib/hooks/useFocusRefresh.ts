@@ -13,12 +13,13 @@ const SLOW = 1_000;
  * asked for first: without one the read would leave for the sign-in page with everything typed. When it is over nothing is read, `closed` is told, and the dialog of a
  * pressed form says it (ClosedSession.tsx). However late a good answer comes, the page is read; a late «signed out» is not acted on, for the person may have signed in
  * since. And the question is cut when they leave the page (session-ask.ts): its answer takes a dead session's cookie away, and may not come while they sign in elsewhere.
- * Returned, for the page to say it: `reading` = still on the way after a second; `stale` = it could not be read, and what the page shows may be old.
+ * Returned, for the page to say it: `reading` = still on the way after a second; `stale` = it could not be read, and what the page shows may be old. `shown` = the read
+ * the page shows: with another one, whatever asked for it, nothing is stale any more.
  */
-export function useFocusRefresh(when: () => boolean, closed?: () => void): "reading" | "stale" | null {
+export function useFocusRefresh(when: () => boolean, closed: () => void, shown: unknown): "reading" | "stale" | null {
   const { refresh, settling } = useSettledRefresh();
   const [session] = useState(() => sessionAsk());
-  const [now, setNow] = useState<"asking" | "stale" | null>(null);
+  const [now, setNow] = useState<"asking" | { stale: unknown } | null>(null);
   const [slow, setSlow] = useState(false);
   const back = useEffectEvent(async () => {
     if (!when()) return;
@@ -27,9 +28,9 @@ export function useFocusRefresh(when: () => boolean, closed?: () => void): "read
     // a press may have gone out while the answer was awaited
     if (!when()) return setNow(null);
     if (state === "in") { setNow(null); return refresh(); }
-    if (state === "unknown" || Date.now() - since > ASK_WITHIN) return setNow("stale");
+    if (state === "unknown" || Date.now() - since > ASK_WITHIN) return setNow({ stale: shown });
     setNow(null);
-    closed?.();
+    closed();
     window.dispatchEvent(new Event(CLOSED_EVENT));
   });
   useEffect(() => {
@@ -44,5 +45,5 @@ export function useFocusRefresh(when: () => boolean, closed?: () => void): "read
     const id = window.setTimeout(() => setSlow(true), SLOW);
     return () => { window.clearTimeout(id); setSlow(false); };
   }, [busy]);
-  return busy ? (slow ? "reading" : null) : now === "stale" ? "stale" : null;
+  return busy ? (slow ? "reading" : null) : now && now.stale === shown ? "stale" : null;
 }
