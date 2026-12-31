@@ -3942,7 +3942,7 @@
           "invalid": "Not a valid date.",
           "future": "The receipt date is after today.",
           "before_invoice": "The receipt date is before the invoice date ({invoice_date}).",
-          "before_cost_change": "{what, select, expense {An expense was added} reversal {A receipt was cancelled} cost {The cost of these goods changed} other {The cost of these goods changed}} on {date}: use that day or a later one.",
+          "before_cost_change": "{what, select, expense {An expense was added} reversal {A receipt was cancelled} cost {The awaited quantity or the cost of these goods changed} other {The awaited quantity or the cost of these goods changed}} on {date}: use that day or a later one.",
           "required": "Enter the receipt date."
         },
         "invoice_line_id": {
@@ -7678,7 +7678,7 @@
         "stale_batch_not_received": "This batch did not arrive with this invoice: choose one from its receipt notes.",
         "stale_has_claims": "This invoice has claim {number}: cancel it first.",
         "stale_has_claims_settled": "Claim {number} was settled: cancel the settlement first, then the claim.",
-        "stale_before_cost_change": "{what, select, reversal {A receipt of this invoice was cancelled} other {The cost of these goods changed}} on {date}: use that day or a later one."
+        "stale_before_cost_change": "{what, select, reversal {A receipt of this invoice was cancelled} other {A quantity or a cost on this invoice changed}} on {date}: use that day or a later one."
       },
       "name": {
         "duplicate": "A supplier with the same name and phone exists."
@@ -7912,13 +7912,13 @@
           "future": "After today.",
           "before_invoice": "Before the invoice date ({invoice_date}).",
           "before_receipt": "Part of the goods arrived on {note_date} (note {number}): use that day or a later one.",
-          "before_cost_change": "{what, select, expense {An expense was added} reversal {A receipt was cancelled} other {The cost of these goods changed}} on {date}: use that day or a later one."
+          "before_cost_change": "{what, select, expense {An expense was added} reversal {A receipt was cancelled} other {The awaited quantity or the cost of these goods changed}} on {date}: use that day or a later one."
         },
         "settle_date": {
           "invalid": "Not a valid date.",
           "future": "After today.",
           "before_claim": "Before the claim’s date ({claim_date}).",
-          "before_cancel": "The last settlement of this claim was cancelled on {date}: use that day or a later one."
+          "before_cancel": "An earlier settlement of this claim was cancelled on {date}: use that day or a later one."
         },
         "amount": {
           "invalid": "Write an amount above zero.",

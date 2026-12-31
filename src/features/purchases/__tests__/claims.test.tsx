@@ -153,11 +153,19 @@ describe("the new refusals of the calls an older page knows", () => {
   it.each(langs)("a branch with an open claim names it (%s)", (l) => {
     expect(errorMessage(of(l, "errors"), fail("IN_USE", { field: "is_active", reason: "open_documents", kind: "claim_open", documents: ["CLM-4"] }))).toMatch(/CLM-4.*(سوِّها أو ألغِها أولاً|settle it or cancel it first)/);
   });
+  it("a date refused after a cancel says only what is known: an earlier answer, not the last one; a claim's cancel may have moved a quantity alone, on another item of the invoice", () => {
+    const said = (l: "ar" | "en") => [of(l, "purchases.claims.errors")("settle_date.before_cancel" as never, { date: "05/01/2027" }), of(l, "purchases.claims.errors")("claim_date.before_cost_change" as never, { what: "cost", date: "05/01/2027" }),
+      of(l, "purchases.errors")("lines.stale_before_cost_change", { what: "cost", date: "05/01/2027" })];
+    expect(said("ar")).toEqual(["أُلغيت تسوية سابقة لهذه المطالبة في 05/01/2027: اجعل التاريخ ذلك اليوم أو بعده.", "تغيّرت الكمية المنتظرة من هذه البضاعة أو تكلفتها في 05/01/2027: اجعل التاريخ ذلك اليوم أو بعده.",
+      "تغيّرت كمية أو تكلفة على هذه الفاتورة في 05/01/2027: اجعل التاريخ ذلك اليوم أو بعده."]);
+    expect(said("en")).toEqual(["An earlier settlement of this claim was cancelled on 05/01/2027: use that day or a later one.", "The awaited quantity or the cost of these goods changed on 05/01/2027: use that day or a later one.",
+      "A quantity or a cost on this invoice changed on 05/01/2027: use that day or a later one."]);
+  });
   it("the storekeeper's sentence of a changed cost names no claim, whatever the reason", () => {
     for (const [l, m] of langs) {
       const text = m.inventory.receipts.errors.note_date.before_cost_change;
       expect(text).not.toMatch(/مطالبة|claim/i);
-      for (const what of ["cost", "claim", "of_tomorrow"]) expect(of(l, "inventory.receipts.errors")("note_date.before_cost_change", { what, date: "03/01/2027" })).toMatch(/^(تغيّرت تكلفة هذه البضاعة|The cost of these goods changed)/);
+      for (const what of ["cost", "claim", "of_tomorrow"]) expect(of(l, "inventory.receipts.errors")("note_date.before_cost_change", { what, date: "03/01/2027" })).toMatch(/^(تغيّرت الكمية المنتظرة من هذه البضاعة أو تكلفتها|The awaited quantity or the cost of these goods changed) /);
     }
   });
 });
