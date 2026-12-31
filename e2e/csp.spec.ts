@@ -102,6 +102,6 @@ test.describe("signed-in pages (database)", () => {
     await expect(page).toHaveURL(/\/two-step/, { timeout: 20_000 });
     await enrollOnPage(page);
     await expect(page).toHaveURL(/\/admin$/, { timeout: 20_000 });
-    await clean(page, read, "/admin", () => expect(page.getByRole("heading", { name: "الشركات والاشتراكات" })).toBeVisible());
+    await clean(page, read, "/admin", () => expect(page.getByRole("heading", { name: "إدارة المنصة" })).toBeVisible());
   });
 });

@@ -68,6 +68,14 @@ html[lang=ar] .w{padding-block:.16em .46em;margin-block:-.16em -.46em}
 .ld-done .loader{display:none}
 .loader svg{width:120px;height:120px}
 .loader .stroke{fill:none;stroke:var(--gold);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+/* the scale weighs while the page loads: CSS alone, so it moves before any script arrives. Origins are in the drawing's units. */
+.ld-beam,.ld-pan{animation:ld-rock .28s ease-in-out infinite alternate}
+.ld-beam{--ld-tilt:14deg;transform-origin:60px 40px}
+.ld-pan{--ld-tilt:-14deg}
+.ld-pan-l{transform-origin:22px 40px}
+.ld-pan-r{transform-origin:98px 40px}
+.ld-done .loader *{animation:none}
+@keyframes ld-rock{from{transform:rotate(calc(var(--ld-tilt)*-1))}to{transform:rotate(var(--ld-tilt))}}
 
 /* cursor ring */
 .cursor{position:fixed;inset-block-start:0;inset-inline-start:0;width:16px;height:16px;margin:-8px 0 0 -8px;border:1.5px solid var(--gold);border-radius:0;pointer-events:none;z-index:90;opacity:0;transition:width .3s var(--ease),height .3s var(--ease),margin .3s var(--ease),background .3s}

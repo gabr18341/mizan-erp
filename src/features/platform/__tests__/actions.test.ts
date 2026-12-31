@@ -110,7 +110,7 @@ describe("platform actions", () => {
     // another admin extended since the page was read, or other months under the same id: the end now is said, and nothing is added
     for (const detail of [{ errors: [{ field: "expected_ends_at", code: "changed", ends_at: "2027-04-22T00:00:00Z" }] }, { errors: [{ field: "request_id", code: "conflict" }], kept: { subscription_ends_at: "2027-04-22T00:00:00Z" } }]) {
       repo.adminSubscriptionExtend.mockResolvedValue({ ok: false, code: "VALIDATION_FAILED", detail } as never);
-      expect(await adminExtendAction(press)).toMatchObject({ ok: false, detail: { recorded: { label: "2027-04-22", status: "extended" } } });
+      expect(await adminExtendAction(press)).toMatchObject({ ok: false, detail: { endsAt: "2027-04-22T00:00:00Z", recorded: { label: "2027-04-22", status: "extended" } } });
     }
     // any other refusal is its own
     repo.adminSubscriptionExtend.mockResolvedValue({ ok: false, code: "VALIDATION_FAILED", detail: { errors: [{ field: "plan_code", code: "required" }] } } as never);

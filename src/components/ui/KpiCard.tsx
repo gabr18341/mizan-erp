@@ -15,8 +15,8 @@ export function KpiCard({ label, value, unit, hint, href, tone, testId, icon, tr
   unit?: string;
   hint?: ReactNode;
   href?: string;
-  /** warn = needs attention (gold rule), not colour alone: the hint says why. */
-  tone?: "warn";
+  /** warn = needs attention (gold rule), bad = stopped (red rule), not colour alone: the hint says why. */
+  tone?: "warn" | "bad";
   testId?: string;
   /** A line icon in a tile beside the label (decorative). */
   icon?: IconName;
@@ -52,13 +52,13 @@ export function KpiCard({ label, value, unit, hint, href, tone, testId, icon, tr
       {spark && spark.length > 1 ? <Spark values={spark} /> : null}
     </>
   );
-  const cls = `mz-kpi${tone === "warn" ? " mz-kpi--warn" : ""}${href ? " mz-kpi--link" : ""}`;
+  const cls = `mz-kpi${tone ? ` mz-kpi--${tone}` : ""}${href ? " mz-kpi--link" : ""}`;
   return href ? <NextLink className={cls} href={href}>{body}</NextLink> : <div className={cls}>{body}</div>;
 }
 
-/** The row of KpiCards: a list, so a screen reader says how many figures there are. */
-export function KpiGrid({ label, children }: { label: string; children: ReactNode }) {
-  return <section className="mz-kpis" aria-label={label}>{children}</section>;
+/** The row of KpiCards: a list, so a screen reader says how many figures there are. `pairs`: two beside each other on a phone (short counts). */
+export function KpiGrid({ label, pairs, children }: { label: string; pairs?: boolean; children: ReactNode }) {
+  return <section className={pairs ? "mz-kpis mz-kpis--pairs" : "mz-kpis"} aria-label={label}>{children}</section>;
 }
 
 /** The card's small trend line: time runs with the reading direction (the start of the line is the oldest), no axis, no labels. */

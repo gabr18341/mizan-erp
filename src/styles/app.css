@@ -1689,11 +1689,75 @@ a.mz-note__doc { text-decoration: underline; }
 .mz-note--error .mz-note__icon { background: var(--danger-tint); color: var(--danger); }
 .mz-note--warning { border-inline-start-color: var(--gold); }
 .mz-note--warning .mz-note__icon { background: var(--sand); color: var(--gold-ink); }
+/* Coming and going (only where motion is allowed; opacity and transform only): from the side the stack stands on and back out that way — the end
+   side on a desktop (left in Arabic, right in English), from above under the phone's bar. What leaves is a picture of the note (Notifications.tsx):
+   the note itself is off the page already; its words are drawn from data-words. */
+.mz-note { --mz-note-x: 0px; --mz-note-y: -8px; }
+@media (min-width: 1024px) {
+  .mz-note { --mz-note-x: 16px; --mz-note-y: 0px; }
+  [dir="rtl"] .mz-note { --mz-note-x: -16px; }
+}
+/* the slide moves a card past the side of the box, which scrolls up and down: without this it shows a scrollbar while a note comes or goes */
+.mz-notes { overflow-x: hidden; }
+.mz-notes .mz-note--gone { pointer-events: none; }
+.mz-note--gone [data-words]::before { content: attr(data-words); }
 @media (prefers-reduced-motion: no-preference) {
-  .mz-note { animation: mz-note-in 180ms ease-out; }
-  @keyframes mz-note-in { from { opacity: 0; } }
+  .mz-note { animation: mz-note-in 200ms cubic-bezier(0.2, 0, 0, 1); }
+  .mz-note.mz-note--gone { animation: mz-note-out 140ms ease-in forwards; }
+  @keyframes mz-note-in { from { opacity: 0; transform: translate(var(--mz-note-x), var(--mz-note-y)); } }
+  @keyframes mz-note-out { to { opacity: 0; transform: translate(var(--mz-note-x), var(--mz-note-y)); } }
 }
 /* what is wrong with a group of controls: it takes the focus as a field does */
 .mz-field-error:focus { outline: none; }
 .mz-field-error:focus-visible { box-shadow: var(--shadow-focus); }
 .mz-contents { display: contents; }
+
+/* ---------- the platform panel (/admin): counts two by two, the parts of a whole, filters as links, a day and its distance, a row's other actions ---------- */
+.mz-kpis--pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 640px) { .mz-kpis--pairs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .mz-kpis--pairs { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.mz-kpi--bad { border-inline-start-color: var(--danger); }
+
+.mz-chart-parts { display: flex; flex-direction: column; gap: var(--space-3); }
+.mz-chart-parts__bar { display: flex; gap: 2px; block-size: 20px; background: var(--paper); }
+.mz-chart-parts__part { flex: 0 1 0; min-inline-size: 4px; }
+.mz-chart-parts__part--main { background: var(--nile); }
+.mz-chart-parts__part--calm { background: var(--mist); }
+.mz-chart-parts__part--warn { background: var(--gold); }
+.mz-chart-parts__part--off { background: var(--muted); }
+.mz-chart-parts__part--bad { background: var(--danger); }
+.mz-chart-parts__list { list-style: none; margin: 0; padding: 0; }
+.mz-chart-parts__row { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; color: var(--ink); text-decoration: none; }
+.mz-chart-parts__list > li:not(:first-child) { border-block-start: 1px solid var(--rule); }
+a.mz-chart-parts__row:hover { background: var(--ice); }
+.mz-chart-parts__row:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-chart-parts__key { flex: none; inline-size: 12px; block-size: 12px; }
+.mz-chart-parts__value { margin-inline-start: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.mz-filterlinks { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.mz-filterlinks__link { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding-inline: var(--space-3); border: 1px solid var(--edge); background: var(--paper); color: var(--ink); text-decoration: none; }
+.mz-filterlinks__link:hover { background: var(--ice); }
+.mz-filterlinks__link:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-filterlinks__link[aria-current] { background: var(--nile); border-color: var(--nile); color: var(--on-nile); font-weight: 600; }
+.mz-filterlinks__count { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.mz-due { display: inline-flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.mz-due__note { font-size: 0.875rem; color: var(--muted); }
+.mz-due__note--soon { color: var(--gold-ink); font-weight: 600; }
+.mz-due__note--over { color: var(--danger); font-weight: 600; }
+
+.mz-more__btn { min-width: 44px; padding-inline: 10px; justify-content: center; }
+/* the browser centres a popover: the button's own place is set by the script (MoreMenu) */
+.mz-more { position: fixed; inset: auto; margin: 0; padding: 0; min-width: 200px; max-width: calc(100vw - 16px); list-style: none; background: var(--paper); color: var(--ink); border: 1px solid var(--edge); box-shadow: var(--shadow-nav); }
+.mz-more__item { display: flex; align-items: center; gap: var(--space-2); inline-size: 100%; min-height: 44px; padding: 0 var(--space-4); border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.mz-more__item:hover { background: var(--ice); }
+.mz-more__item:focus-visible { outline: 2px solid var(--nile-link); outline-offset: -2px; }
+.mz-more__item--danger { color: var(--danger); border-block-start: 1px solid var(--rule); }
+
+.mz-disclosure__title { display: flex; align-items: center; gap: var(--space-2); width: fit-content; min-height: 44px; color: var(--nile-link); cursor: pointer; }
+.mz-disclosure__title::before { content: "+"; font-weight: 600; }
+.mz-disclosure[open] .mz-disclosure__title::before { content: "\2212"; }
+.mz-disclosure__title::-webkit-details-marker { display: none; }
+.mz-disclosure__title:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.mz-disclosure__body { display: flex; flex-direction: column; gap: var(--space-4); }
+.mz-more__pair { display: inline-flex; align-items: center; gap: var(--space-2); }

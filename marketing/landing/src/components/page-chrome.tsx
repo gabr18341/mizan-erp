@@ -7,7 +7,15 @@ export function PageChrome() {
   return (
     <>
       <div className="loader" aria-hidden="true">
-        <svg viewBox="0 0 120 120"><path className="stroke ld" d="M60 22v74M24 96h72M22 40h76M22 40l-12 30h24zM98 40l-12 30h24z" /><circle cx="60" cy="22" r="5" fill="#C6601F" /></svg>
+        <svg viewBox="0 0 120 120">
+          <path className="stroke" d="M60 22v74M24 96h72" /><circle cx="60" cy="22" r="5" fill="#C6601F" />
+          {/* the beam rocks on the post; each pan turns back by as much, so it hangs straight (globals.css) */}
+          <g className="ld-beam">
+            <path className="stroke" d="M22 40h76" />
+            <path className="stroke ld-pan ld-pan-l" d="M22 40l-12 30h24z" />
+            <path className="stroke ld-pan ld-pan-r" d="M98 40l-12 30h24z" />
+          </g>
+        </svg>
       </div>
       <div className="cursor" aria-hidden="true"></div>
 
