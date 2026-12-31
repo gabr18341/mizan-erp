@@ -58,3 +58,14 @@ describe("purchase documents show the supplier as issued", () => {
     expect(await purchasesRepo.payment(C, "v1")).toMatchObject({ supplierName: "", partyIdentity: { taxNumber: null, commercialRegistration: null } });
   });
 });
+
+describe("an order whose items an invoice names (T013)", () => {
+  it("says so, and an order nobody invoiced does not: «عدّل الأمر» is offered on it alone", async () => {
+    db.tables.purchase_orders = [order()];
+    db.tables.purchase_order_lines = [{ id: "l1", item_id: "i", unit_id: "u", line_no: 1, qty: 1, unit_cost: 1, received_qty: 0 }];
+    db.tables.purchase_invoice_lines = [];
+    expect(await purchasesRepo.order(C, "o1")).toMatchObject({ invoiced: false });
+    db.tables.purchase_invoice_lines = [{ id: "p1", purchase_invoices: { status: "draft" } }];
+    expect(await purchasesRepo.order(C, "o1")).toMatchObject({ invoiced: true });
+  });
+});

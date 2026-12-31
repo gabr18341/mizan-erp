@@ -64,11 +64,11 @@ describe("each source leads to its document", () => {
   const PAGES: Record<string, string> = {
     opening_stock: "inventory/opening", opening_stock_undo: "inventory/opening", purchase_invoice: "purchases/invoices", purchase_return: "purchases/returns", sales_invoice: "sales/invoices", sales_return: "sales/returns",
     stock_adjustment: "inventory/write-offs", stock_adjustment_reversal: "inventory/write-offs", stock_count: "inventory/counts", stock_transfer: "inventory/transfers", stock_transfer_cancel: "inventory/transfers", stock_voucher: "inventory/issue-vouchers",
-    delivery_note: "inventory/deliveries",
+    delivery_note: "inventory/deliveries", receipt_note: "inventory/receipts",
   };
   it("the sources the migrations write are the ones known here and in report_stock_slips: a new one must be decided", () => {
     expect(writtenSources()).toEqual(Object.keys(PAGES).sort());
-    const known = /c_known constant text\[\] := array\[([^\]]+)\]/.exec(fs.readFileSync(path.resolve("supabase/migrations/20270126000005_delivery_reports.sql"), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))![1];
+    const known = /c_known constant text\[\] := array\[([^\]]+)\]/.exec(fs.readFileSync(path.resolve("supabase/migrations/20270131000005_receipt_reports.sql"), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))![1];
     expect([...known.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort()).toEqual(Object.keys(PAGES).sort());
   });
   it.each(Object.entries({ ...PAGES, pos_shift: "sales/pos-shifts" }))("%s", (sourceType, page) => {

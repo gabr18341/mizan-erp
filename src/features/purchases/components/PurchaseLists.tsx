@@ -9,6 +9,7 @@ import { countryName } from "@/lib/text/countries";
 import type { PartyCategory } from "@/types/party";
 import type { ApAgingRow, OrderRow, PurchaseInvoiceRow, ReturnRow, SupplierPaymentRow, SupplierRow } from "@/types/purchases";
 import { postedDueDate } from "../purchase-model";
+import { ReceiptBadge } from "./ReceiptBadge";
 import { day, money } from "./format";
 import { BranchEmpty } from "@/components/BranchNote";
 import type { BranchScope } from "@/lib/branch/list-scope";
@@ -40,9 +41,9 @@ export async function SuppliersTable({ companyId, rows, balances, back, branch, 
   );
 }
 
-export async function InvoicesTable({ companyId, rows, branch, scope, drafts = false }: { branch: string | null; scope?: BranchScope | null; companyId: string; rows: PurchaseInvoiceRow[]; drafts?: boolean }) {
+export async function InvoicesTable({ companyId, rows, branch, scope, drafts = false, unreceived = false }: { branch: string | null; scope?: BranchScope | null; companyId: string; rows: PurchaseInvoiceRow[]; drafts?: boolean; /** T013: the list of those still to receive */ unreceived?: boolean }) {
   const [t, ts] = await Promise.all([getTranslations("purchases.invoices"), getTranslations("purchases.status")]);
-  if (rows.length === 0) return <BranchEmpty scope={scope}>{drafts ? t("noDrafts") : t("empty")}</BranchEmpty>;
+  if (rows.length === 0) return <BranchEmpty scope={scope}>{drafts ? t("noDrafts") : unreceived ? t("noUnreceived") : t("empty")}</BranchEmpty>;
   return (
     <DataTable label={drafts ? t("drafts") : t("title")} rows={rows} rowKey={(r) => r.id} rowAttrs={(r) => ({ "data-testid": `pinv-${r.number ?? r.id}` })} columns={[
       { key: "number", header: t("number"), kind: "name", cell: (r) => <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${r.id}`, branch)}><bdi dir="ltr">{r.number ?? t("draft")}</bdi></Link> },
@@ -59,6 +60,8 @@ export async function InvoicesTable({ companyId, rows, branch, scope, drafts = f
       { key: "ref", header: t("supplierNo"), cell: (r) => (r.supplierInvoiceNo ? <bdi dir="ltr">{r.supplierInvoiceNo}</bdi> : "—") },
       { key: "total", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.total, r.currency)}</bdi> },
       { key: "status", header: t("status"), cell: (r) => <StatusBadge tone={tone(r.status)}>{ts(r.status)}</StatusBadge> },
+      // T013: only when one of them is received later
+      { key: "receipt", header: t("receipt"), hidden: !rows.some((r) => r.receipt), cell: (r) => (r.receipt ? <ReceiptBadge state={r.receipt} /> : "—") },
     ]} />
   );
 }

@@ -17,6 +17,12 @@ const PRS = [
     copied: ["public.audit_log_list", "public.purchase_invoice_cancel", "public.purchase_invoice_post", "public.purchase_invoice_save_draft", "public.purchase_return_post",
       "public.report_stock_slips", "public.role_override_set", "public.warehouse_upsert"],
     created: ["private.purchase_document_guard", "private.receipt_note_issue"] },
+  { n: 2, files: /^20270131\d{6}_/,
+    copied: ["private.apply_stock_move", "private.stock_count_figures", "public.account_mapping_set", "public.branch_upsert", "public.item_upsert", "public.purchase_invoice_cancel",
+      "public.purchase_invoice_post", "public.purchase_invoice_save_draft", "public.purchase_order_from_shortages", "public.purchase_order_save", "public.purchase_return_post",
+      "public.report_stock_slips", "public.report_stock_valuation", "public.unit_upsert", "public.warehouse_upsert"],
+    created: ["private.order_line_refresh", "private.purchase_last_value_event", "private.purchase_receipt_refresh", "private.receipt_note_json", "private.receipt_reader",
+      "public.receipt_load", "public.receipt_note_post", "public.receipt_note_reverse", "public.report_unreceived_purchases"] },
 ];
 
 function definition(text, name) {
@@ -59,7 +65,10 @@ function suspects(body, n) {
   return out;
 }
 /** The marked parts that wrap, branch or leave on purpose, with the reason. */
-const ON_PURPOSE = {};
+const ON_PURPOSE = {
+  // one more source in the list of the filter's sources: an arm of the CASE that stands there
+  "2 public.report_stock_slips": ["branch: when 'receipt_note' then array['receipt_note']"],
+};
 
 const marks = [];
 for (const { n, files, copied, created } of PRS) {
@@ -93,6 +102,12 @@ test("every replaced text and its replacement are the ones listed in t13-marks.t
   const at = path.join(here, "t13-marks.txt"), list = marks.join("\n");
   if (process.env.UPDATE_T13_MARKS === "1" && !process.env.CI) fs.writeFileSync(at, list);
   assert.equal(list, fs.readFileSync(at, "utf8"));
+});
+test("the backfill of 1144 is one text wherever it runs", () => {
+  const blocks = (s) => s.match(/^-- ==== BEGIN BACKFILL T13-1144 ====\n[\s\S]*?^-- ==== END BACKFILL T13-1144 ====$/gm) ?? [];
+  const every = [...all.flatMap((f) => blocks(read(f))), ...blocks(fs.readFileSync(path.join(dir, "..", "tests", "t13_later_state", "state.test.sql"), "utf8"))];
+  assert.equal(every.length, 3);
+  assert.equal(new Set(every).size, 1);
 });
 test("PR 1, file 2 changes functions alone: no table, column, policy, row or right but the new function's", () => {
   const f = all.find((x) => /^20270130000002_/.test(x)), text = read(f);

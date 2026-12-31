@@ -750,6 +750,24 @@
     "security_definer": true
   },
   {
+    "name": "receipt_load",
+    "args": "p_company_id uuid, p_invoice_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "receipt_note_post",
+    "args": "p_company_id uuid, p_note jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "receipt_note_reverse",
+    "args": "p_company_id uuid, p_note_id uuid, p_reason text, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "report_advances",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
@@ -931,6 +949,12 @@
   },
   {
     "name": "report_undelivered_sales",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_unreceived_purchases",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true

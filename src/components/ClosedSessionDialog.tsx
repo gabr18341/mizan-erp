@@ -13,12 +13,13 @@ import { sessionAsk } from "@/lib/actions/session-ask";
 const AT_OPENING = 3_000;
 
 /**
- * T010: this press was refused, what was typed is still on the page behind, and the sign-in opens in a new tab. When he comes back signed in the dialog says that he may
+ * T010: the session is over, what was typed is still on the page behind, and the sign-in opens in a new tab. When he comes back signed in the dialog says that he may
  * press again. A press refused in the meantime opens it anew. It does not say that nothing was saved: an earlier press, whose answer was lost, may have been recorded.
+ * `maybeSaved`: the form knows of such a press, and it is said (T013). Nor does it speak of a press: a page the person came back to opens it too (useFocusRefresh.ts).
  * PX-1: it asks about the session as soon as it opens: the answer to the press could not clear the dead session (proxy.ts), the answer to this question does.
  * It is cut when he leaves for another tab, there to sign in (session-ask.ts). `lost`: the page was drawn again without a session, so what was typed may be gone.
  */
-export function ClosedSessionDialog({ onClose, lost = false }: { onClose: () => void; lost?: boolean }) {
+export function ClosedSessionDialog({ onClose, lost = false, maybeSaved = false }: { onClose: () => void; lost?: boolean; maybeSaved?: boolean }) {
   const t = useTranslations("closedSession");
   const [back, setBack] = useState(false);
   const [session] = useState(() => sessionAsk());
@@ -40,7 +41,7 @@ export function ClosedSessionDialog({ onClose, lost = false }: { onClose: () => 
   return (
     <Dialog open onClose={onClose} title={t(back ? "backTitle" : "title")} closeLabel={t("stay")} tone={back ? "success" : "warning"} closeButton={false}>
       <Stack>
-        <Text>{t(back ? (lost ? "backLost" : "backText") : lost ? "lost" : "text")}</Text>
+        <Text>{t(back ? (lost ? "backLost" : "backText") : lost ? "lost" : maybeSaved ? "textMaybe" : "text")}</Text>
         {back ? <Button variant="primary" block onClick={onClose}>{t("goOn")}</Button> : (
           <>
             <Button variant="primary" block onClick={signIn}>{t("signIn")}</Button>

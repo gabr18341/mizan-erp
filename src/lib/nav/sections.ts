@@ -146,6 +146,8 @@ export function inventorySections(companyId: string, c: ShellPermissions): NavSe
     s("slips", "slips", "swap"),
     // T012: what was sold and is still in the warehouses; a cashier alone reads it from an invoice, not from the menu
     ...(c.deliveryPost || c.salesCreate || c.salesPost ? [s("deliveries", "deliveries", "truck")] : []),
+    // T013: what was bought and is still to arrive: the storekeeper's way in, and the purchases readers' (their page's own rule)
+    ...(canReadGoodsReceipts(c) ? [s("receipts", "receipts", "fileIn")] : []),
     // stock documents (T003 9b)
     ...(canOpenStock(c, "transfers") ? [s("transfers", "transfers", "truck"), s("writeOffs", "write-offs", "trash")] : []),
     // manual stock vouchers (side task SV)

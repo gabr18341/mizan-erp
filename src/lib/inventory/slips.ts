@@ -1,5 +1,5 @@
 // The stock slips (T011): a slip's address, the page's URL filters, and where each source document stands. Pure, server and client safe.
-import { canOpenStock, canReadDeliveries, canReadReturns } from "@/lib/nav/sections";
+import { canOpenStock, canReadDeliveries, canReadGoodsReceipts, canReadReturns } from "@/lib/nav/sections";
 import type { ShellPermissions } from "@/types/platform";
 import { SLIP_DIRECTIONS, SLIP_SOURCES } from "@/types/slip";
 import type { SlipDirection, SlipFilters, SlipKey, SlipRow, SlipSource } from "@/types/slip";
@@ -42,6 +42,7 @@ export function sourceHref(companyId: string, k: Pick<SlipKey, "sourceType" | "s
     case "opening_stock": case "opening_stock_undo": return to(canOpenStock(c, "opening") && m.allBranches, "inventory/opening");
     case "stock_voucher": return to(canOpenStock(c, "vouchers"), k.direction === "in" ? "inventory/receipt-vouchers" : "inventory/issue-vouchers");
     case "delivery_note": return to(canReadDeliveries(c), "inventory/deliveries");
+    case "receipt_note": return to(canReadGoodsReceipts(c), "inventory/receipts");
     default: return null;
   }
 }

@@ -3,6 +3,7 @@
 // percent a person types into the fraction the RPC stores, and plan a supplier payment the way the RPC would.
 import { parseUnits, roundDiv, unitsToFixed } from "@/lib/money/decimal-text";
 import { parseAmountInput } from "@/lib/money/parse";
+import type { ReceiptState } from "@/types/purchases";
 
 const ZERO = BigInt(0);
 const ONE = BigInt(1);
@@ -422,3 +423,7 @@ export function dueDateProblem(s: DueDateState, invoiceDate: string, today: stri
   if (s.dueDate < from) return "before";
   return s.dueDate > max ? "tooFar" : null;
 }
+
+/** T013: the word for how far a purchase received later has come. Nothing open: all of it, less than was invoiced, or nothing at all. */
+export const receiptWord = (r: ReceiptState): "none" | "partial" | "done" | "short" | "closed" =>
+  r.status !== "done" ? r.status : r.received === 0 ? "closed" : r.short > 0 ? "short" : "done";

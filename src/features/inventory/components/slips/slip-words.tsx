@@ -29,8 +29,8 @@ export async function slipWords() {
   const inOrder = (x: { nameAr: string; nameEn: string | null }) => nameOf(x, locale);
   return {
     t, locale, personName,
-    /** «إذن صرف», «إذن إضافة»; the paper of goods sold before is a delivery note (T012) */
-    kind: (s: Pick<SlipRow, "direction"> & Partial<Pick<SlipRow, "source">>) => t(s.source === "delivery_note" && s.direction === "out" ? "kind.delivery" : `kind.${s.direction}`),
+    /** «إذن صرف», «إذن إضافة»; the paper of goods sold before is a delivery note (T012), of goods bought before a receipt note (T013) */
+    kind: (s: Pick<SlipRow, "direction"> & Partial<Pick<SlipRow, "source">>) => t(s.source === "delivery_note" && s.direction === "out" ? "kind.delivery" : s.source === "receipt_note" && s.direction === "in" ? "kind.receipt" : `kind.${s.direction}`),
     source: (s: Pick<SlipRow, "source">) => t(`source.${s.source}`),
     warehouse: (s: SlipRow) => inOrder({ nameAr: s.warehouseNameAr, nameEn: s.warehouseNameEn }),
     party: (s: SlipRow) => (s.party ? inOrder(s.party) : null),

@@ -30,7 +30,7 @@ begin
   return next ok(e -> 'detail' -> 'errors' @> '[{"field":"account_id","code":"control_account"}]', 'no manual line: ' || e::text);
   e := public.opening_balances_validate(c, jsonb_build_array(jsonb_build_object('account_code', '1143', 'credit', 50)));
   return next ok(e::text like '%control_account%', 'no opening row: ' || e::text);
-  x := (public.account_upsert(c, jsonb_build_object('code', '1144', 'name_ar', 'مخزن آخر', 'type', 'asset', 'parent_id', tests.ca_code(c, '114'))) ->> 'id')::uuid;
+  x := (public.account_upsert(c, jsonb_build_object('code', '1148', 'name_ar', 'مخزن آخر', 'type', 'asset', 'parent_id', tests.ca_code(c, '114'))) ->> 'id')::uuid;
   e := tests.inv_err(format($q$select public.account_mapping_set(%L, 'inventory_undelivered', %L)$q$, c, x));
   return next is(e -> 'detail' -> 'errors', so, 'its key goes to no other account');
   e := tests.inv_err(format($q$select public.account_mapping_set(%L, 'inventory', %L)$q$, c, k));
@@ -90,7 +90,9 @@ declare
   c uuid := (tests.acc_new_company('dla3@x.test', 'other') ->> 'company')::uuid; n bigint; v_own uuid; i int;
 begin
   perform tests.as_postgres();
-  -- the company as it was before the release, with an account of its own under the code
+  -- the company as it was before the release (and before T013's 1144), with an account of its own under the code
+  delete from public.account_mappings where company_id = c and key = 'purchases_in_transit';
+  delete from public.accounts where company_id = c and system_key = 'purchases_in_transit';
   delete from public.account_mappings where company_id = c and key = 'inventory_undelivered';
   delete from public.accounts where company_id = c and system_key = 'inventory_undelivered';
   insert into public.accounts (company_id, parent_id, code, name_ar, type, normal_balance) values (c, tests.ca_code(c, '114'), '1143', 'مخزن الشمال', 'asset', 'debit') returning id into v_own;

@@ -16,7 +16,8 @@ run() { # tree url name
   { sed -e 's/^select \* from runtests.*//' -e '/^rollback;$/d' "$out/$3/bundle-$group.sql"; cat "$here/scripts/$sql"; echo 'rollback;'; } > "$out/$3.sql"
   psql "$2" -X -q -v ON_ERROR_STOP=1 -f "$out/$3.sql" 2>"$out/$3.err" > "$out/$3.raw" || { grep -v NOTICE "$out/$3.err" | head; exit 1; }
   local t12=()                       # the keys T012 added, for the two comparisons whose base is before it
-  [ "$sql" = db-purchase-compare.sql ] || t12=(-e 's/, "(reserved|available)": -?[0-9.]+//g' -e 's/"(reserved|available)": -?[0-9.]+, //g' -e 's/, "reserved_value": [0-9.]+//g' -e 's/"reserved_value": [0-9.]+, //g')
+  # and the one T013 added to the valuation beside the transfers' (0 here: the script buys nothing that is received later)
+  [ "$sql" = db-purchase-compare.sql ] && t12=(-e 's/, "purchases_in_transit_value": 0(\.00)?//g' -e 's/"purchases_in_transit_value": 0(\.00)?, //g') || t12=(-e 's/, "(reserved|available)": -?[0-9.]+//g' -e 's/"(reserved|available)": -?[0-9.]+, //g' -e 's/, "reserved_value": [0-9.]+//g' -e 's/"reserved_value": [0-9.]+, //g')
   sed -E -e 's/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/#/g' -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9:]+\.?[0-9]*\+[0-9:]+/T/g' -e 's/"request_hash": "[0-9a-f]+"/"request_hash": "h"/g' \
          "${t12[@]}" -e 's/"note": (null|\{[^}]*\}), //g' "$out/$3.raw" > "$out/$3.txt"
   grep -o 'cmp: .*' "$out/$3.err" || true

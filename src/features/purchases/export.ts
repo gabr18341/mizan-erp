@@ -4,7 +4,7 @@
 import type { CsvCell } from "@/lib/export/csv";
 import type { Tr } from "@/lib/export/route";
 import type { ApAging, PurchaseInvoiceRow, SupplierRow, SupplierStatement } from "@/types/purchases";
-import { invoiceDueShown } from "./purchase-model";
+import { invoiceDueShown, receiptWord } from "./purchase-model";
 
 /** The most suppliers the Excel export holds (the repository never pages past 10,000 rows): past it the file says so. */
 export const SUPPLIERS_EXPORT_CAP = 10_000;
@@ -31,10 +31,13 @@ export function apAgingTable(a: ApAging, w: { payables: Tr; reports: Tr; exports
 }
 
 /** The purchase invoices list, or its drafts (T009): the columns of the page, the supplier's own invoice date and the currency beside them. */
-export function purchaseInvoicesTable(rows: PurchaseInvoiceRow[], w: { invoices: Tr; status: Tr; exports: Tr }, today: string): ExportTable {
-  const header = [w.invoices("number"), w.invoices("date"), w.invoices("supplierDate"), w.invoices("due"), w.invoices("supplier"), w.invoices("supplierNo"), w.exports("currency"), w.invoices("total"), w.invoices("status")];
+export function purchaseInvoicesTable(rows: PurchaseInvoiceRow[], w: { invoices: Tr; status: Tr; exports: Tr; /** T013 */ receipt?: Tr }, today: string): ExportTable {
+  // T013: how far those received later have come, only when there is one, as on the page
+  const later = !!w.receipt && rows.some((r) => r.receipt);
+  const said = (r: PurchaseInvoiceRow) => (r.receipt && w.receipt ? w.receipt(receiptWord(r.receipt), { received: r.receipt.received, ordered: r.receipt.ordered }) : "");
+  const header = [w.invoices("number"), w.invoices("date"), w.invoices("supplierDate"), w.invoices("due"), w.invoices("supplier"), w.invoices("supplierNo"), w.exports("currency"), w.invoices("total"), w.invoices("status"), ...(later ? [w.invoices("receipt")] : [])];
   return { header, rows: rows.map((r): CsvCell[] => [{ text: r.number ?? "" }, isoDay(r.invoiceDate ?? r.createdAt), isoDay(r.supplierInvoiceDate), isoDay(invoiceDueShown(r, r.supplierTermsDays, today).date),
-    r.supplierName, { text: r.supplierInvoiceNo ?? "" }, r.currency, r.total, w.status(r.status)]) };
+    r.supplierName, { text: r.supplierInvoiceNo ?? "" }, r.currency, r.total, w.status(r.status), ...(later ? [said(r)] : [])]) };
 }
 
 /** One supplier's statement as the page's table: the opening line (carrying his code and name), each movement, the closing line. */

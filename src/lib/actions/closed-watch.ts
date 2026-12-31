@@ -43,3 +43,13 @@ export function watchClosed(win: Window & typeof globalThis): () => void {
   win.fetch = listening;
   return () => { if (win.fetch === listening) win.fetch = real; };
 }
+
+/** The presses on the screen whose answer never came (T013): one of them may have been recorded, so the dialog may not say that nothing was. */
+const waiting = new Set<symbol>();
+/** From now until the returned function is called. */
+export function holdUnanswered(): () => void {
+  const mine = Symbol();
+  waiting.add(mine);
+  return () => { waiting.delete(mine); };
+}
+export const unanswered = (): boolean => waiting.size > 0;

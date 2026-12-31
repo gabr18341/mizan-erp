@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CLOSED_EVENT, tellsClosed, watchClosed } from "../closed-watch";
+import { CLOSED_EVENT, holdUnanswered, tellsClosed, unanswered, watchClosed } from "../closed-watch";
 
 const page = (path = "/c1/purchases/invoices/new") => new URL(path, "https://app.test");
 const action = { method: "POST", headers: { "Next-Action": "a1" } };
@@ -54,5 +54,13 @@ describe("a press refused because the session is over (T010)", () => {
     expect(await hear(drawn(refused, {}))).toEqual([]);
     expect(await hear(drawn('1:{"ok":true}\n2:{"errors":{"NOT_AUTHENTICATED":"x"}}'))).toEqual([]);
     expect(await hear(drawn(refused), "/invite")).toEqual([]);
+  });
+  it("a form whose earlier press has no answer says so for as long as it has none: «nothing was saved» is not said then (T013)", () => {
+    expect(unanswered()).toBe(false);
+    const one = holdUnanswered(), two = holdUnanswered();
+    one(); one();
+    expect(unanswered()).toBe(true);
+    two();
+    expect(unanswered()).toBe(false);
   });
 });
