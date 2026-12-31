@@ -610,8 +610,8 @@ async function renewalRefused(page: Page) {
 /** The cookies of a storekeeper of the company, signed in on a device of their own. */
 async function storekeeper(page: Page, browser: Browser, w: World) {
   await page.goto(`/${w.id}/settings/members`);
-  await page.getByLabel("بريد العضو").fill(testEmail("keeper"));
-  await page.getByLabel("الدور").selectOption({ label: "أمين مخزن" });
+  await page.getByLabel("البريد الإلكتروني").fill(testEmail("keeper"));
+  await page.getByLabel("الدور").selectOption("storekeeper");
   await page.getByRole("checkbox", { name: "الفرع الرئيسي" }).check();
   await page.getByRole("button", { name: "أرسل الدعوة" }).click();
   const keeper = await (await browser.newContext()).newPage();
