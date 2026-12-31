@@ -28,13 +28,13 @@ declare
   v_o uuid := (tests.acc_new_company('ctl1o@x.test', 'other') ->> 'company')::uuid;
   v_w uuid := (tests.acc_new_company('ctl1w@x.test', 'wholesale') ->> 'company')::uuid;
 begin
-  return next is(tests.ca_flagged(v_s), '1131,1141,1143,1144,2111', 'supermarket: customers, inventory, suppliers');
-  return next is(tests.ca_flagged(v_o), '1131,1141,1143,1144,2111', 'other: the supermarket chart, same flags');
-  return next is(tests.ca_flagged(v_w), '1131,1133,1141,1143,1144,2111', 'wholesale: + 1133');
+  return next is(tests.ca_flagged(v_s), '1131,1141,1143,1144,1156,2111', 'supermarket: customers, inventory, suppliers');
+  return next is(tests.ca_flagged(v_o), '1131,1141,1143,1144,1156,2111', 'other: the supermarket chart, same flags');
+  return next is(tests.ca_flagged(v_w), '1131,1133,1141,1143,1144,1156,2111', 'wholesale: + 1133');
   return next is((select count(*)::int from public.accounts where company_id = v_o and code = '1133'), 0, 'a non-wholesale company has no 1133');
   return next is((select string_agg(activity_type || ':' || code, ',' order by activity_type collate "C", code collate "C")
                     from private.coa_templates where is_control),
-                 'supermarket:1131,supermarket:1141,supermarket:1143,supermarket:1144,supermarket:2111,wholesale:1131,wholesale:1133,wholesale:1141,wholesale:1143,wholesale:1144,wholesale:2111',
+                 'supermarket:1131,supermarket:1141,supermarket:1143,supermarket:1144,supermarket:1156,supermarket:2111,wholesale:1131,wholesale:1133,wholesale:1141,wholesale:1143,wholesale:1144,wholesale:1156,wholesale:2111',
                  'the template carries the flag on the same rows');
   return next is((select count(*)::int from public.accounts where company_id = v_s and is_control and (system_key is null or is_group)), 0,
                  'every control account of the supermarket chart is a system leaf');
@@ -236,7 +236,7 @@ begin
   perform public.account_upsert(v_c, jsonb_build_object('id', v_inv, 'is_control', false, 'name_ar', 'المخزن'));
   return next is((select is_control from public.accounts where id = v_inv), true, 'is_control:false in the payload is ignored');
   return next is((select name_ar from public.accounts where id = v_inv), 'المخزن', 'the name is still editable');
-  v_id := (public.account_upsert(v_c, jsonb_build_object('code', '1156', 'name_ar', 'حساب جديد', 'type', 'asset',
+  v_id := (public.account_upsert(v_c, jsonb_build_object('code', '1158', 'name_ar', 'حساب جديد', 'type', 'asset',
             'parent_id', tests.ca_code(v_c, '115'), 'is_control', true)) ->> 'id')::uuid;
   return next is((select is_control from public.accounts where id = v_id), false, 'is_control:true on create is ignored');
   perform public.account_upsert(v_c, jsonb_build_object('id', v_id, 'is_control', true));
@@ -335,9 +335,9 @@ begin
                            where c.id = a.company_id and c.activity_type = 'wholesale')));
   -- ==== END BACKFILL T003-CA ====
   get diagnostics v_upd = row_count;
-  return next is(tests.ca_flagged(v_w), '1131,1133,1139,1141,1143,1144,1147,2111', 'wholesale company: the four template rows + the accounts its ar / inventory mappings point at (R12)');
+  return next is(tests.ca_flagged(v_w), '1131,1133,1139,1141,1143,1144,1147,1156,2111', 'wholesale company: the four template rows + the accounts its ar / inventory mappings point at (R12)');
   return next is(tests.ca_flagged(v_s), '1131,1141,2111', 'non-wholesale: system accounts only; the hand-made 1133 is not touched');
-  return next is(tests.ca_flagged(v_e), '1131,1141,1143,1144,2111', 'wholesale with a moved 1133: that one is not flagged');
+  return next is(tests.ca_flagged(v_e), '1131,1141,1143,1144,1156,2111', 'wholesale with a moved 1133: that one is not flagged');
   -- a second run changes nothing and writes no audit row
   select count(*) into v_n1 from audit.log where company_id in (v_w, v_s, v_e);
   -- ==== BEGIN BACKFILL T003-CA ====
@@ -361,7 +361,7 @@ begin
   return next is(v_up2, 0::bigint, 'the second run updates no row');
   return next is(v_n2, v_n1, 'and writes no audit row');
   return next is(tests.ca_flagged(v_w) || '|' || tests.ca_flagged(v_s) || '|' || tests.ca_flagged(v_e),
-                 '1131,1133,1139,1141,1143,1144,1147,2111|1131,1141,2111|1131,1141,1143,1144,2111', 'flags unchanged');
+                 '1131,1133,1139,1141,1143,1144,1147,1156,2111|1131,1141,2111|1131,1141,1143,1144,1156,2111', 'flags unchanged');
   return next is((select is_control from public.accounts where id = tests.ca_code(v_w, '1132')), false, 'an edited ordinary account stays unflagged');
 end $$;
 
@@ -524,7 +524,7 @@ begin
   perform public.account_mapping_set(v_c, 'inventory', v_x);
   return next is(tests.acc_err(format($q$select public.account_mapping_set(%L, 'ar', %L)$q$, v_c, v_x)), v_ctl, 'inventory and ar cannot share one account');
   -- nothing was flagged by the refusals
-  return next is(tests.ca_flagged(v_c), '1131,1141,1143,1144,1148,2111', 'only the successful inventory mapping flagged an account');
+  return next is(tests.ca_flagged(v_c), '1131,1141,1143,1144,1148,1156,2111', 'only the successful inventory mapping flagged an account');
 end $$;
 
 -- ------------------------------------------------------------------ R12 guard (the statement between the GUARD markers of the migration)
@@ -569,7 +569,7 @@ begin
   end $$;
   -- ==== END GUARD T003-CA ====
   $g$;
-  delete from public.account_mappings where company_id = v_c and key in ('sales_discount', 'inventory_undelivered', 'purchases_in_transit');   -- 1143 (T012) and 1144 (T013) are control accounts of their own keys, younger than this guard
+  delete from public.account_mappings where company_id = v_c and key in ('sales_discount', 'inventory_undelivered', 'purchases_in_transit', 'supplier_claims');   -- 1143 (T012), 1144 and 1156 (T013) are control accounts of their own keys, younger than this guard
   select count(*) into v_n from audit.log where company_id = v_c;
   execute v_sql;
   return next is((select count(*) from audit.log where company_id = v_c), v_n, 'clean data: the guard passes and writes nothing');

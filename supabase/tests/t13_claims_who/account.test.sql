@@ -62,7 +62,8 @@ begin
     on conflict (company_id, key) where branch_id is null do nothing;
   end loop;
 end $$;
--- ==== END BACKFILL T13-1156 ====$b$;
+-- ==== END BACKFILL T13-1156 ====
+$b$;
 end $f$;
 create or replace function tests.test_cla_02_backfill()
 returns setof text language plpgsql as $t$

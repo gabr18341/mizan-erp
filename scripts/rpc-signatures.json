@@ -708,6 +708,30 @@
     "security_definer": true
   },
   {
+    "name": "purchase_claim_cancel",
+    "args": "p_company_id uuid, p_claim_id uuid, p_reason text, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_claim_post",
+    "args": "p_company_id uuid, p_claim jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_claim_settle",
+    "args": "p_company_id uuid, p_settle jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "purchase_claim_settlement_cancel",
+    "args": "p_company_id uuid, p_settlement_id uuid, p_reason text, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "purchase_invoice_cancel",
     "args": "p_company_id uuid, p_invoice_id uuid, p_reason text",
     "returns": "jsonb",

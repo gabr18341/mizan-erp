@@ -204,15 +204,15 @@ jobs:
           sed -n '/^-- ==== BEGIN BACKFILL T003-CA ====$/,/^-- ==== END BACKFILL T003-CA ====$/p' \
             "$RUNNER_TEMP/later/20261218000002_acc_control_accounts.sql" > "$RUNNER_TEMP/backfill-t003-ca.sql"
           grep -q '^update public.accounts a$' "$RUNNER_TEMP/backfill-t003-ca.sql"
-          # T013: 1144 is a control row of the chart since 20270131000001, which this backfill is older than: a company's own account of that code is not the template's
-          sed -i "s/and t.code = a.code and t.is_control$/and t.code = a.code and t.is_control and t.system_key is distinct from 'purchases_in_transit'/" "$RUNNER_TEMP/backfill-t003-ca.sql"
-          grep -q "purchases_in_transit" "$RUNNER_TEMP/backfill-t003-ca.sql"
+          # T013: 1144 and 1156 are control rows of the chart since 20270131000001 and 20270202000001, which this backfill is older than: a company's own account of such a code is not the template's
+          sed -i "s/and t.code = a.code and t.is_control$/and t.code = a.code and t.is_control and coalesce(t.system_key, '') not in ('purchases_in_transit', 'supplier_claims')/" "$RUNNER_TEMP/backfill-t003-ca.sql"
+          grep -q "'supplier_claims'" "$RUNNER_TEMP/backfill-t003-ca.sql"
           # the guard (also between markers) finds nothing to report on the upgraded data
           sed -n '/^-- ==== BEGIN GUARD T003-CA ====$/,/^-- ==== END GUARD T003-CA ====$/p' \
             "$RUNNER_TEMP/later/20261218000002_acc_control_accounts.sql" > "$RUNNER_TEMP/guard-t003-ca.sql"
-          # T012: 1143, and T013: 1144, are control accounts of their own keys, which this guard is older than; every other key on a control account still fails it
-          sed -i "s/^\( *\)case when m.key not in ('ar', 'ap', 'inventory') then m.key$/\1case when m.key in ('inventory_undelivered', 'purchases_in_transit') and a.system_key = m.key then null when m.key not in ('ar', 'ap', 'inventory') then m.key/" "$RUNNER_TEMP/guard-t003-ca.sql"
-          grep -q "purchases_in_transit" "$RUNNER_TEMP/guard-t003-ca.sql"
+          # T012: 1143, and T013: 1144 and 1156, are control accounts of their own keys, which this guard is older than; every other key on a control account still fails it
+          sed -i "s/^\( *\)case when m.key not in ('ar', 'ap', 'inventory') then m.key$/\1case when m.key in ('inventory_undelivered', 'purchases_in_transit', 'supplier_claims') and a.system_key = m.key then null when m.key not in ('ar', 'ap', 'inventory') then m.key/" "$RUNNER_TEMP/guard-t003-ca.sql"
+          grep -q "'supplier_claims'" "$RUNNER_TEMP/guard-t003-ca.sql"
           grep -q '^do \$\$$' "$RUNNER_TEMP/guard-t003-ca.sql"
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/guard-t003-ca.sql"
           # T003 Task CC: the cost-flag backfill of 20261218000005 is one UPDATE between its own markers, run again alone
