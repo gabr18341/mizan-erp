@@ -43,6 +43,7 @@ test("the rest is closed: the answer is lost, the dialog closed and opened again
   await expect(dialog.getByText("لن يُسجَّل مرتين", { exact: false })).toBeVisible({ timeout: 20_000 });
   await dialog.getByRole("button", { name: "رجوع" }).last().click();
   await expect(dialog).toBeHidden();
+  await expect(page.getByText("وربما سُجّل ما أرسلته", { exact: false })).toBeVisible(); // the page says it while the dialog is closed
   await page.getByRole("button", { name: "أغلق الباقي" }).click();
   await expect(dialog.getByLabel("ما لن يصل من أرز النيل")).toHaveValue("4");
   await dialog.getByRole("button", { name: "سجّل المطالبة" }).click();
@@ -175,10 +176,11 @@ test("the storekeeper sees that a part was closed, and nowhere a claim, a reason
   await expect(row).toContainText("6", { timeout: 20_000 });
   const cells = (await row.locator("td").allInnerTexts()).map((x) => /(?:^|\s)(\d+)(?:\s|$)/.exec(x.trim())?.[1]);
   expect(cells).toEqual(expect.arrayContaining(["10", "6", "3", "1"]));
-  expect(await keeper.locator("#main").textContent()).toContain("أُغلق");
+  await expect(keeper.locator("#main")).toContainText("أُغلق");
   // of the quantities, that a part was closed; and the reason of a refused date is a cost, not a claim
   await keeper.goto(`/${w.id}/inventory/receipts/new?invoice=${w.invoice}`);
   await expect(keeper.getByLabel(/^الكمية المستلمة أرز النيل/)).toHaveValue("1", { timeout: 20_000 });
+  await expect(keeper.locator("#main")).toContainText("أُغلق");
   const own = createClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "", { auth: { persistSession: false } });
   expect((await own.auth.signInWithPassword({ email, password: PASSWORD })).error).toBeNull();
   for (const t of ["purchase_claims", "purchase_claim_lines", "purchase_claim_settlements", "purchase_cost_spreads", "item_value_shifts", "purchase_returns", "purchase_line_costs"]) {

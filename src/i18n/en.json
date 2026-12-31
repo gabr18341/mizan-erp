@@ -7934,7 +7934,8 @@
         "notes": {
           "too_long": "The note is too long: 400 characters at most."
         }
-      }
+      },
+      "lostClosed": "No answer came from the server, and what you sent may have been recorded. Open the window and press again: it will not be recorded twice."
     }
   },
   "hr": {

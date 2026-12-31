@@ -23,7 +23,11 @@ const { claimErrorsOf } = await import("../components/claim-errors");
 const { purchaseErrorsOf } = await import("../components/purchase-errors");
 const { arrivedForReturn, returnableQty, returnedLine } = await import("../purchase-model");
 const { ReturnForm } = await import("../components/ReturnForm");
-const { CloseRestDialog, UndoDialog } = await import("../components/ClaimDialogs");
+const { useClaimRequests } = await import("../components/ClaimButtons");
+const dialogs = await import("../components/ClaimDialogs");
+// the page holds a dialog's requests; the driver runs one component, so the two are one here
+const held = <P extends { requests: ReturnType<typeof useClaimRequests> }>(Dialog: (p: P) => React.ReactElement) => function Held(p: Omit<P, "requests">) { return Dialog({ ...p, requests: useClaimRequests() } as P); };
+const CloseRestDialog = held(dialogs.CloseRestDialog), UndoDialog = held(dialogs.UndoDialog);
 const { claimAge } = await import("../components/ClaimsView");
 
 const U = (n: number) => `aaaaaaaa-0000-4000-8000-00000000000${n}`;
@@ -187,6 +191,28 @@ describe("a claim dialog whose answer was lost", () => {
     await f.submit();
     expect(act.send.mock.calls[0][0].lines).toEqual([{ invoiceLineId: "B", unitId: "u", qty: "2", reason: "missing" }]);
     expect(act.warning.mock.calls[0][0]).toContain("PO-3");
+  });
+  it("the server had no answer from the database: as lost as none; then the session is over: still said, and the same request goes after the sign-in", async () => {
+    const f = driveForm(<CloseRestDialog {...shared} lines={lines} open />);
+    const warned = () => f.elements().some((e) => e.props.tone === "warning" && e.props.children === ar.purchases.claims.lost);
+    act.send.mockResolvedValueOnce(fail("UNKNOWN"));
+    await f.submit();
+    expect(error(f)).toBe(ar.purchases.claims.lost);
+    act.send.mockResolvedValueOnce(fail("NOT_AUTHENTICATED"));
+    await f.submit();
+    expect(error(f)).not.toBe(ar.purchases.claims.lost);
+    expect(warned()).toBe(true);
+    f.reprops({ lines: [{ ...lines[1], open: 1 }] }); // read again meanwhile: what was sent stays
+    act.send.mockResolvedValueOnce(ok({ id: "k", number: "CLM-1", replayed: true }));
+    await f.submit();
+    expect(act.send.mock.calls[2][0]).toEqual(act.send.mock.calls[0][0]);
+    expect(warned()).toBe(false);
+  });
+  it("a first press refused for want of a session recorded nothing, and nothing else is said", async () => {
+    const f = driveForm(<CloseRestDialog {...shared} lines={lines} open />);
+    act.send.mockResolvedValueOnce(fail("NOT_AUTHENTICATED"));
+    await f.submit();
+    expect(f.elements().some((e) => e.props.children === ar.purchases.claims.lost)).toBe(false);
   });
   it("a cancel goes again under its id", async () => {
     const f = driveForm(<UndoDialog companyId="c" claim={claim} what="claim" open onClose={() => {}} onDone={() => {}} />);

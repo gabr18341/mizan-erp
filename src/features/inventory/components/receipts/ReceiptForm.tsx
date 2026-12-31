@@ -388,6 +388,7 @@ function ReceiptFormBody({ companyId, load, today, userId, warehouseId: asked, c
               { key: "item", header: t("columns.item"), kind: "name", cell: (l) => <Text as="span"><bdi>{nameOf(l, locale)}</bdi> <Text as="span" variant="code">{unbroken(l.code)}</Text> <Text as="span" variant="meta">{unitName(l, l.unitId)}</Text></Text> },
               { key: "ordered", header: t("columns.ordered"), kind: "num", cell: (l) => <bdi dir="ltr">{fmtNum(l.ordered)}</bdi> },
               { key: "received", header: t("columns.received"), kind: "num", cell: (l) => <bdi dir="ltr">{fmtNum(l.received)}</bdi> },
+              { key: "short", header: t("columns.short"), kind: "num", hidden: !lines.some((l) => Number(l.short) > 0), cell: (l) => <bdi dir="ltr">{fmtNum(l.short)}</bdi> },
               { key: "remaining", header: t("columns.remaining"), kind: "num", cell: (l) => <bdi dir="ltr">{fmtNum(l.remaining)}</bdi> },
               { key: "now", header: t("columns.now"), size: "l", cell: (l) => {
                 const name = nameOf(l, locale), ps = partsOf(l);

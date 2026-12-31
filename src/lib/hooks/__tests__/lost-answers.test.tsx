@@ -63,7 +63,8 @@ import { BranchesManager } from "@/features/platform/components/BranchesManager"
 import { MembersManager } from "@/features/platform/components/MembersManager";
 import { OnboardingWizard } from "@/features/platform/components/OnboardingWizard";
 import { WarehousesManager } from "@/features/platform/components/WarehousesManager";
-import { CloseRestDialog, SettleDialog, UndoDialog } from "@/features/purchases/components/ClaimDialogs";
+import { useClaimRequests } from "@/features/purchases/components/ClaimButtons";
+import * as claimDialogs from "@/features/purchases/components/ClaimDialogs";
 import { OrderForm } from "@/features/purchases/components/OrderForm";
 import { PartyImport } from "@/features/purchases/components/PartyImport";
 import { PurchaseInvoiceForm } from "@/features/purchases/components/PurchaseInvoiceForm";
@@ -100,6 +101,9 @@ const click = (label: string) => async (f: Driven) => { await (f.elements().find
 const press = (label: string) => (m: Driven) => (m.elements().find((e) => e.props.children === label && "onClick" in e.props)!.props.onClick as () => void)();
 const set = (label: string, v: string, how: "event" | "value" = "event") => (f: Driven) => f.change(label, v, how);
 const nothing = () => {};
+// the page holds a dialog's requests; the driver runs one component, so the two are one here
+const held = <P extends { requests: ReturnType<typeof useClaimRequests> }>(Dialog: (p: P) => ReactElement) => function Held(p: Omit<P, "requests">) { return Dialog({ ...p, requests: useClaimRequests() } as P); };
+const CloseRestDialog = held(claimDialogs.CloseRestDialog), SettleDialog = held(claimDialogs.SettleDialog), UndoDialog = held(claimDialogs.UndoDialog);
 const claim = { id: "k", number: "CLM-1", status: "open", branchId: "b-a", supplierId: "p", supplierName: "p", invoiceId: "inv", invoiceNumber: "PUR-1", date: "2026-12-22", currency: "SDG", amount: 100, tax: 0, open: 100, openTax: 0,
   lastSettlement: { id: "s", outcome: "accepted", amount: 100 } } as const;
 const confirmOf = (f: Driven) => f.elements().find((e) => "onConfirm" in e.props)!.props as { onConfirm: () => unknown; reason?: { onChange: (v: string) => void } };

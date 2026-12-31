@@ -1,9 +1,9 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
-import { ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { DateInput } from "@/components/ui/DateInput";
@@ -12,8 +12,6 @@ import { CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
-import { isStaleActionError } from "@/lib/actions/stale-action";
-import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useErrorState } from "@/lib/hooks/useErrorState";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
@@ -22,52 +20,43 @@ import type { ClaimableLine, ClaimReason, ClaimRow } from "@/types/claims";
 import type { Currency } from "@/types/purchases";
 import { cancelClaimAction, cancelSettlementAction, postClaimAction, settleClaimAction } from "../actions";
 import { typed } from "../purchase-model";
+import type { ClaimRequests } from "./ClaimButtons";
 import { claimErrorsOf } from "./claim-errors";
 import { money, qty } from "./format";
 import { NO_PURCHASE_ERRORS } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
 
 const REASONS: ClaimReason[] = ["missing", "damaged"];
-type Common = { companyId: string; open: boolean; onClose: () => void; /** it was done: the page is read again */ onDone: () => void };
+type Common = { companyId: string; requests: ClaimRequests; open: boolean; onClose: () => void; /** it was done: the page is read again */ onDone: () => void };
 
-/**
- * One press of a claim dialog: ONE request id until an answer settles it. A lost answer keeps the id and what was typed, so the next press, in the same dialog or in
- * the dialog opened again, sends the same request and the server gives back what it had recorded. An answer that names what an earlier press recorded is said in the dialog.
- */
-function useClaimPress(currency: Currency, shown: readonly string[], items: Record<string, string> = {}) {
+/** What a dialog says of its last press; the requests themselves are the page's (ClaimButtons.tsx). */
+function useClaimPress({ send, pending, lost, earlier }: ClaimRequests, currency: Currency, shown: readonly string[], items: Record<string, string> = {}) {
   const t = useTranslations("purchases.claims");
   const tc = useTranslations("purchases.claims.errors");
   const tp = useTranslations("purchases.errors");
   const te = useTranslations("errors");
-  const ids = useDocumentRequestId();
-  const busy = useRef(false);
-  const [pending, setPending] = useState(false);
-  /** the last press has no answer: it may have been recorded, and what was sent stays on the screen */
-  const [lost, setLost] = useState(false);
   const [errors, setErrors] = useErrorState<PurchaseErrors>(NO_PURCHASE_ERRORS);
-  async function press<T>(send: (requestId: string) => Promise<ActionResult<T>>, done: (res: Extract<ActionResult<T>, { ok: true }>) => void) {
-    if (busy.current) return;
-    busy.current = true;
-    setPending(true);
+  async function press<T>(call: (requestId: string) => Promise<ActionResult<T>>, done: (res: Extract<ActionResult<T>, { ok: true }>) => void) {
     setErrors(NO_PURCHASE_ERRORS);
-    let stale = false;
-    const res = await send(ids.get()).catch((e: unknown) => { stale = isStaleActionError(e); return undefined; });
-    busy.current = false;
-    setPending(false);
-    setLost(!res);
-    if (res?.ok) { ids.reset(); done(res); return; }
-    if (ids.refused(res)) return;
-    setErrors(res ? claimErrorsOf(tc, tp, te, res, { currency, shown, item: (id) => items[id], anyItem: t("theseGoods") }) : { ...NO_PURCHASE_ERRORS, form: stale ? te("staleVersion") : t("lost") });
+    const was = await send(call);
+    if (!was || was.said) return;
+    const { res, stale } = was;
+    if (res?.ok) return done(res);
+    if (stale) return setErrors({ ...NO_PURCHASE_ERRORS, form: te("staleVersion") });
+    if (!res || res.code === "UNKNOWN") return setErrors({ ...NO_PURCHASE_ERRORS, form: t("lost") });
+    setErrors(claimErrorsOf(tc, tp, te, res, { currency, shown, item: (id) => items[id], anyItem: t("theseGoods") }));
   }
-  return { press, pending, lost, errors, setErrors, earlier: ids.earlier };
+  /** refused since by an answer that does not deny it (the session is over): that it may have been recorded is still said */
+  const still = lost && errors.form !== t("lost") ? <Alert tone="warning">{t("lost")}</Alert> : null;
+  return { press, pending, lost, errors, setErrors, earlier, still };
 }
 
 /** «أغلق الباقي»: the quantity and the reason of each item that will not come, and what the supplier said of it, if he did. */
-export function CloseRestDialog({ companyId, invoice, lines: now, open, onClose, onDone }: Common & { invoice: { id: string; currency: Currency }; lines: ClaimableLine[] }) {
+export function CloseRestDialog({ companyId, requests, invoice, lines: now, open, onClose, onDone }: Common & { invoice: { id: string; currency: Currency }; lines: ClaimableLine[] }) {
   const t = useTranslations("purchases.claims");
   const ui = useUiMessages();
   const notify = useNotify();
-  const { press, pending, lost, errors, setErrors, earlier } = useClaimPress(invoice.currency, ["claim_date", "supplier_ref", "notes"]);
+  const { press, pending, lost, errors, setErrors, earlier, still } = useClaimPress(requests, invoice.currency, ["claim_date", "supplier_ref", "notes"]);
   const blank = (l: ClaimableLine) => ({ ...l, qty: String(l.open), reason: "missing" as ClaimReason });
   const [form, setForm] = useState(() => ({ of: now, rows: now.map(blank), touched: false }));
   const [outcome, setOutcome] = useState<"open" | "accepted" | "rejected">("open");
@@ -87,7 +76,7 @@ export function CloseRestDialog({ companyId, invoice, lines: now, open, onClose,
     const bad = picked.flatMap((r, i) => (!(Number(typed(r.qty)) > 0) ? [[i + 1, t("errors.qty.invalid")]] : Number(typed(r.qty)) > r.open ? [[i + 1, t("overOpen", { open: qty(r.open) })]] : []));
     setSent(picked.map((r) => r.lineId));
     if (bad.length > 0) return setErrors({ ...NO_PURCHASE_ERRORS, lines: Object.fromEntries(bad) });
-    void press((requestId) => postClaimAction({
+    return press((requestId) => postClaimAction({
       companyId, requestId, invoiceId: invoice.id, outcome, ...(date ? { claimDate: date } : {}), ...(notes.trim() ? { notes: notes.trim() } : {}), ...(outcome !== "open" && supplierRef.trim() ? { supplierRef: supplierRef.trim() } : {}),
       lines: picked.map((r) => ({ invoiceLineId: r.lineId, unitId: r.unitId, qty: typed(r.qty), reason: r.reason })),
     }), (res) => {
@@ -105,6 +94,7 @@ export function CloseRestDialog({ companyId, invoice, lines: now, open, onClose,
   return (
     <FormDialog open={open} wide title={t("closeTitle")} description={t("closeIntro")} onClose={onClose} onSubmit={submit} pending={pending} stall={{ message: ui.stalled }}
       error={errors.form} refusal={errors.refusal} submitLabel={t("closeSubmit")} cancelLabel={t("back")}>
+      {still}
       <RecordedBefore answer={earlier} list={`/${companyId}/purchases/claims?tab=all`} open={(id) => `/${companyId}/purchases/claims/${id}`} />
       <DataTable label={t("lines")} rows={form.rows} rowKey={(r) => r.lineId} editable gridFrom="md" errorSummary={ui.tableErrors} rowError={(r) => errors.lines[sent.indexOf(r.lineId) + 1]}
         rowAttrs={(r) => ({ "data-testid": `claim-line-${r.lineId}` })} columns={[
@@ -126,11 +116,11 @@ export function CloseRestDialog({ companyId, invoice, lines: now, open, onClose,
 }
 
 /** «سجّل رد المورد»: he accepts all of what is open or a part (a credit note is made), or refuses it (a loss). */
-export function SettleDialog({ companyId, claim, items, open, onClose, onDone }: Common & { claim: ClaimRow; items?: Record<string, string> }) {
+export function SettleDialog({ companyId, requests, claim, items, open, onClose, onDone }: Common & { claim: ClaimRow; items?: Record<string, string> }) {
   const t = useTranslations("purchases.claims");
   const ui = useUiMessages();
   const notify = useNotify();
-  const { press, pending, errors, setErrors, earlier } = useClaimPress(claim.currency, ["amount", "settle_date", "supplier_ref"], items);
+  const { press, pending, errors, setErrors, earlier, still } = useClaimPress(requests, claim.currency, ["amount", "settle_date", "supplier_ref"], items);
   const [outcome, setOutcome] = useState<"accepted" | "rejected">("accepted");
   /** null = all that is open, whatever that is by now */
   const [amount, setAmount] = useState<string | null>(null);
@@ -142,7 +132,7 @@ export function SettleDialog({ companyId, claim, items, open, onClose, onDone }:
     e.preventDefault();
     if (!(Number(typed(shown)) > 0)) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { amount: t("errors.amount.invalid") } });
     setAmount(shown); // what is sent stays, whatever is read again
-    void press((requestId) => settleClaimAction({ companyId, requestId, claimId: claim.id, outcome, amount: typed(shown), ...(date ? { settleDate: date } : {}), ...(supplierRef.trim() ? { supplierRef: supplierRef.trim() } : {}) }), () => {
+    return press((requestId) => settleClaimAction({ companyId, requestId, claimId: claim.id, outcome, amount: typed(shown), ...(date ? { settleDate: date } : {}), ...(supplierRef.trim() ? { supplierRef: supplierRef.trim() } : {}) }), () => {
       onClose();
       notify.success(t(`settled.${outcome}`, { number: claim.number }), { doc: { id: claim.id, label: claim.number, href: carryBranch(`/${companyId}/purchases/claims/${claim.id}`, window.location.search) }, testId: "claim-settled" });
       setOutcome("accepted"); setAmount(null); setDate(""); setSupplierRef("");
@@ -152,6 +142,7 @@ export function SettleDialog({ companyId, claim, items, open, onClose, onDone }:
   return (
     <FormDialog open={open} title={t("settleTitle", { number: claim.number })} onClose={onClose} onSubmit={submit} pending={pending} stall={{ message: ui.stalled }}
       error={errors.form} refusal={errors.refusal} submitLabel={t("settleSubmit")} cancelLabel={t("back")}>
+      {still}
       <RecordedBefore answer={earlier} list={`/${companyId}/purchases/claims/${claim.id}`} />
       <RadioGroup legend={t("supplierSaid")} name={`settle-${claim.id}`} value={outcome} onChange={(v) => { setErrors(NO_PURCHASE_ERRORS); setOutcome(v as typeof outcome); }}
         options={(["accepted", "rejected"] as const).map((x) => ({ value: x, label: t(`said.${x}`) }))} />
@@ -165,15 +156,15 @@ export function SettleDialog({ companyId, claim, items, open, onClose, onDone }:
 }
 
 /** «ألغِ المطالبة» or «ألغِ التسوية» (the last one), with a reason. */
-export function UndoDialog({ companyId, claim, items, what, open, onClose, onDone }: Common & { claim: ClaimRow; items?: Record<string, string>; what: "claim" | "answer" }) {
+export function UndoDialog({ companyId, requests, claim, items, what, open, onClose, onDone }: Common & { claim: ClaimRow; items?: Record<string, string>; what: "claim" | "answer" }) {
   const t = useTranslations("purchases.claims");
   const ui = useUiMessages();
   const notify = useNotify();
-  const { press, pending, errors, earlier } = useClaimPress(claim.currency, [], items);
+  const { press, pending, errors, earlier, still } = useClaimPress(requests, claim.currency, [], items);
   const [reason, setReason] = useState("");
   const last = claim.lastSettlement;
   function run() {
-    void press<unknown>((requestId) => (what === "claim" ? cancelClaimAction({ companyId, claimId: claim.id, reason: reason.trim(), requestId })
+    return press<unknown>((requestId) => (what === "claim" ? cancelClaimAction({ companyId, claimId: claim.id, reason: reason.trim(), requestId })
       : cancelSettlementAction({ companyId, settlementId: last?.id ?? "", reason: reason.trim(), requestId })), () => {
       onClose();
       notify.success(t(what === "claim" ? "cancelledNow" : "undone", { number: claim.number }), { doc: ofThisPage(claim.id, claim.number), testId: "claim-undone" });
@@ -185,6 +176,7 @@ export function UndoDialog({ companyId, claim, items, what, open, onClose, onDon
     <ConfirmDialog open={open} tone="danger" title={t(what === "claim" ? "cancelTitle" : "undoTitle", { number: claim.number })} onClose={onClose} onConfirm={run} pending={pending} stall={{ message: ui.stalled }}
       confirmLabel={t(what === "claim" ? "cancel" : "undoSettlement")} cancelLabel={t("back")} reason={{ label: t("why"), value: reason, onChange: setReason, required: true, maxLength: 400 }}
       notices={<ErrorAlert error={errors.form} refusal={errors.refusal} />}>
+      {still}
       <RecordedBefore answer={earlier} list={`/${companyId}/purchases/claims/${claim.id}`} />
       <Text>{what === "claim" ? t("cancelBody") : t(`undoBody.${last?.outcome ?? "accepted"}`, { amount: money(last?.amount ?? 0, claim.currency) })}</Text>
     </ConfirmDialog>
