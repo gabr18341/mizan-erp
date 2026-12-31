@@ -14,7 +14,7 @@ select to_regnamespace('marketing'), (select count(*) from pg_roles where rolnam
 ```
 node scripts/ops/build-apply-files.mjs --glob 'supabase/migrations/20270201000001*' --prev 20270131000005 --out /path/outside/the/repo/course-apply --label COURSE
 ```
-إن كان آخر ترحيل على الإنتاج غير `20270131000005` فيُكتب رقمه في `--prev`. بصمة الترحيل (md5): `5fd51de4ee73139dfee3e3d29f0c5ead`.
+إن كان آخر ترحيل على الإنتاج غير `20270131000005` فيُكتب رقمه في `--prev`. بصمة الترحيل (md5): `38d44a2e87ec1fb747a58381b69e470c`.
 
 بعد التطبيق:
 ```sql
@@ -31,6 +31,12 @@ select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.prona
  where n.nspname in ('public', 'private', 'audit', 'auth', 'storage') and p.prorettype <> 'event_trigger'::regtype
    and has_schema_privilege('marketing_writer', n.oid, 'usage') and has_function_privilege('marketing_writer', p.oid, 'execute');
 ```
+```sql
+-- marketing وpublic فقط (وقد يظهر extensions). ظهور net أو http أو cron أو vault: توقّف، ولا تُعطَ كلمة المرور قبل حلّه.
+select nspname from pg_namespace where has_schema_privilege('marketing_writer', oid, 'usage') and nspname !~ '^pg_' and nspname <> 'information_schema';
+```
+`pg_net` غير مثبّتة على الإنتاج (فُحص 2026-12-31). من يثبّتها لاحقاً يُعيد هذا الفحص: إصداراتها قبل 1.0.0 تفتح ردود الطلبات لكل حساب في القاعدة.
+
 وفي Settings ← API ← Exposed schemas: `marketing` غير موجود، ولا يُضاف أبداً.
 
 **التراجع** (قبل وجود أي تسجيل حقيقي فقط؛ بعده القاعدة في `rollback.md`: إصلاح إلى الأمام):
@@ -47,7 +53,7 @@ commit;
 ```sql
 alter role marketing_writer login password '…';
 ```
-بعلامة الاقتباس المفردة كما هنا: Supabase يخفي الكلمة في السجلات عند نجاح الأمر. **إن فشل الأمر فقد تبقى الكلمة ظاهرة في السجل، فولّد كلمة أخرى.**
+بعلامة الاقتباس المفردة كما هنا: Supabase يخفي الكلمة في السجلات عند نجاح الأمر. **إن فشل الأمر فقد تبقى الكلمة ظاهرة في السجل، فولّد كلمة أخرى.** وبعد النجاح احذف الاستعلام من قائمة المحرر (Snippets) إن حُفظ فيها.
 
 ## 3. Turnstile (المالك، لوحة Cloudflare)
 Widget جديد باسم «Mizan course»، النوع Managed، النطاق `mizan-erp-sd.com`. للمعاينات يُستخدم widget آخر بنطاق المعاينة.
@@ -68,29 +74,48 @@ Production يشير إلى الإنتاج، وPreview إلى مشروع التط
 | الحد | القيمة | أين |
 |---|---|---|
 | فحص الروبوتات Turnstile | كل إرسال | الخادم |
-| لكل زائر (عنوان الشبكة) | 60 في الساعة | `marketing.course_visitor_allowed` |
-| لكل رقم واتساب، ولكل بريد | 3 في اليوم لكل منهما | مشغّل الجدول |
+| لكل زائر (عنوان الشبكة)، ولكل شبكة IPv6 كبيرة | 60 و120 في الساعة | `marketing.course_visitor_allowed` |
+| للشخص الواحد (الرقم مع البريد) | 3 في اليوم | مشغّل الجدول |
 | الموقع كله | 300 في الساعة | مشغّل الجدول |
-| رسائل التأكيد | 60 في اليوم | `marketing.course_mail_allowed` |
+| رسائل التأكيد: الموقع | 60 في اليوم | `marketing.course_mail_allowed` |
+| رسائل التأكيد: الزائر الواحد | 10 في الساعة و20 في اليوم | نفسها |
+| رسائل التأكيد: صندوق البريد الواحد | 2 في اليوم | نفسها |
 
-- عنوان الزائر لا يُحفظ: يصل إلى القاعدة رمز مشفّر يتغير كل يوم، وتُحذف الرموز الأقدم من يوم مع الإرسال التالي.
+- الحد للرقم **مع** البريد، لا لأحدهما وحده: وإلا استطاع أي شخص أن يستهلك حصة غيره ويمنعه من التسجيل.
+- عنوان الزائر لا يُحفظ: يصل إلى القاعدة رمز مشفّر يتغير كل يوم، ولا يُقرأ منه العنوان إلا بالمفتاح المحفوظ في Vercel. تُحذف الرموز الأقدم من يوم مع الإرسال التالي.
 - حد الزائر واسع لأن كثيراً من هواتف السودان تخرج بعنوان واحد من شركة الاتصالات. يُرفع بترحيل صغير قبل حملة في جامعة واحدة.
 - **يُتحقق قبل الافتتاح** أن `mizan-erp-sd.com` في Cloudflare بحالة DNS only (السحابة رمادية). لو كانت Proxied لظهر الزوار كلهم بعنوان Cloudflare وتقاسموا حداً واحداً.
-- **جدار Vercel** (بموافقة المالك، مشروع `mizan-landing` ← Firewall ← Rules): قاعدة Rate Limit على المسار `/api/course` والطريقة POST، المفتاح IP، 60 طلباً في 10 دقائق، تبدأ بوضع Log ثم Deny. توقف السيل قبل الخادم وTurnstile. وحدها لا تكفي، لأن عدّادها لكل منطقة ونافذتها قصيرة.
+- **جدار Vercel** (بموافقة المالك، مشروع `mizan-landing` ← Firewall ← Rules): قاعدة Rate Limit على المسار `/api/course` والطريقة POST، المفتاح IP، 60 طلباً في 10 دقائق. **شرط للافتتاح بوضع المنع (Deny)**؛ تُجرَّب قبله بوضع Log. توقف السيل قبل الخادم وTurnstile، ولا شيء غيرها يحدّ الطلبات التي ترسب في Turnstile. وحدها لا تكفي، لأن عدّادها لكل منطقة ونافذتها قصيرة.
 
 ## 6. رسالة التأكيد
 تخرج بعد حفظ التسجيل بلغة النموذج، والرد عليها يصل إلى `info@mizan-erp-sd.com`. من دون متغيريها يُحفظ التسجيل ولا تخرج رسالة، والصفحة لا تقول إنها أُرسلت.
 
-**السقف 60 رسالة في اليوم** (الدالة `marketing.course_mail_allowed()`): خطة Resend المجانية 100 رسالة يومياً لكل شيء، ومنها رموز دخول النظام ودعواته. بعد السقف تُحفظ التسجيلات بلا رسائل. قبل حملة إعلانية للدورة: ترقية خطة Resend، ثم ترحيل صغير يرفع الرقم.
+لا تخرج رسالة إلى نطاق لا يستقبل البريد، لأن الرسائل المرتدة تضر سمعة المرسِل.
+
+**السقف 60 رسالة في اليوم** (الدالة `marketing.course_mail_allowed`): خطة Resend المجانية 100 رسالة يومياً لكل شيء، ومنها رموز دخول النظام ودعواته. بعد السقف تُحفظ التسجيلات بلا رسائل. قبل حملة إعلانية للدورة: ترقية خطة Resend، ثم ترحيل صغير يرفع الرقم.
+
+**خطر باقٍ:** المرسِل `auth.mizan-erp-sd.com` هو نفسه مرسِل رموز دخول النظام، ومفتاحه في مشروع الموقع. الفصل الكامل: حساب Resend مستقل للدورة بنطاق فرعي خاص (مثل `course.mizan-erp-sd.com`)، بلا تغيير في الكود، فقط `RESEND_API_KEY` و`MIZAN_MAIL_FROM`.
 
 ## 7. الاطلاع على المسجّلين
-Table Editor ← schema `marketing` ← `course_people` (بالعربية، آخر تسجيل لكل رقم)، ومنه Export to CSV. الجدول `course_registrations` يحفظ كل إرسال. إن زاد «عدد مرات الإرسال» على 1 فراجع الجدول: إما صحّح الشخص بياناته، أو كتب غيره رقمه.
+Table Editor ← schema `marketing` ← `course_people` (بالعربية، آخر تسجيل لكل رقم وبريد)، ومنه Export to CSV. الجدول `course_registrations` يحفظ كل إرسال. إن زاد «مرات إرسال هذا الرقم» على 1 فراجع الجدول: إما صحّح الشخص بياناته، أو كتب غيره رقمه.
 
-## 8. إيقاف التسجيل فوراً
+## 8. إيقاف التسجيل فوراً، أو الاشتباه بتسرّب كلمة المرور
 ```sql
 revoke insert on marketing.course_registrations from marketing_writer;   -- يوقف حتى الاتصالات المفتوحة
 alter role marketing_writer nologin;                                     -- يمنع اتصالات جديدة
+select pg_terminate_backend(pid) from pg_stat_activity where usename = 'marketing_writer';   -- يطرد المفتوح منها، ومعه أي قفل يمسكه
 ```
-الأمر الثاني وحده لا يكفي: اتصال مفتوح قبله يستمر في الإضافة. لإعادة الفتح: أمر `grant insert (…)` كما هو في الترحيل، ثم `alter role marketing_writer login;`.
+- إن رُفض السطر الثالث: `grant marketing_writer to postgres;` ثم يُعاد. يُجرَّب مرة على مشروع التطوير قبل الافتتاح.
+- إن تعذّر الدخول إلى القاعدة نفسها («out of shared memory»): Settings ← General ← Restart project، ثم الأوامر الثلاثة.
+- عند التسرّب: كلمة مرور جديدة (§2) قبل إعادة الفتح.
+- إعادة الفتح: أمر `grant insert (…)` كما هو في الترحيل، ثم `alter role marketing_writer login;`.
 
-ولحذف بيانات شخص طلب ذلك: `delete from marketing.course_registrations where whatsapp = '…';`
+**خطر باقٍ قبِله اختيار الـ schema:** من يحصل على كلمة المرور لا يصل إلى بيانات النظام، لكنه يستطيع إرهاق القاعدة كلها حتى تتوقف. لا يزيله إلا مشروع Supabase مستقل.
+
+## 9. الخصوصية: حذف البيانات
+حذف شخص طلب ذلك (تُحذف معه ملاحظة رسالته):
+```sql
+delete from marketing.course_registrations where whatsapp = '…' or email = '…';
+```
+وتبقى نسخته في ملفات النسخ الأسبوعية حتى تنتهي (8 أسابيع)، وفي سجل Resend حسب مدته.
+**مدة الحفظ (قرار المالك):** المقترح حذف الجدول كله بعد ستة أشهر من نهاية الدورة.

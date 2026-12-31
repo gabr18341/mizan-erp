@@ -5,6 +5,22 @@ import type { NextConfig } from "next";
 // and pull the app's src/ (including its proxy) into this build.
 const root = path.join(__dirname);
 
+// The course page takes personal data, so it may load, call and frame only this site and Cloudflare's bot check. Inline scripts stay allowed: the pages are static, and
+// Next's own start-up scripts are inline. Development needs eval.
+const coursePolicy = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self' data:",
+  `connect-src 'self'${process.env.NODE_ENV === "development" ? " ws:" : ""}`,
+  "frame-src https://challenges.cloudflare.com",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 const nextConfig: NextConfig = {
   turbopack: { root },
   outputFileTracingRoot: root,
@@ -42,6 +58,7 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],
       },
+      ...["/course", "/en/course"].map((source) => ({ source, headers: [{ key: "Content-Security-Policy", value: coursePolicy }] })),
     ];
   },
 };

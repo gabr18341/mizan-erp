@@ -20,7 +20,7 @@ begin
   execute v_again;   -- the same form again
   -- no reading, changing, emptying, or choosing the database's own columns
   foreach v_sql in array array[
-    'select count(*) from marketing.course_registrations', 'select 1 from marketing.course_people', 'select 1 from marketing.course_visitors', 'insert into marketing.course_visitors (hour, visitor) values (now(), repeat(''a'', 64))',
+    'select count(*) from marketing.course_registrations', 'select 1 from marketing.course_people', 'select 1 from marketing.course_visitors', 'select 1 from marketing.course_mails', 'select marketing.course_inbox(''a@b.co'')', 'insert into marketing.course_visitors (hour, visitor) values (now(), repeat(''a'', 64))',
     v_returning,
     'update marketing.course_registrations set city = ''x''', 'delete from marketing.course_registrations', 'truncate marketing.course_registrations',
     'insert into marketing.course_registrations (created_at) values (now())', 'create table marketing.x (a int)', 'create table public.mkt_x (a int)',
@@ -53,11 +53,13 @@ begin
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname !~ '^pg_' and n.nspname not in ('information_schema', 'tests') and p.prorettype <> 'pg_catalog.event_trigger'::regtype
       and has_schema_privilege('marketing_writer', n.oid, 'usage') and has_function_privilege('marketing_writer', p.oid, 'execute')
-      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')), 'marketing.course_mail_allowed(), marketing.course_visitor_allowed(text)', 'no function of the system can be called: only its own two yes-or-no questions');
+      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')), 'marketing.course_mail_allowed(uuid,text), marketing.course_visitor_allowed(text,text)', 'no function of the system can be called: only its own two questions');
   return next is((select coalesce(string_agg(c.oid::regclass::text, ', '), '') from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname !~ '^pg_' and has_schema_privilege('marketing_writer', n.oid, 'usage')
       and case when c.relkind = 'S' then has_sequence_privilege('marketing_writer', c.oid, 'usage, select, update') else false end
       and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')), '', 'no sequence');
+  return next is((select coalesce(string_agg(n.nspname, ', '), '') from pg_namespace n where n.nspname in ('net', 'http', 'cron', 'vault', 'auth', 'storage', 'private', 'audit', 'graphql', 'realtime', 'supabase_migrations')
+    and has_schema_privilege('marketing_writer', n.oid, 'usage')), '', 'none of the schemas that send requests, keep secrets or hold the ERP''s own');
   return next is((select coalesce(string_agg(n.nspname, ', '), '') from pg_namespace n where n.nspname !~ '^pg_' and has_schema_privilege('marketing_writer', n.oid, 'create')), '', 'can create nothing in any schema');
   return next is((select rolconnlimit from pg_roles where rolname = 'marketing_writer'), 10, 'ten connections at most');
   return next ok((select 'statement_timeout=5s' = any (s.setconfig) from pg_db_role_setting s where s.setrole = 'marketing_writer'::regrole and s.setdatabase = 0), 'a statement of five seconds at most');
@@ -80,41 +82,74 @@ end $$;
 
 create or replace function tests.test_marketing_04_limits_and_checks()
 returns setof text language plpgsql as $$
+declare v_mail text;
 begin
-  return next ok(marketing.course_mail_allowed(), 'the first sign-ups of the day get their e-mail');
-  execute tests.mkt_insert(gen_random_uuid(), '249911111111', 'x1@example.com');
-  execute tests.mkt_insert(gen_random_uuid(), '249911111111', 'x2@example.com');
-  execute tests.mkt_insert(gen_random_uuid(), '249911111111', 'x3@example.com');
-  return next throws_ok(tests.mkt_insert(gen_random_uuid(), '249911111111', 'x4@example.com'), 'P0001', 'RATE_LIMITED', 'a fourth sending of one number in a day is refused');
-  return next lives_ok(tests.mkt_insert(gen_random_uuid(), '249922222222', 'x4@example.com'), 'another person is not affected');
+  for i in 1..3 loop execute tests.mkt_insert(gen_random_uuid(), '249911111111', 'x1@example.com'); end loop;
+  return next throws_ok(tests.mkt_insert(gen_random_uuid(), '249911111111', 'x1@example.com'), 'P0001', 'RATE_LIMITED', 'a fourth sending of one person in a day is refused');
+  return next lives_ok(tests.mkt_insert(gen_random_uuid(), '249911111111', 'owner@example.com'), 'who used up a number with another address did not shut its owner out');
+  return next lives_ok(tests.mkt_insert(gen_random_uuid(), '249922222222', 'x1@example.com'), 'nor the owner of the address');
+  return next is((select count(*)::int from marketing.course_people where "واتساب" = '249911111111'), 2, 'and the owner of the course sees both');
+  return next is((select max("مرات إرسال هذا الرقم")::int from marketing.course_people where "واتساب" = '249911111111'), 4, 'with how often the number was sent');
   return next throws_ok(tests.mkt_insert(gen_random_uuid(), '0912345678', 'x5@example.com'), '23514', null, 'a number without its country code is refused');
-  return next throws_ok(tests.mkt_insert(gen_random_uuid(), '249933333333', 'not-an-email'), '23514', null, 'a bad e-mail is refused');
+  foreach v_mail in array array['not-an-email', 'win<victim@example.com>', 'a,b@example.com', 'a b@example.com', 'a@x..com', 'a@[1.2.3.4]', 'A@example.com', 'а@example.com', 'a@b@example.com', 'a@example.com,b@example.com', 'a@example'] loop
+    return next throws_ok(tests.mkt_insert(gen_random_uuid(), '249933333333', v_mail), '23514', null, 'refused as an e-mail: ' || v_mail);
+  end loop;
   return next throws_ok(replace(tests.mkt_insert(gen_random_uuid(), '249933333333', 'x6@example.com'), 'true, ', 'false, '), '23514', null, 'no consent, no row');
   return next throws_ok(replace(tests.mkt_insert(gen_random_uuid(), '249933333333', 'x6@example.com'), '{journal,reports}', '{journal,hack}'), '23514', null, 'an answer outside the list is refused');
-  for i in 1..3 loop execute tests.mkt_insert(gen_random_uuid(), (249944444440 + i)::text, 'same@example.com'); end loop;
-  return next throws_ok(tests.mkt_insert(gen_random_uuid(), '249944444449', 'same@example.com'), 'P0001', 'RATE_LIMITED', 'a fourth sending of one e-mail in a day is refused');
-  return next is((select "عدد مرات الإرسال"::int from marketing.course_people where "واتساب" = '249911111111'), 3, 'the owner sees that a number was sent three times');
+  execute replace(tests.mkt_insert(gen_random_uuid(), '249955555555', 'x7@example.com'), 'أحمد محمد', '＝1+1;=HYPERLINK(1)');
+  return next is((select "الاسم" from marketing.course_people where "واتساب" = '249955555555'), '''＝1+1؛=HYPERLINK(1)', 'a formula reaches the spreadsheet as text');
 end $$;
 
-create or replace function tests.test_marketing_05_the_day_and_the_hour()
-returns setof text language plpgsql as $$
+-- Sends a form and asks for its e-mail, as the site does.
+create or replace function tests.mkt_mail(p_phone text, p_email text, p_visitor text) returns text language plpgsql as $$
+declare v_id uuid := gen_random_uuid();
 begin
-  for i in 1..60 loop execute tests.mkt_insert(gen_random_uuid(), (249920000000 + i)::text, 'm' || i || '@example.com'); end loop;
-  return next ok(marketing.course_mail_allowed(), 'the sixtieth of the day gets its e-mail');
-  execute tests.mkt_insert(gen_random_uuid(), '249920000061', 'm61@example.com');
-  return next ok(not marketing.course_mail_allowed(), 'the sixty-first does not, so the ERP''s sign-in codes still leave');
-  for i in 62..300 loop execute tests.mkt_insert(gen_random_uuid(), (249920000000 + i)::text, 'm' || i || '@example.com'); end loop;
-  return next throws_ok(tests.mkt_insert(gen_random_uuid(), '249920000301', 'm301@example.com'), 'P0001', 'SITE_BUSY', 'the 301st in an hour is refused');
+  execute tests.mkt_insert(v_id, p_phone, p_email);
+  return marketing.course_mail_allowed(v_id, repeat(p_visitor, 64));
 end $$;
 
-create or replace function tests.test_marketing_06_one_visitor()
+create or replace function tests.test_marketing_05_the_e_mails()
+returns setof text language plpgsql as $$
+declare v_id uuid := gen_random_uuid(); v_send int := 0; v text;
+begin
+  execute tests.mkt_insert(v_id, '249911111111', 'me@example.com');
+  return next is(marketing.course_mail_allowed(v_id, repeat('a', 64)), 'send', 'a sign-up gets its e-mail');
+  return next is(marketing.course_mail_allowed(v_id, repeat('a', 64)), 'sent', 'once');
+  return next is(marketing.course_mail_allowed(gen_random_uuid(), repeat('a', 64)), 'no', 'no e-mail without a sign-up');
+  update marketing.course_registrations set created_at = now() - interval '2 days' where request_id = v_id;
+  delete from marketing.course_mails;
+  return next is(marketing.course_mail_allowed(v_id, repeat('a', 64)), 'no', 'nor for an old one');
+  return next is(tests.mkt_mail('249911111112', 'j.doe@gmail.com', 'b'), 'send', 'one inbox: the first');
+  return next is(tests.mkt_mail('249911111113', 'jdoe+1@gmail.com', 'c'), 'send', 'the second');
+  return next is(tests.mkt_mail('249911111114', 'jd.oe+2@googlemail.com', 'd'), 'sent', 'and no third, however it is spelled');
+  for i in 1..15 loop if tests.mkt_mail((249920000000 + i)::text, 'h' || i || '@example.com', 'e') = 'send' then v_send := v_send + 1; end if; end loop;
+  return next is(v_send, 10, 'one visitor causes ten an hour');
+  update marketing.course_mails set created_at = now() - interval '90 minutes' where visitor = repeat('e', 64);
+  for i in 21..35 loop if tests.mkt_mail((249920000000 + i)::text, 'h' || i || '@example.com', 'e') = 'send' then v_send := v_send + 1; end if; end loop;
+  return next is(v_send, 20, 'and twenty a day');
+  delete from marketing.course_mails; v_send := 0;
+  for i in 1..61 loop
+    v := tests.mkt_mail((249930000000 + i)::text, 'd' || i || '@example.com', substr('0123456789f', 1 + i % 11, 1));
+    if v = 'send' then v_send := v_send + 1; end if;
+  end loop;
+  return next is(v_send, 60, 'sixty a day for the site, so the ERP''s sign-in codes still leave');
+  delete from marketing.course_registrations where email = 'd1@example.com';
+  return next is((select count(*)::int from marketing.course_mails), 59, 'deleting a person takes the note of his e-mail with him');
+end $$;
+
+create or replace function tests.test_marketing_06_the_hour()
 returns setof text language plpgsql as $$
 declare v_yes int := 0;
 begin
+  for i in 1..300 loop execute tests.mkt_insert(gen_random_uuid(), (249920000000 + i)::text, 'm' || i || '@example.com'); end loop;
+  return next throws_ok(tests.mkt_insert(gen_random_uuid(), '249920000301', 'm301@example.com'), 'P0001', 'SITE_BUSY', 'the 301st in an hour is refused');
   insert into marketing.course_visitors (hour, visitor) values (now() - interval '30 hours', repeat('c', 64)), (now() - interval '2 hours', repeat('a', 64));
-  for i in 1..70 loop if marketing.course_visitor_allowed(repeat('a', 64)) then v_yes := v_yes + 1; end if; end loop;
+  for i in 1..70 loop if marketing.course_visitor_allowed(repeat('a', 64), repeat('a', 64)) then v_yes := v_yes + 1; end if; end loop;
   return next is(v_yes, 60, 'sixty sendings an hour from one address, however many are tried');
-  return next ok(marketing.course_visitor_allowed(repeat('b', 64)), 'another address is not affected');
+  return next ok(marketing.course_visitor_allowed(repeat('b', 64), repeat('b', 64)), 'another address is not affected');
   return next is((select count(*)::int from marketing.course_visitors where visitor = repeat('c', 64)), 0, 'what is older than a day is gone');
-  return next throws_ok('select marketing.course_visitor_allowed(''197.251.0.1'')', '23514', null, 'an address itself cannot be stored');
+  v_yes := 0;
+  for i in 1..150 loop if marketing.course_visitor_allowed(lpad(to_hex(i), 64, '0'), repeat('d', 64)) then v_yes := v_yes + 1; end if; end loop;
+  return next is(v_yes, 120, 'a hundred and twenty from one large network, however many addresses it has');
+  return next throws_ok('select marketing.course_visitor_allowed(''197.251.0.1'', ''197.251.0.1'')', '23514', null, 'an address itself cannot be stored');
 end $$;

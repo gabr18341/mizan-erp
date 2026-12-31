@@ -1,8 +1,8 @@
 import { getCourse } from "@/i18n/course";
 import { hasLocale } from "@/i18n/dictionaries";
 import { clean, problems } from "@/lib/course";
-import { confirmByMail, mailReady } from "@/lib/course-mail";
-import { dbReady, mailAllowed, saveRegistration, visitorAllowed } from "@/lib/course-db";
+import { confirmByMail, mailReady, receivesMail } from "@/lib/course-mail";
+import { dbReady, mailAllowed, saveRegistration, visitorAllowed, visitorOf } from "@/lib/course-db";
 
 /** Beside the database (eu-west-1). */
 export const preferredRegion = "dub1";
@@ -32,12 +32,24 @@ async function human(token: unknown, ip: string | null) {
   }
 }
 
-/** Reads the body, but never more than the form can fill. */
+/** Reads the body and stops at the first byte past what the form can fill, whatever length the sender claims. */
 async function read(request: Request): Promise<unknown> {
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BYTES) return null;
-  const text = await request.text();
-  if (new TextEncoder().encode(text).length > MAX_BYTES) return null;
-  try { return JSON.parse(text); } catch { return null; }
+  if (!request.body || Number(request.headers.get("content-length") ?? 0) > MAX_BYTES) return null;
+  const reader = request.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BYTES) { await reader.cancel(); return null; }
+      parts.push(value);
+    }
+    return JSON.parse(Buffer.concat(parts).toString("utf8"));
+  } catch {
+    return null;
+  }
 }
 
 export async function POST(request: Request) {
@@ -61,13 +73,21 @@ export async function POST(request: Request) {
   const ip = request.headers.get("x-real-ip");
   if (!(await human(token, ip))) return answer(403, { error: "human" });
   // After the bot check, so that failed tries do not use up the share of a shared address.
-  if (!(await visitorAllowed(ip))) return answer(429, { error: "busy" });
+  const visitor = visitorOf(ip);
+  const allowed = await visitorAllowed(visitor);
+  if (allowed === null) return answer(503, { error: "failed" });
+  if (!allowed) return answer(429, { error: "busy" });
 
   const saved = await saveRegistration(requestId, lang, answers, getCourse(lang).consent);
   if (saved === "limited") return answer(429, { error: "limited" });
   if (saved === "busy") return answer(429, { error: "busy" });
   if (saved === "failed") return answer(503, { error: "failed" });
-  // The sign-up is kept whatever happens to its e-mail; the page says «we sent it» only when it left.
-  const mailed = saved === "saved" && mailReady() && (await mailAllowed()) && (await confirmByMail(requestId, lang, answers));
+  // The sign-up is kept whatever happens to its e-mail; the page says «we sent it» only when one left, now or earlier today for the same inbox. A domain that takes
+  // no mail is not written to: returned mail would hurt the sender the ERP's sign-in codes leave from.
+  let mailed = false;
+  if (saved === "saved" && mailReady() && (await receivesMail(answers.email))) {
+    const says = await mailAllowed(requestId, visitor);
+    mailed = says === "sent" || (says === "send" && (await confirmByMail(requestId, lang, answers)));
+  }
   return answer(200, { ok: true, mailed });
 }

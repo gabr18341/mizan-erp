@@ -1,4 +1,5 @@
 import "server-only";
+import { resolveMx } from "node:dns/promises";
 import { getCourse, type CourseKey } from "@/i18n/course";
 import { tourPath } from "@/i18n/dictionaries";
 import type { Answers } from "./course";
@@ -10,12 +11,26 @@ import { org, site, social } from "./site";
  *
  * The banner (public/email) carries the logo and the headline in the brand's own type, which mail programs cannot load; its alt text says the same words.
  * Anyone can type anyone's address into the form, so the message carries nothing a stranger could use it to say: no free text of the form but a first name made
- * of letters, and the phone number with its middle hidden.
+ * of ordinary Arabic or Latin letters, and the last three digits of the phone number.
  */
 export const mailReady = () => Boolean(process.env.RESEND_API_KEY?.trim() && process.env.MIZAN_MAIL_FROM?.trim());
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-const firstName = (full: string) => (/^[\p{L}\p{M}]{2,20}$/u.test(full.split(" ")[0]) ? full.split(" ")[0] : "");
+const NAME = /^(?=.{2,20}$)(?:[A-Za-zÀ-ÖØ-öø-ÿ]+|(?:[\u0621-\u063A\u0641-\u064A][\u064B-\u0652]{0,2})+)$/;
+const firstName = (full: string) => { const first = full.split(" ")[0]; return NAME.test(first) ? first : ""; };
+
+/** Does the address's domain take mail at all? A mistyped one bounces. No answer in time counts as yes: a slow name server is not the visitor's fault. */
+export async function receivesMail(email: string): Promise<boolean> {
+  let late: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const mx = await Promise.race([resolveMx(email.slice(email.indexOf("@") + 1)), new Promise<null>((ok) => { late = setTimeout(() => ok(null), 2_500); })]);
+    return mx === null || mx.some((r) => r.exchange && r.exchange !== ".");
+  } catch (e) {
+    return !["ENOTFOUND", "ENODATA"].includes((e as { code?: string }).code ?? "");
+  } finally {
+    clearTimeout(late);
+  }
+}
 
 export function confirmation(lang: "ar" | "en", a: Answers) {
   const c = getCourse(lang);
@@ -23,7 +38,7 @@ export function confirmation(lang: "ar" | "en", a: Answers) {
   const start = rtl ? "right" : "left";
   const name = firstName(a.full_name);
   const hello = name ? `${c.mHello} ${name}${rtl ? "،" : ","}` : `${c.mHello}${rtl ? "،" : ","}`;
-  const phone = `+${a.whatsapp.slice(0, 4)}\u2022\u2022\u2022\u2022${a.whatsapp.slice(-4)}`;
+  const phone = `\u2022\u2022\u2022\u2022\u2022\u2022\u2022 ${a.whatsapp.slice(-3)}`;
   const topics = a.topics.map((k) => c[`topics_${k}` as CourseKey]);
   const cert = c[`certificate_${a.certificate}` as CourseKey];
   const tour = new URL(tourPath(lang), site.url).toString();
