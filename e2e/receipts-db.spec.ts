@@ -658,6 +658,9 @@ test("the answer is lost, then the renewal of the session is refused: after the 
   await hydrated(receiving(page).send);
   await (await openOptions(selectField(page.locator("#main"), "المخزن الذي يُستلم فيه"))).getByRole("option", { name: "الرئيسي" }).click(); // the field leaves with the choice
   await comesBackLocked(page, "4");
+  await page.goto(`/${w.id}/inventory/receipts/new?invoice=${invoice}&warehouse=${w.main}`);
+  await comesBackLocked(page, "4");
+  await hydrated(receiving(page).send);
   await renewalRefused(page);
   await receiving(page).send.click();
   await expect(closedDialog(page)).toContainText("ربما سُجّلت", { timeout: 20_000 });
