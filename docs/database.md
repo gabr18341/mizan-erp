@@ -1013,6 +1013,7 @@ erDiagram
 | `20270130000001` | `receipt_notes`, `receipt_note_lines` | إذن استلام مرقّم لكل فاتورة ومخزن (T013)، ومعه العمود `purchase_invoice_lines.warehouse_id` (فارغ = مخزن الفاتورة) |
 | `20270131000001` | `purchase_line_receipts`, `purchase_line_costs`, `purchase_invoice_receipts`, `receipt_note_line_costs` | الاستلام اللاحق (T013): الكميات والمال في جدولين، وحالة الفاتورة؛ ومعه الأعمدة `purchase_invoices.receipt_mode`, `expected_arrival_date`, `transit_account_id` و`purchase_order_lines.in_transit_qty`، والحساب 1144 |
 | `20270202000001` | `purchase_claims`, `purchase_claim_lines`, `purchase_claim_settlements`, `purchase_cost_spreads`, `item_value_shifts` | المطالبات على الموردين (T013) وأثر كل مبلغ وُزّع على ما وصل؛ ومعه أعمدة `purchase_returns.claim_settlement_id`, `freight_amount` وأعمدة إلغائه، والحساب 1156 |
+| `20270203000003` | `private.expense_distributions`, `private.expense_distribution_sources`, `private.expense_distribution_shares` | المصاريف الموزعة على شحنة (T013، الجزء 4أ)، لا تُقرأ إلا بدوالها؛ ومعها أعمدة الاستيراد في `purchase_invoices` (`20270203000001`) و`accounts.import_basis` (`20270203000002`) |
 
 ## 6. الموارد البشرية والرواتب
 
