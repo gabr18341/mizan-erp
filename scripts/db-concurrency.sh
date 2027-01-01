@@ -156,6 +156,10 @@
 #      distribution beside the reversal of its expense, both orders; (c) beside a receipt note, a claim, the cancel of the invoice, a sale; (d) one cancelled twice, an edit beside a
 #      cancel, two edits of one; (e) beside the close of the period; (f) eight sessions of every document at once. Every case: an expense never beyond its amount, 1144 and 1156 = the
 #      lines and claims, each import account = what is left of its expenses, no gap in EXD, no deadlock.
+#  44. (T013 PR 4b) an import's expense recorded from the window: (a) the cancel of a supplier's bill beside its distribution, both orders; (b) beside a payment that names it, both orders; (c) one
+#      request twice, a bill and a voucher; (d) an account taken out of the import accounts beside a bill on it, both orders; (e) two payments of the last of one bill; (f) a bill beside the close of its
+#      period; then eight sessions of all of it at once. Every case: no bill paid above itself, none cancelled under a distribution or a payment, what the list says he is owed = his account, no gap
+#      in IEX, no deadlock.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -3543,4 +3547,117 @@ SAID42=$("${P[@]}" -c "select string_agg(op || ' ' || n || '/' || a, ', ' order 
 ed_ties "43f"
 "${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" -c "drop table public.zz_e42, public.zz_v42, public.zz_l42; drop function public.zz_op42(), public.zz_exp(text, numeric)" >/dev/null || fail "43 cleanup"
 echo "ok - 43: import expenses from two sessions: one expense on two shipments (never beyond its amount), one request twice (one distribution), beside the reversal of the expense, a receipt note, a claim, the invoice's cancel, a sale, its own cancel and edit, the close of the period; and eight sessions at once ($SAID42): no deadlock, 1144, 1156, the stock and each import account are what they should be, no gap in the numbers"
+# ---------------------------------------------------------------- 44. (T013 PR 4b) an import's expense recorded from the window, from two sessions and from eight
+"${P[@]}" <<'SQL' >/dev/null || fail "44 fixture"
+select set_config('request.jwt.claims', jsonb_build_object('sub', owner, 'role', 'authenticated')::text, false) from public.zz_tr;
+create table public.zz_s44 as select (public.supplier_upsert(z.company, jsonb_build_object('name', 'م' || i, 'currency', case when i = 3 then 'USD' else 'SDG' end, 'payment_terms_days', i * 5)) ->> 'id')::uuid as id, i
+  from public.zz_tr z, generate_series(1, 3) i;
+select public.cash_account_upsert(z.company, jsonb_build_object('name', 'دولار 44', 'kind', 'cash', 'currency', 'USD', 'branch_id', w.branch_id)) from public.zz_tr z join public.warehouses w on w.id = z.w;
+insert into public.exchange_rates (company_id, currency, rate, effective_at) select company, 'USD', 2500.55, now() - interval '1 minute' from public.zz_tr;
+create table public.zz_l44 (op text, state text, said text);
+create function public.zz_box(p_n int) returns uuid language sql stable as $$ select c.id from public.cash_accounts c join public.zz_tr z on z.company = c.company_id join public.warehouses w on w.id = z.w and w.branch_id = c.branch_id
+  where c.is_active and c.kind = 'cash' and c.currency = case when p_n = 3 then 'USD' else 'SDG' end order by c.created_at, c.id limit 1 $$;
+-- p_n 3 is the dollar supplier; p_box: paid from the box of that currency instead
+create function public.zz_bill(p_code text, p_amount numeric, p_n int, p_req uuid, p_box boolean default false) returns jsonb language sql volatile as $$
+  select public.import_expense_post(z.company, jsonb_build_object('request_id', p_req, 'account_id', (select id from public.accounts where company_id = z.company and code = p_code), 'amount', p_amount, 'currency', case when p_n = 3 then 'USD' else 'SDG' end,
+    'payee', case when p_box then jsonb_build_object('type', 'cash', 'cash_account_id', public.zz_box(p_n)) else jsonb_build_object('type', 'supplier', 'supplier_id', s.id, 'branch_id', w.branch_id) end))
+    from public.zz_tr z join public.warehouses w on w.id = z.w join public.zz_s44 s on s.i = p_n $$;
+create function public.zz_pay(p_amount numeric, p_n int, p_line uuid default null, p_box int default null) returns jsonb language sql volatile as $$
+  select public.supplier_payment_post(z.company, jsonb_build_object('request_id', gen_random_uuid(), 'supplier_id', s.id, 'cash_account_id', public.zz_box(coalesce(p_box, p_n)), 'amount', p_amount)
+    || case when p_line is null then '{}' else jsonb_build_object('allocations', jsonb_build_array(jsonb_build_object('document_type', 'supplier_credit', 'document_id', p_line, 'amount', p_amount))) end) from public.zz_tr z join public.zz_s44 s on s.i = p_n $$;
+SQL
+ie_e() { echo "public.zz_bill('$1', $2, $3, '${4:-$(uuid)}'${5:+, $5})"; }   # account amount supplier [request id] [true = from the box]
+ie_new() { rn_run "$(ie_e "$@") #>> '{document,id}'" | grep -E '^[0-9a-f-]{36}$'; }
+ie_line() { "${P[@]}" -c "select l.id from public.journal_lines l join public.purchase_expenses b on b.journal_entry_id = l.entry_id where b.id = '$1' and $([ "$2" = owed ] && echo "l.party_id is not null" || echo "l.account_id = b.account_id")"; }   # bill owed|cost
+ie_cancel_e() { echo "public.import_expense_cancel('$TC', '$1', 'سبب', '${2:-$(uuid)}')"; }
+ie_pay_e() { echo "public.zz_pay($2, $1, nullif('${3:-}', '')::uuid)"; }   # supplier amount [line]
+ie_ties() {
+  bad=$("${P[@]}" -c "select string_agg(b.number, ',') from public.purchase_expenses b join public.journal_lines l on l.entry_id = b.journal_entry_id and l.party_id is not null join public.journal_entries e on e.id = b.journal_entry_id
+      left join private.supplier_open_items('$TC') o on o.doc_id = l.id cross join lateral (select private.document_allocated(b.company_id, 'supplier_credit', l.id) as paid) p where b.company_id = '$TC'
+      and ((b.status = 'posted') <> (e.status = 'posted') or p.paid + coalesce(o.owed, 0) > b.amount + b.tax_amount or b.status = 'cancelled' and (p.paid > 0 or exists (select 1 from private.expense_distribution_sources s
+        join private.expense_distributions d on d.id = s.distribution_id and d.status = 'posted' where s.entry_id = e.id)))")
+  [ -z "$bad" ] || fail "$1: a bill is paid and owed above itself, or was cancelled under what stands on it ($bad)"
+  # money that no document took (a payment cancelled while the next one was being posted) stays on his account and pays the oldest debt: so of a supplier, not of a bill
+  bad=$("${P[@]}" -c "select string_agg(s.i || ': ' || q.owed || ' / ' || l.bal, ', ') from public.zz_s44 s cross join lateral (select coalesce(sum(case o.kind when 'advance' then - o.owed else o.owed end), 0) as owed from private.supplier_open_items('$TC', s.id) o) q
+      cross join lateral (select coalesce(sum(case when s.i < 3 then l.credit - l.debit when l.currency = 'USD' then sign(l.credit - l.debit) * l.amount_currency else 0 end), 0) as bal from public.journal_lines l where l.company_id = '$TC' and l.party_id = s.id) l where q.owed <> l.bal")
+  [ -z "$bad" ] || fail "$1: what the list says he is owed is not his account ($bad)"
+  bad=$("${P[@]}" -c "select count(*) from (select branch_id from public.purchase_expenses where company_id = '$TC' group by branch_id having max(right(number, 6)::int) <> count(*)) x")
+  [ "$bad" = "0" ] || fail "$1: the numbers of the bills have a gap"
+  bad=$("${P[@]}" -c "select count(*) from (select a.code from public.journal_lines l join public.accounts a on a.id = l.account_id where a.company_id = '$TC' and a.import_basis is not null group by a.code
+      having sum(l.debit - l.credit) <> coalesce((select sum(x.debit) from public.journal_lines x join public.accounts y on y.id = x.account_id join public.journal_entries e on e.id = x.entry_id where y.company_id = '$TC' and y.code = a.code and e.source_type in ('manual', 'voucher', 'purchase_expense') and e.status = 'posted'), 0)
+        - coalesce((select sum(s.amount_base) from private.expense_distribution_sources s join private.expense_distributions d on d.id = s.distribution_id and d.status = 'posted' join public.journal_lines x on x.id = s.journal_line_id join public.accounts y on y.id = x.account_id where y.company_id = '$TC' and y.code = a.code), 0)) x")
+  [ "$bad" = "0" ] || fail "$1: an import account is not what is left of its expenses"
+}
+# 44a. the cancel of a bill beside its distribution, and 44b. beside a payment that names it, both orders: never both
+V=$(lt_buy 20 10) || fail "44 purchase"
+for o in cancel distribution; do
+  B=$(ie_new 5123 70 1) || fail "44a bill"; X="$(ed_e $V $(ie_line $B cost))"
+  if [ $o = cancel ]; then aj_two "$TO" "$(ie_cancel_e $B)" "$TO" "$X"; tr_one_wins not_posted "44a cancel first"; else aj_two "$TO" "$X" "$TO" "$(ie_cancel_e $B)"; tr_one_wins distributed "44a distribution first"; fi
+  [ $r1 -eq 0 ] || fail "44a $o: the first wins"; ie_ties "44a $o"
+done
+for o in cancel payment; do
+  B=$(ie_new 5123 80 2) || fail "44b bill"; X="$(ie_pay_e 2 80 $(ie_line $B owed))"
+  if [ $o = cancel ]; then aj_two "$TO" "$(ie_cancel_e $B)" "$TO" "$X"; tr_one_wins not_found "44b cancel first"; else aj_two "$TO" "$X" "$TO" "$(ie_cancel_e $B)"; tr_one_wins has_settlements "44b payment first"; fi
+  [ $r1 -eq 0 ] || fail "44b $o: the first wins"; ie_ties "44b $o"
+done
+# 44c. one request twice: one bill, one voucher, one cancel
+for o in "" true; do Q=$(uuid)
+  aj_two "$TO" "$(ie_e 5122 90 1 $Q $o)" "$TO" "$(ie_e 5122 90 1 $Q $o)"; both_go "44c ${o:-bill}"; grep -q '"replayed": true' "$T/t2.out" && ! grep -q '"replayed": true' "$T/t1.out" || fail "44c: the second answer is the first's"
+  [ "$("${P[@]}" -c "select (select count(*) from public.purchase_expenses where client_request_id = '$Q') || '/' || (select count(*) from public.vouchers where client_request_id = '$Q')")" = "$([ -n "$o" ] && echo 0/1 || echo 1/0)" ] || fail "44c: one request, one document"
+done
+B=$(ie_new 5122 15 1) || fail "44c bill"; Q=$(uuid); aj_two "$TO" "$(ie_cancel_e $B $Q)" "$TO" "$(ie_cancel_e $B $Q)"; both_go "44c cancel"; grep -q '"replayed": true' "$T/t2.out" || fail "44c: one cancel"; ie_ties "44c"
+# 44d. an account taken out of the import accounts beside a bill on it: one of the two is refused
+ACC=$("${P[@]}" -c "select id from public.accounts where company_id = '$TC' and code = '5129'"); OUT="public.import_account_set('$TC', '$ACC', null)"
+aj_two "$TO" "$OUT" "$TO" "$(ie_e 5129 10 1)"; tr_one_wins not_import_account "44d out first"; [ $r1 -eq 0 ] || fail "44d: taken out first"
+rn_run "public.import_account_set('$TC', '$ACC', 'value')" >/dev/null || fail "44d back"
+aj_two "$TO" "$(ie_e 5129 10 1)" "$TO" "$OUT"; tr_one_wins has_entries "44d bill first"; [ $r1 -eq 0 ] || fail "44d: the bill first"; ie_ties "44d"
+# 44e. two payments of the last of one bill: paid once
+B=$(ie_new 5124 120 2) || fail "44e bill"; L=$(ie_line $B owed); rn_run "$(ie_pay_e 2 50 $L)" >/dev/null || fail "44e first part"
+aj_two "$TO" "$(ie_pay_e 2 70 $L)" "$TO" "$(ie_pay_e 2 70 $L)"; tr_one_wins exceeds_open "44e"; [ $r1 -eq 0 ] || fail "44e: the first wins"; ie_ties "44e"
+# 44f. a bill beside the close of its period
+aj_two "$TO" "$(ie_e 5126 11 1)" "$TO" "public.fiscal_period_close('$TC', '$FP')"; both_go "44f bill first"
+rn_run "public.fiscal_period_reopen('$TC', '$FP', 'سبب')" >/dev/null || fail "44f reopen"
+aj_two "$TO" "public.fiscal_period_close('$TC', '$FP')" "$TO" "$(ie_e 5126 12 1)"; tr_one_wins "period_closed\|PERIOD_CLOSED" "44f close first"; [ $r1 -eq 0 ] || fail "44f: the close goes"
+rn_run "public.fiscal_period_reopen('$TC', '$FP', 'سبب')" >/dev/null || fail "44f reopen 2"; ie_ties "44f"
+# 44g. eight sessions at once: bills, paid expenses, distributions, edits, payments of both currencies, and the cancel of each. A refusal is right; a deadlock or any other error is not
+V2=$(lt_buy 21 400) || fail "44g purchase"
+"${P[@]}" <<SQL >/dev/null || fail "44g helper"
+create table public.zz_v44 as select unnest(array['$V', '$V2']::uuid[]) as id;
+SQL
+"${P[@]}" <<'SQL' >/dev/null || fail "44g helper"
+create function public.zz_op44() returns void language plpgsql as $$
+declare c uuid := (select company from public.zz_tr); op text; d uuid; n int := 1 + floor(random() * 3)::int; inv uuid; x numeric; l uuid; m text;
+begin
+  op := (array['bill', 'bill', 'bill', 'bill', 'paid', 'pay', 'pay', 'pay', 'name', 'name', 'spread', 'spread', 'spread', 'edit', 'unspread', 'unbill', 'unbill', 'unpay', 'unpaid', 'read'])[1 + floor(random() * 20)::int]; select id into inv from public.zz_v44 order by random() limit 1;
+  begin
+    if op in ('bill', 'paid') then perform public.zz_bill('512' || (array[0, 2, 3, 6])[1 + floor(random() * 4)::int], (1 + floor(random() * 9000) / 100)::numeric, n, gen_random_uuid(), op = 'paid');
+    elsif op = 'pay' then
+      select coalesce(sum(o.owed), 0) into x from private.supplier_open_items(c, (select id from public.zz_s44 where i = n)) o; if x = 0 then return; end if; x := greatest(round(x / 2, 2), 0.01);
+      if n = 3 and random() < 0.5 then perform public.zz_pay(round(x * 2500.55, 2), 3, null, 1); else perform public.zz_pay(x, n); end if;
+    elsif op = 'name' then
+      select o.doc_id, o.owed into l, x from private.supplier_open_items(c, (select id from public.zz_s44 where i = n)) o where o.owed > 0 order by random() limit 1; if l is null then return; end if; perform public.zz_pay(x, n, l);
+    elsif op in ('spread', 'edit') then
+      select j.id into l from public.journal_lines j join public.accounts a on a.id = j.account_id and a.import_basis is not null join public.journal_entries e on e.id = j.entry_id where j.company_id = c and e.source_type in ('purchase_expense', 'voucher') and j.debit > 0 order by random() limit 1;
+      if op = 'edit' then select id into d from private.expense_distributions where invoice_id = inv and status = 'posted' order by random() limit 1; if d is null then return; end if; end if;
+      perform public.expense_distribution_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', inv, 'sources', jsonb_build_array(jsonb_build_object('journal_line_id', l, 'basis', 'quantity', 'amount_base', 0.5)))
+        || case when d is null then '{}' else jsonb_build_object('replaces', jsonb_build_object('distribution_id', d, 'reason', 'سبب')) end);
+    elsif op = 'unspread' then select id into d from private.expense_distributions where invoice_id = inv and status = 'posted' order by random() limit 1; if d is null then return; end if; perform public.expense_distribution_cancel(c, d, 'سبب', gen_random_uuid());
+    elsif op = 'unbill' then select id into d from public.purchase_expenses where company_id = c and status = 'posted' order by random() limit 1; if d is null then return; end if; perform public.import_expense_cancel(c, d, 'سبب', gen_random_uuid());
+    elsif op in ('unpay', 'unpaid') then
+      select id into d from public.vouchers where company_id = c and status = 'posted' and case op when 'unpay' then type = 'payment' and party_id in (select id from public.zz_s44) else type = 'expense' and counter_account_id in (select id from public.accounts where import_basis is not null) end order by random() limit 1;
+      if d is null then return; end if; perform public.voucher_cancel(c, d, 'سبب');
+    else perform public.report_unallocated_import_expenses(c); perform public.report_ap_aging(c); end if;
+    insert into public.zz_l44 values (op, 'ok', null);
+  exception when others then get stacked diagnostics m = pg_exception_detail; insert into public.zz_l44 values (op, sqlstate, sqlerrm || ' ' || coalesce(m, '')); end;
+end $$;
+SQL
+S44="${TCLAIMS/, true)/, false)}"
+p44=(); for i in 1 2 3 4 5 6 7 8; do { echo "$S44"; for n in $(seq "${OPS44:-32}"); do echo "select public.zz_op44();"; done; } | "${P[@]}" >/dev/null 2>"$T/g$i.err" & p44+=($!); done
+for x in "${p44[@]}"; do wait $x || fail "44g: a session stopped: $(cat "$T"/g?.err)"; done
+bad=$("${P[@]}" -c "select string_agg(distinct op || ' ' || state || ' ' || said, '; ') from public.zz_l44 where state not in ('ok', 'P0001')"); [ -z "$bad" ] || fail "44g: $bad"
+SAID44=$("${P[@]}" -c "select string_agg(op || ' ' || n || '/' || a, ', ' order by op) from (select op, count(*) filter (where state = 'ok') as n, count(*) as a from public.zz_l44 group by op) x")
+[ "$("${P[@]}" -c "select count(distinct op) from public.zz_l44 where state = 'ok' and op in ('bill', 'paid', 'pay', 'name', 'spread', 'unbill')")" = "6" ] || fail "44g: the mix did too little ($SAID44)"
+ie_ties "44g"
+"${P[@]}" -c "drop table public.zz_s44, public.zz_l44, public.zz_v44; drop function public.zz_op44(), public.zz_bill(text, numeric, int, uuid, boolean), public.zz_pay(numeric, int, uuid, int), public.zz_box(int)" >/dev/null || fail "44 cleanup"
+echo "ok - 44: an import's expense recorded from two sessions: a bill's cancel beside its distribution and its payment, one request twice (one bill, one voucher, one cancel), its account taken out, two payments of its last part, the close of its period; and eight sessions at once ($SAID44): no deadlock, no bill paid above itself or cancelled under what stands on it, no gap in the numbers"
 echo "ok - pairs: $AJ_PAIRS by aj_two, in $AJ_WAITED of them the second session waited for the first"
