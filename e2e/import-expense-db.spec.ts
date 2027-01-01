@@ -90,11 +90,24 @@ test("from the window: one paid from a box, and a bill with tax; distributed, pa
   await onAgent(page, part, "300", "51");
   await expect(part.getByTestId("new-expense-totals")).toContainText("351");
   await part.getByLabel("رقم فاتورة المورد").fill("AG-77");
+  await part.getByLabel("البيان").fill("بيان داخلي");
   await part.getByRole("button", { name: "سجّل المصروف وأضفه للتوزيع" }).click();
   await expect(dialog.getByTestId("source-5123")).toBeVisible({ timeout: 20_000 });
   const [bill] = await bills(w);
   expect([Number(bill.amount), Number(bill.tax_amount)]).toEqual([300, 51]);
   await expect(dialog.getByTestId("distribution-total")).toContainText("700"); // the tax is not distributed
+  // the description is for us: the report shows it and finds it; the supplier's statement, its paper and its file say the number and his own, as of an invoice
+  const other = await page.context().newPage();
+  await other.goto(`/${w.id}/purchases/unallocated?q=${encodeURIComponent("بيان داخلي")}`);
+  await expect(other.locator("#main")).toContainText(`فاتورة مصروف ${bill.number} - AG-77 - بيان داخلي`, { timeout: 20_000 });
+  await other.goto(`/${w.id}/purchases/suppliers/${w.agent}/statement`);
+  await expect(other.locator("#main")).toContainText(`فاتورة مصروف ${bill.number} - AG-77`, { timeout: 20_000 });
+  const file = await (await page.request.get(`/api/purchases/export/supplier-statement?company=${w.id}&supplier=${w.agent}`)).text();
+  expect(file).toContain(`فاتورة مصروف ${bill.number} - AG-77`);
+  const statement = await other.content();
+  for (const text of [statement, file]) expect(text).not.toContain("بيان داخلي"); // nor in what the page carries with it
+  for (const text of [await other.locator("#main").innerText(), file]) expect(text).not.toContain("تخليص"); // the kind
+  await other.close();
   for (const code of ["5122", "5123"]) await dialog.getByTestId(`source-${code}`).getByRole("combobox").selectOption("quantity");
   await dialog.getByRole("button", { name: "سجّل التوزيع" }).click();
   await expect(page.getByTestId("distribution-saved")).toBeVisible({ timeout: 20_000 });
