@@ -62,7 +62,9 @@ async function Payment({ params, searchParams }: { params: Promise<{ companyId: 
         {p.allocations.length === 0 ? <Text>{t("onAccount")}</Text> : (
           <DataTable label={t("settled")} rows={p.allocations} rowKey={(a) => `${a.documentType}:${a.documentId}`} columns={[
             { key: "doc", header: t("document"), kind: "name", cell: (a) => (a.documentType === "purchase_invoice"
-              ? <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${a.documentId}`, currentBranchId(sp, shell.branches))}>{a.number ? <bdi dir="ltr">{a.number}</bdi> : t("invoiceHidden")}</Link> : t("opening")) },
+              ? <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${a.documentId}`, currentBranchId(sp, shell.branches))}>{a.number ? <bdi dir="ltr">{a.number}</bdi> : t("invoiceHidden")}</Link>
+              : a.debt === "bill" && a.billId && a.number ? <>{t("bill")} {shell.can.purchaseInvoice || shell.can.purchaseOrder ? <Link href={hrefWithBranch(`/${companyId}/purchases/expenses/${a.billId}`, currentBranchId(sp, shell.branches))}><bdi dir="ltr">{a.number}</bdi></Link> : <bdi dir="ltr">{a.number}</bdi>}{a.ref ? <> · <bdi dir="ltr">{a.ref}</bdi></> : null}</>
+              : t(a.debt === "bill" ? "billHidden" : a.debt === null ? "debtHidden" : "opening")) },
             { key: "amount", header: t("amount"), kind: "num", cell: (a) => <bdi dir="ltr">{money(a.amount, p.currency)}</bdi> },
           ]} />
         )}

@@ -302,6 +302,11 @@ jobs:
             "$RUNNER_TEMP/later/20270203000002_import_accounts.sql" > "$RUNNER_TEMP/backfill-t13-512.sql"
           grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t13-512.sql"
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t13-512.sql"
+          # T013 PR 4b: the customs account of each company (20270205000001) is one UPDATE between its own markers; run again it updates no row
+          sed -n '/^-- ==== BEGIN BACKFILL T13-CUSTOMS ====$/,/^-- ==== END BACKFILL T13-CUSTOMS ====$/p' \
+            "$RUNNER_TEMP/later/20270205000001_purchase_expenses.sql" > "$RUNNER_TEMP/backfill-t13-customs.sql"
+          grep -q '^update public.accounts a$' "$RUNNER_TEMP/backfill-t13-customs.sql"
+          test "$(psql "$LOCAL_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/backfill-t13-customs.sql")" = "UPDATE 0"
           # T010: the record of the links of the open invitations (20270124000001): every one has its row, so a second run closes and inserts none
           sed -n '/^-- ==== BEGIN BACKFILL T10-TOKENS ====$/,/^-- ==== END BACKFILL T10-TOKENS ====$/p' \
             "$RUNNER_TEMP/later/20270124000001_member_invite_tokens.sql" > "$RUNNER_TEMP/backfill-t10-tokens.sql"

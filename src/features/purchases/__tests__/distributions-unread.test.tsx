@@ -25,7 +25,7 @@ describe("the distributions that could not be read", () => {
     expect(await purchasesService.distributions("c", "i")).toEqual([]);
   });
   it("the page says so, keeps the button, and the expense's page says so", async () => {
-    const at = { companyId: "c", branch: null, invoiceId: "i", userId: "u", isImport: false, opens: { journals: true, vouchers: true } };
+    const at = { companyId: "c", branch: null, invoiceId: "i", userId: "u", isImport: false, opens: { journals: true, bills: true, vouchers: true }, branchId: "b", may: { pay: true, rate: true } };
     const text = html(await DistributionsSection({ ...at, rows: null, canAct: true }));
     expect(text).toContain(t.unread);
     expect(text).toContain(t.expense);

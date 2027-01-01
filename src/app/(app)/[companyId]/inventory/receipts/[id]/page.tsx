@@ -38,6 +38,6 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
   const inv = shipment?.[0];
   return <ReceiptNoteView ctx={loaded.ctx} note={note} slip={slip.data} letterhead={letterhead}
     expenses={shipment && inv ? <DistributionsSection companyId={companyId} branch={currentBranchId(sp, loaded.shell.branches)} rows={shipment[1]} invoiceId={inv.id} userId={shipment[3]} canAct={inv.status === "posted" && !!can.purchaseInvoice}
-      isImport={!!inv.importOf?.isImport} opens={{ journals: !!can.journal, vouchers: !!(can.vouchers || can.expense) }} note={{ id: note.id, lines: inv.lines.filter((l) => shipment[2].includes(l.id)).map((l) => ({ id: l.id, name: l.itemName })) }} /> : null}
+      isImport={!!inv.importOf?.isImport} opens={{ journals: !!can.journal, vouchers: !!(can.vouchers || can.expense), bills: true }} branchId={inv.branchId} may={{ pay: !!can.expense, rate: !!can.purchaseRate }} note={{ id: note.id, lines: inv.lines.filter((l) => shipment[2].includes(l.id)).map((l) => ({ id: l.id, name: l.itemName })) }} /> : null}
     moreToReceive={!!load?.ok && load.data.status === "posted" && load.data.warehouses.length > 0} />;
 }

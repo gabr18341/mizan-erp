@@ -3,30 +3,41 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { useNegativeCash } from "@/components/NegativeCash";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { DateInput } from "@/components/ui/DateInput";
 import { ConfirmDialog, FormDialog } from "@/components/ui/dialogs";
-import { CellInput, Select, TextInput } from "@/components/ui/inputs";
+import { CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { Row as Line } from "@/components/ui/layout";
+import { lazyRetry } from "@/components/ui/lazy-retry";
+import { Link } from "@/components/ui/Link";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Heading, Text } from "@/components/ui/text";
+import { cancelVoucherAction } from "@/features/accounting/actions";
 import type { ActionResult } from "@/lib/actions/result";
+import { carryBranch } from "@/lib/branch/current-branch";
 import { useErrorState } from "@/lib/hooks/useErrorState";
 import { byName, ofThisPage, useNotify } from "@/lib/hooks/useNotify";
+import { useDocumentRequestId } from "@/lib/hooks/useRequestId";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import { parseUnits, roundDiv, unitsToFixed } from "@/lib/money/decimal-text";
 import { kept, shareOut } from "@/lib/purchases/distribute";
 import type { DistributionRow, OpenExpense, ShareLine, SourceBasis, UnallocatedReport } from "@/types/distributions";
-import { cancelDistributionAction, distributionFormAction, findExpensesAction, postDistributionAction } from "../actions";
+import type { ExpenseDoc } from "@/types/import-expense";
+import { cancelDistributionAction, cancelImportExpenseAction, distributionFormAction, expenseDocsAction, findExpensesAction, postDistributionAction } from "../actions";
 import { typed } from "../purchase-model";
 import type { DistributionPlace } from "./DistributeButtons";
 import { distributionErrorsOf, NO_DISTRIBUTION_ERRORS } from "./distribution-errors";
 import type { DistributionErrors } from "./distribution-errors";
 import { day, money, qty } from "./format";
+import { docOf } from "./new-expense";
 import type { ClaimRequests } from "./KeptRequests";
+import type { Recorded } from "./NewExpense";
+
+const NewExpense = lazyRetry(() => import("./NewExpense").then((m) => m.NewExpensePanel));
 
 type Common = { at: DistributionPlace; requests: ClaimRequests; open: boolean; onClose: () => void; /** the next window starts empty */ onAfresh: () => void; /** it was done: the page is read again */ onDone: () => void };
 /** An expense that may be chosen: `left` is what this window may take of it (in an edit its own part is given back). */
@@ -47,7 +58,7 @@ function usePress({ send, pending, lost, earlier }: ClaimRequests, item?: (id: s
   const tr = useTranslations("purchases.distributions.errors");
   const te = useTranslations("errors");
   const [errors, setErrors] = useErrorState<DistributionErrors>(NO_DISTRIBUTION_ERRORS);
-  async function press<B extends { companyId: string; requestId: string }, T>(make: (requestId: string) => B, view: object, call: (body: B) => Promise<ActionResult<T>>, done: (res: Extract<ActionResult<T>, { ok: true }>) => void) {
+  async function press<B extends { companyId: string; requestId: string }, T>(make: (requestId: string) => B, view: object, call: (body: B) => Promise<ActionResult<T>>, done: (res: Extract<ActionResult<T>, { ok: true }>) => unknown) {
     setErrors(NO_DISTRIBUTION_ERRORS);
     const was = await send(make, view, call);
     if (!was || was.said) return;
@@ -63,7 +74,7 @@ function usePress({ send, pending, lost, earlier }: ClaimRequests, item?: (id: s
 }
 
 /** «وزّع مصروفًا»: expenses already recorded, each shared over the goods of the shipment by its own way. With `row`, its edit: the old one is taken back and this one written, both today. */
-export function DistributeDialog({ at, row, requests, open, onClose, onAfresh, onDone }: Common & { row?: DistributionRow }) {
+export function DistributeDialog({ at, row, requests, fresh, open, onClose, onAfresh, onDone }: Common & { row?: DistributionRow; /** of an expense recorded from here */ fresh: ClaimRequests }) {
   const t = useTranslations("purchases.distributions");
   const ui = useUiMessages();
   const en = useLocale() === "en";
@@ -83,6 +94,11 @@ export function DistributeDialog({ at, row, requests, open, onClose, onAfresh, o
   const [date, setDate] = useState(was?.date ?? "");
   const [notes, setNotes] = useState(was?.notes ?? row?.notes ?? "");
   const [reason, setReason] = useState(was?.reason ?? "");
+  const cash = useNegativeCash();
+  /** the part that records a new expense; one that may have been recorded brings it back */
+  const [adding, setAdding] = useState(fresh.lost);
+  /** recorded from here, by the line of each, with the rate of a dollar one: they stand whether or not they are distributed now */
+  const [recorded, setRecorded] = useState<Record<string, string | null>>({});
 
   const { companyId, invoiceId } = at;
   const replacing = row?.id;
@@ -113,6 +129,18 @@ export function DistributeDialog({ at, row, requests, open, onClose, onAfresh, o
     touch();
     const back = own.find((o) => o.id === id);
     setChosen((cs) => [...cs, back ?? { ...e, typed: (e.available && e.available > 0 ? e.available : e.left).toFixed(2), shares: {} }]);
+  }
+
+  /** it stands from now on, whatever becomes of this window; all of it joins the distribution, by its account's way */
+  function joined({ answer: a, account, typed: amount }: Recorded) {
+    touch();
+    setAdding(false);
+    const rate = a.currency === "USD" ? String(a.exchange_rate) : null;
+    setRecorded((rs) => ({ ...rs, [a.journal_line_id]: rate }));
+    // said on the page when the window is closed; in the window its line says that it stands
+    notify.success(`${t("newRecorded", { number: a.document.number })}${rate ? ` ${t("newAtRate", { rate })}` : ""}`, { doc: docOf(companyId, a), testId: "new-expense-saved" });
+    setChosen((cs) => (cs.some((c) => c.id === a.journal_line_id) ? cs : [...cs, { id: a.journal_line_id, code: account.code, nameAr: account.nameAr, nameEn: account.nameEn, number: a.document.number, date: a.date, amount: a.amount, tax: a.tax, available: null,
+      left: a.amount, basis: account.basis, currency: a.currency, amountCurrency: Number(amount), typed: a.amount.toFixed(2), shares: {} }]));
   }
 
   // ---------------------------------------------------------------- the goods, as the server will share
@@ -162,8 +190,9 @@ export function DistributeDialog({ at, row, requests, open, onClose, onAfresh, o
 
   const manual = chosen.filter((c) => c.basis === "manual");
   return (
+    <>
     <FormDialog open={open} wide title={row ? t("editTitle", { number: row.number }) : t("title")} description={t(row ? "editIntro" : "intro")} onClose={onClose} onSubmit={submit} pending={pending} stall={{ message: ui.stalled }}
-      error={errors.form ?? (row ? errors.date : undefined)} refusal={errors.refusal} submitLabel={t(row ? "editSubmit" : "submit")} cancelLabel={t("back")} submitDisabled={!ready}>
+      error={errors.form ?? (row ? errors.date : undefined)} refusal={errors.refusal} submitLabel={t(row ? "editSubmit" : "submit")} cancelLabel={t("back")} submitDisabled={!ready || adding}>
       {still}
       <RecordedBefore answer={earlier} />
       {failed ? <Alert tone="warning" action={<Button onClick={() => void read()}>{t("again")}</Button>}>{t("notRead")}</Alert> : null}
@@ -171,7 +200,7 @@ export function DistributeDialog({ at, row, requests, open, onClose, onAfresh, o
       {ready ? (
         <>
           <Heading>{t("expenses")}</Heading>
-          {list && list.count === 0 && own.length === 0 ? <Alert tone="info">{t("none")}</Alert> : null}
+          {list && list.count === 0 && own.length === 0 && chosen.length === 0 && !adding ? <Alert tone="info">{t("none")}</Alert> : null}
           {!lost && offered.length > 0 ? (
             <SearchSelect label={t("pick")} value="" onChange={add} messages={ui.select} placeholder={t("pickHint")}
               options={offered.map((e) => ({ value: e.id, label: `${name(e)} · ${day(e.date)} · ${t("leftOf", { left: money(e.left) })}`, hint: e.number, keywords: `${e.code} ${e.nameAr} ${e.nameEn ?? ""}` }))} />
@@ -182,10 +211,12 @@ export function DistributeDialog({ at, row, requests, open, onClose, onAfresh, o
               <Button pending={finding} onClick={() => void find()}>{t("find")}</Button>
             </Line>
           ) : null}
+          {adding ? <NewExpense at={at} requests={fresh} ask={cash.ask} onRecorded={joined} onClose={() => setAdding(false)} />
+            : !lost ? <Line><Button icon="plus" onClick={() => setAdding(true)}>{t("newExpense")}</Button></Line> : null}
           {chosen.length > 0 ? (
             <DataTable label={t("expenses")} rows={chosen} rowKey={(c) => c.id} editable gridFrom="md" errorSummary={ui.tableErrors} rowError={(c) => errors.lines[chosen.indexOf(c) + 1]} rowAttrs={(c) => ({ "data-testid": `source-${c.code}` })}
               footer={{ kind: t("sum"), typed: <bdi dir="ltr" data-testid="distribution-total">{two(total)}</bdi> }} columns={[
-                { key: "kind", header: t("kind"), kind: "name", cell: (c) => <div><bdi>{name(c)}</bdi><Text variant="meta"><bdi dir="ltr">{day(c.date)}</bdi> · <Text variant="code">{c.number}</Text></Text>{c.tax > 0 ? <Text variant="meta">{t("taxApart", { tax: money(c.tax) })}</Text> : null}{c.available !== null ? <Text variant="meta">{t("availableLess", { available: money(c.available) })}</Text> : null}</div> },
+                { key: "kind", header: t("kind"), kind: "name", cell: (c) => <div><bdi>{name(c)}</bdi><Text variant="meta"><bdi dir="ltr">{day(c.date)}</bdi> · <Text variant="code">{c.number}</Text></Text>{c.tax > 0 ? <Text variant="meta">{t("taxApart", { tax: money(c.tax) })}</Text> : null}{c.available !== null ? <Text variant="meta">{t("availableLess", { available: money(c.available) })}</Text> : null}{recorded[c.id] === undefined ? null : <Text variant="meta" testId="expense-recorded">{t("newStands")}{recorded[c.id] ? ` ${t("newAtRate", { rate: recorded[c.id]! })}` : ""}</Text>}</div> },
                 { key: "amount", header: t("onAccount"), kind: "num", cell: (c) => <div><bdi dir="ltr">{money(c.amount)}</bdi>{c.currency === "USD" ? <Text variant="meta"><bdi dir="ltr">{money(c.amountCurrency, "USD")}</bdi></Text> : null}</div> },
                 { key: "left", header: t("left"), kind: "num", cell: (c) => <bdi dir="ltr">{money(c.left)}</bdi> },
                 { key: "typed", header: t("amount"), kind: "num", size: "m", cell: (c) => <CellInput label={t("amountOf", { kind: name(c), number: c.number })} value={c.typed} disabled={lost} inputMode="decimal" dir="ltr" onChange={(e) => patch(c.id, { typed: e.target.value })} /> },
@@ -220,6 +251,8 @@ export function DistributeDialog({ at, row, requests, open, onClose, onAfresh, o
       )}
       <TextInput label={t("notes")} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={400} disabled={lost} error={errors.notes} />
     </FormDialog>
+    {cash.dialog}
+    </>
   );
 }
 /** base units in the line's unit */
@@ -227,17 +260,45 @@ const perUnit = (u: string, factor: string) => unitsToFixed(roundDiv((parseUnits
 /** of one unit of the line, in piastres */
 const unitCost = (l: ShareLine, cost: bigint) => roundDiv(cost * (parseUnits(l.factor, 6) ?? ZERO), parseUnits(l.u, 6) ?? BigInt(1));
 
+/** What a distribution used whole, of the kinds that may be cancelled after it; a voucher only for who may record one. */
+export function wholeDocs(row: DistributionRow, vouchers: boolean): { type: ExpenseDoc["type"]; id: string }[] {
+  const out = row.sources.flatMap((s) => (!s.hidden && s.amount === s.debit && (s.sourceType === "purchase_expense" || (s.sourceType === "voucher" && vouchers)) ? [{ type: s.sourceType, id: s.sourceId } as const] : []));
+  return out.filter((d, i) => out.findIndex((x) => x.id === d.id) === i);
+}
+
 /** «ألغِ التوزيع», with a reason: each part comes back from where it is now, and the expense waits to be distributed again. */
 export function CancelDistributionDialog({ at, row, requests, open, onClose, onAfresh, onDone }: Common & { row: DistributionRow }) {
   const t = useTranslations("purchases.distributions");
   const ui = useUiMessages();
   const notify = useNotify();
   const { press, pending, lost, errors, earlier, still } = usePress(requests);
-  const [reason, setReason] = useState((requests.kept?.view as { reason: string } | undefined)?.reason ?? "");
+  const was = requests.kept?.view as { reason: string; too?: ExpenseDoc[] } | undefined;
+  const [reason, setReason] = useState(was?.reason ?? "");
+  /** its expenses that this distribution alone used whole, a voucher or a supplier's bill: each may go with it. Never a journal by hand */
+  const [docs, setDocs] = useState<ExpenseDoc[]>(was?.too ?? []);
+  const [too, setToo] = useState<string[]>((was?.too ?? []).map((d) => d.id));
+  const ids = useDocumentRequestId();
+  const { companyId } = at;
+  const [whole] = useState(() => (lost ? [] : wholeDocs(row, at.may.pay)));
+  useEffect(() => {
+    if (whole.length > 0) void expenseDocsAction({ companyId, docs: whole }).then((res) => { if (res?.ok) setDocs(res.data.filter((d) => d.status === "posted")); }, () => undefined);
+  }, [companyId, whole]);
+  /** after the distribution is cancelled, one by one: what is refused, or not answered, is said with its link */
+  async function alsoCancel(list: ExpenseDoc[]) {
+    for (const d of list) {
+      const href = carryBranch(`/${companyId}/${d.type === "voucher" ? "accounting/vouchers" : "purchases/expenses"}/${d.id}`, window.location.search), doc = { id: d.id, label: d.number, href };
+      const res = await (d.type === "voucher" ? cancelVoucherAction({ companyId, voucherId: d.id, reason: reason.trim() }) : cancelImportExpenseAction({ companyId, expenseId: d.id, reason: reason.trim(), requestId: ids.get() })).catch(() => undefined);
+      ids.reset(); // each of them is a request of its own, and none goes again from here
+      if (res?.ok) notify.success(t("expenseCancelledToo", { number: d.number }), { doc, testId: "expense-cancelled-too" });
+      else notify.warning(t(!res || res.code === "UNKNOWN" ? "expenseUnsure" : "expenseStays", { number: d.number }), doc, { op: "stays", action: <Link href={href}>{t("openExpense")}</Link> });
+    }
+  }
   function run() {
-    return press((requestId) => ({ companyId: at.companyId, distributionId: row.id, reason: reason.trim(), requestId }), { reason }, cancelDistributionAction, () => {
+    const list = docs.filter((d) => too.includes(d.id));
+    return press((requestId) => ({ companyId, distributionId: row.id, reason: reason.trim(), requestId }), { reason, too: list }, cancelDistributionAction, async () => {
       onClose();
-      notify.success(t("cancelledNow", { number: row.number }), { doc: ofThisPage(at.invoiceId, row.number), testId: "distribution-cancelled" });
+      notify.success(t(list.length > 0 ? "cancelledShort" : "cancelledNow", { number: row.number }), { doc: ofThisPage(at.invoiceId, row.number), testId: "distribution-cancelled" });
+      await alsoCancel(list);
       onAfresh();
       onDone();
     });
@@ -248,6 +309,9 @@ export function CancelDistributionDialog({ at, row, requests, open, onClose, onA
       {still}
       <RecordedBefore answer={earlier} />
       <Text>{t("cancelBody", { amount: money(row.amount) })}</Text>
+      {docs.map((d) => (d.paid ? <Text key={d.id}>{t("andExpense", { number: d.number })} {t("paidStays")}</Text>
+        : <RadioGroup key={d.id} legend={t("andExpense", { number: d.number })} name={`too-${d.id}`} value={too.includes(d.id) ? "cancel" : "keep"} disabled={lost || pending} onChange={(v) => setToo((xs) => (v === "cancel" ? [...xs.filter((x) => x !== d.id), d.id] : xs.filter((x) => x !== d.id)))}
+          options={[{ value: "keep", label: t("keepExpense") }, { value: "cancel", label: t("cancelExpense") }]} />))}
     </ConfirmDialog>
   );
 }

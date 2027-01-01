@@ -211,7 +211,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   }
 
   if (suppliers.length === 0) return <Alert tone="info" action={<FixLink fix={{ id: "suppliers" }} />}>{t("noSuppliers")}</Alert>;
-  const debtName = (d: ApItem) => (d.kind === "invoice" ? t("debt.invoice", { number: d.number ?? "—", ref: d.supplier_invoice_no ?? "" }) : d.reference ? t("debt.openingRef", { reference: d.reference }) : t("debt.opening"));
+  const debtName = (d: ApItem) => (d.kind === "invoice" ? t("debt.invoice", { number: d.number ?? "—", ref: d.supplier_invoice_no ?? "" }) : d.source_type === "purchase_expense" ? t("debt.bill", { number: d.number ?? "—", ref: d.supplier_invoice_no ?? "" }) : d.reference ? t("debt.openingRef", { reference: d.reference }) : t("debt.opening"));
 
   return (
     <Card>

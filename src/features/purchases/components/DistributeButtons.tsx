@@ -17,13 +17,16 @@ const Undo = lazyRetry(() => load().then((m) => m.CancelDistributionDialog));
 const Import = lazyRetry(() => import("./ImportDialog").then((m) => m.ImportDialog));
 
 export type DistributionPlace = { companyId: string; /** who is signed in: whose requests are kept */ userId: string | null; invoiceId: string; /** the receipt note it is opened from */ noteId?: string;
-  /** the requests the shipment's distributions were made and cancelled by, each with its number */ known: Record<string, string> };
+  /** the requests the shipment's distributions were made and cancelled by, each with its number */ known: Record<string, string>;
+  /** T013 PR 4b: the purchase's branch, where a supplier's bill is recorded; may pay an expense from a box, may type a rate */ branchId: string; may: { pay: boolean; rate: boolean } };
 
 /** «وزّع مصروفًا»; with `row`, «عدّل» or «ألغِ التوزيع» of it. On the page though nothing can be done now (`shown`), for a request that may have been recorded. */
 export function DistributeButton({ at, row, what = row ? "expenseEdit" : "expense", shown }: { at: DistributionPlace; row?: DistributionRow; what?: "expense" | "expenseEdit" | "expenseCancel"; shown: boolean }) {
   const t = useTranslations("purchases.distributions");
   const { refresh, settling } = useSettledRefresh();
   const requests = useClaimRequests(at.userId ? { companyId: at.companyId, invoiceId: at.invoiceId, claimId: row?.id ?? null, what, userId: at.userId } : null, at.known);
+  // an expense recorded from inside the window has its own request: it may have been recorded when the distribution was not
+  const fresh = useClaimRequests(at.userId && what !== "expenseCancel" ? { companyId: at.companyId, invoiceId: at.invoiceId, claimId: row?.id ?? null, what: "expenseNew", userId: at.userId } : null);
   const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState(false);
   /** how many windows were settled: the next one starts afresh */
@@ -33,7 +36,8 @@ export function DistributeButton({ at, row, what = row ? "expenseEdit" : "expens
     <>
       {shown ? <Button icon={what === "expense" ? "wallet" : undefined} variant={what === "expense" ? undefined : "ghost"} pending={settling} onClick={() => { setAsked(true); setOpen(true); }}>{t(what)}{row ? <SrOnly> {row.number}</SrOnly> : null}</Button> : null}
       <MaybeRecorded distribution requests={requests} open={open} shown={shown} onForget={() => { requests.forget(); setAsked(false); }} />
-      {!asked ? null : what === "expenseCancel" ? <Undo key={round} {...shared} row={row!} /> : <Distribute key={round} {...shared} />}
+      <MaybeRecorded distribution closed="lostExpense" requests={fresh} open={open} shown={shown} onForget={fresh.forget} />
+      {!asked ? null : what === "expenseCancel" ? <Undo key={round} {...shared} row={row!} /> : <Distribute key={round} {...shared} fresh={fresh} />}
     </>
   );
 }

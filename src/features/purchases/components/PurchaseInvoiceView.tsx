@@ -32,7 +32,7 @@ import { hasPartyIdentity } from "@/types/party";
 import { AT_PARAM, hrefWithBranch } from "@/lib/branch/current-branch";
 
 /** One purchase invoice: its figures in its currency (and pounds), the items with their discount as a percent, the extra costs, the payments. */
-export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, usdRate, today, letterhead, attachments, claims = [], distributions = [], opens = { journals: false, vouchers: false }, userId = null }: {
+export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, usdRate, today, letterhead, attachments, claims = [], distributions = [], opens = { journals: false, vouchers: false, bills: false }, may = { pay: false, rate: false }, userId = null }: {
   /** the shell's current branch, kept by the links (R42) */
   branch: string | null;
   /** what is still owed on it now (purchasesService.invoiceOpen) */
@@ -40,7 +40,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
   /** T013: what was claimed of it from the supplier */
   claims?: ClaimRow[];
   /** T013 PR 4a: the expenses distributed over it, and which of their pages he may open */
-  distributions?: DistributionRow[] | null; opens?: OpensExpense;
+  distributions?: DistributionRow[] | null; opens?: OpensExpense; /** in the distribution window: pay a new expense from a box; type a rate */ may?: { pay: boolean; rate: boolean };
   /** who is signed in: whose unanswered requests are kept */
   userId?: string | null;
   companyId: string; inv: PurchaseInvoiceDetail; usdRate: string | null;
@@ -136,7 +136,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
         </Stack>
       ) : null}
       <ImportCard companyId={companyId} inv={inv} canEdit={can.post} />
-      {later && inv.status !== "draft" ? <DistributionsSection companyId={companyId} branch={branch} rows={distributions} invoiceId={inv.id} userId={userId} canAct={posted && can.post} isImport={!!inv.importOf?.isImport} opens={opens} /> : null}
+      {later && inv.status !== "draft" ? <DistributionsSection companyId={companyId} branch={branch} rows={distributions} invoiceId={inv.id} userId={userId} canAct={posted && can.post} isImport={!!inv.importOf?.isImport} opens={opens} branchId={inv.branchId} may={may} /> : null}
       {inv.extraCosts.length > 0 ? (
         <Stack>
           <Heading>{t("extras")}</Heading>

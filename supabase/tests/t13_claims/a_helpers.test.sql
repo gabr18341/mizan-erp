@@ -92,7 +92,8 @@ begin
   select '5: ' || s.name || ' ' || q.led || ' <> ' || q.doc into v from public.suppliers s cross join lateral (
       select coalesce((select sum(case when l.credit > 0 then l.amount_currency else - l.amount_currency end) from public.journal_lines l where l.company_id = c and l.party_type = 'supplier' and l.party_id = s.id), 0) as led,
              coalesce((select sum(p.amount) from public.document_payments p join public.purchase_invoices i on i.id = p.document_id where p.document_type = 'purchase_invoice' and p.method = 'credit' and i.supplier_id = s.id and i.status = 'posted'), 0)
-             - coalesce((select sum(p.amount) from public.document_payments p join public.purchase_returns x on x.id = p.document_id where p.document_type = 'purchase_return' and x.supplier_id = s.id and x.status = 'posted'), 0) as doc) q
+             - coalesce((select sum(p.amount) from public.document_payments p join public.purchase_returns x on x.id = p.document_id where p.document_type = 'purchase_return' and x.supplier_id = s.id and x.status = 'posted'), 0)
+             + coalesce((select sum(b.amount + b.tax_amount) from public.purchase_expenses b where b.supplier_id = s.id and b.status = 'posted'), 0) as doc) q
    where s.company_id = c and q.led <> q.doc and not exists (select 1 from public.vouchers v where v.company_id = c and v.party_id = s.id) limit 1;
   return v;
 end $$;

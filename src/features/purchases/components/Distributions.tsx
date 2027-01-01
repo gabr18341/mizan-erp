@@ -16,18 +16,19 @@ import type { PurchaseInvoiceDetail } from "@/types/purchases";
 import { DistributeButton, ImportButton } from "./DistributeButtons";
 import { day, money } from "./format";
 
-export type OpensExpense = { /** may open a journal; a voucher */ journals: boolean; vouchers: boolean };
+export type OpensExpense = { /** may open a journal; a voucher; a supplier's bill */ journals: boolean; vouchers: boolean; bills: boolean };
 /** The page of an expense, or null for who may not open it. */
 export function expenseHref(companyId: string, s: { sourceType: string; sourceId: string; entryId: string }, opens: OpensExpense): string | null {
   if (s.sourceType === "voucher") return opens.vouchers ? `/${companyId}/accounting/vouchers/${s.sourceId}` : null;
+  if (s.sourceType === "purchase_expense" && opens.bills) return `/${companyId}/purchases/expenses/${s.sourceId}`;
   return opens.journals ? `/${companyId}/accounting/journals/${s.entryId}` : null;
 }
 const cents = (v: number) => parseUnits(String(v), 2) ?? BigInt(0);
 const sum = (xs: number[]) => money(unitsToFixed(xs.reduce((s, v) => s + cents(v), BigInt(0)), 2));
 
-export async function DistributionsSection({ companyId, branch, rows, invoiceId, userId, canAct, isImport, opens, note }: {
+export async function DistributionsSection({ companyId, branch, rows, invoiceId, userId, canAct, isImport, opens, note, branchId, may }: {
   companyId: string; branch: string | null; /** null: not read now */ rows: DistributionRow[] | null; invoiceId: string; userId: string | null;
-  /** may post purchases, and the purchase is posted and received later */ canAct: boolean; isImport: boolean; opens: OpensExpense;
+  /** may post purchases, and the purchase is posted and received later */ canAct: boolean; isImport: boolean; opens: OpensExpense; /** the purchase's */ branchId: string; /** may pay an expense from a box; may type a rate */ may: { pay: boolean; rate: boolean };
   /** on a receipt note's page: the note, and its lines of the purchase with their names */ note?: { id: string; lines: { id: string; name: string }[] };
 }) {
   const [t, locale] = await Promise.all([getTranslations("purchases.distributions"), getLocale()]);
@@ -37,12 +38,12 @@ export async function DistributionsSection({ companyId, branch, rows, invoiceId,
     <Stack>
       <Heading>{t("section")}</Heading>
       <Alert tone="warning">{t("unread")}</Alert>
-      {canAct ? <Actions><DistributeButton at={{ companyId, userId, invoiceId, ...(note ? { noteId: note.id } : {}), known: {} }} shown /></Actions> : null}
+      {canAct ? <Actions><DistributeButton at={{ companyId, userId, invoiceId, ...(note ? { noteId: note.id } : {}), known: {}, branchId, may }} shown /></Actions> : null}
     </Stack>
   );
   const standing = rows.filter((r) => r.status === "posted");
   if (rows.length === 0 && !canAct && !isImport) return null;
-  const at = { companyId, userId, invoiceId, ...(note ? { noteId: note.id } : {}), known: requestsOf(rows) };
+  const at = { companyId, userId, invoiceId, ...(note ? { noteId: note.id } : {}), known: requestsOf(rows), branchId, may };
   const source = (s: DistributionSource) => {
     if (s.hidden) return <>{t("otherBranch")} · <bdi dir="ltr">{money(s.amount)}</bdi></>;
     const href = expenseHref(companyId, s, opens), number = <Text variant="code">{s.number}</Text>;

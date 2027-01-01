@@ -228,9 +228,11 @@ export function apItemCap(d: ApItem): bigint {
   return owed < open ? owed : open;
 }
 
-/** The oldest debt first: due date (none last), then date, then the key (the server's order). */
+/** The oldest debt first, as the server orders them: due date (none last), date, a credit line before an invoice, then the id. Before the id the server asks who was posted
+ *  first, which this list does not carry: the number (none last) stands for it. One text a debt, compared by code point (collate "C"). */
+const place = (d: ApItem) => `${d.due_date ?? "\uffff"}${d.doc_date}${d.kind}${d.number ?? "\uffff"}\0${apItemKey(d)}`;
 export function oldestFirst(items: ApItem[]): ApItem[] {
-  return [...items].sort((a, b) => (a.due_date ?? "\uffff").localeCompare(b.due_date ?? "\uffff") || a.doc_date.localeCompare(b.doc_date) || apItemKey(a).localeCompare(apItemKey(b)));
+  return [...items].sort((a, b) => (place(a) < place(b) ? -1 : 1));
 }
 
 /**

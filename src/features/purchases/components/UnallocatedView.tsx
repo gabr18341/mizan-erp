@@ -1,5 +1,6 @@
 // «مصاريف استيراد غير موزعة» (T013 PR 4a), drawn by the server. Every total is the server's, of all the rows, whatever the page or the search.
 import { getLocale, getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -17,7 +18,7 @@ import type { OpensExpense } from "./Distributions";
 import { day, money } from "./format";
 
 export const UNALLOCATED_SHOWN = 200;
-export async function UnallocatedView({ companyId, branch, report, problem, search, offset, opens }: { companyId: string; branch: string | null; report: UnallocatedReport | null; problem: string | null; search: string; offset: number; opens: OpensExpense }) {
+export async function UnallocatedView({ companyId, branch, report, problem, search, offset, opens, add }: { /** «سجّل مصروفًا», for who may */ add?: ReactNode; companyId: string; branch: string | null; report: UnallocatedReport | null; problem: string | null; search: string; offset: number; opens: OpensExpense }) {
   const [t, locale] = await Promise.all([getTranslations("purchases.unallocated"), getLocale()]);
   const path = `/${companyId}/purchases/unallocated`;
   const name = (e: OpenExpense) => (locale === "en" && e.nameEn ? e.nameEn : e.nameAr);
@@ -27,6 +28,7 @@ export async function UnallocatedView({ companyId, branch, report, problem, sear
   return (
     <Stack gap="lg">
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} intro={t("intro")} />
+      {add ? <NoPrint>{add}</NoPrint> : null}
       <NoPrint><Card>
         <Form action={path}>
           {branch ? <HiddenInput name="branch" value={branch} /> : null}

@@ -35,13 +35,14 @@ const langs = [["ar", ar], ["en", en]] as const;
 const of = (l: "ar" | "en", namespace: string) => createTranslator({ locale: l, messages: (l === "ar" ? ar : en) as typeof ar, namespace: namespace as never }) as unknown as ErrorsTranslator;
 
 // the page holds the window's requests; the driver runs one component, so the two are one here. The window is fetched at a press: after the page has looked in the tab
-const held = <P extends { requests: ReturnType<typeof useClaimRequests> }>(Dialog: (p: P) => React.ReactElement, what: "expense" | "expenseEdit" | "expenseCancel", id: string | null) => function Held(p: Omit<P, "requests">) {
+const held = <P extends { requests: ReturnType<typeof useClaimRequests>; fresh?: ReturnType<typeof useClaimRequests> }>(Dialog: (p: P) => React.ReactElement, what: "expense" | "expenseEdit" | "expenseCancel", id: string | null) => function Held(p: Omit<P, "requests" | "fresh">) {
   const requests = useClaimRequests({ companyId: "c", invoiceId: "inv", claimId: id, what, userId: "me" });
+  const fresh = useClaimRequests({ companyId: "c", invoiceId: "inv", claimId: id, what: "expenseNew", userId: "me" });
   const [drawn, setDrawn] = useState(false);
   if (!drawn) { setDrawn(true); return <></>; }
-  return Dialog({ ...p, requests } as P);
+  return Dialog({ ...p, requests, fresh } as unknown as P);
 };
-const at = { companyId: "c", userId: "me", invoiceId: "inv", known: {} };
+const at = { companyId: "c", userId: "me", invoiceId: "inv", known: {}, branchId: "b", may: { pay: true, rate: true } };
 const line = (id: string, over: Partial<ShareLine> = {}): ShareLine => ({ id, itemName: `صنف ${id}`, unitName: "حبة", factor: "1", qty: "10", ordered: "10", u: "10", net: "1000", weight: null, before: "1000.00", ...over });
 const exp = (id: string, over: Partial<OpenExpense> = {}): OpenExpense => ({ journalLineId: id, entryId: "e", number: `JV-${id}`, date: "2026-12-20", sourceType: "manual", sourceId: "e", code: "5121", nameAr: "جمارك", nameEn: null, basis: "value", branch: "م", description: null, currency: "SDG", amountCurrency: 100, amount: 100, distributed: 0, remaining: 100, available: 100, tax: 0, ...over });
 const opens = (lines: ShareLine[], rows: OpenExpense[]) => ok({ lines, expenses: { rows, count: rows.length, found: rows.length, remaining: 0, other: 0, net: 0, dateFrom: null, dateTo: "2026-12-31", allBranches: true } });

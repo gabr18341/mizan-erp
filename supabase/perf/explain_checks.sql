@@ -181,6 +181,14 @@ select public.expense_distributions_read(perf.k('company'), jsonb_build_object('
 -- @check report_unallocated_import_expenses | as=owner | budget_ms=1000 | kind=report
 select public.report_unallocated_import_expenses(perf.k('company'), '{}');
 
+-- @check import_expense_post_bill | as=owner | budget_ms=300 | kind=write | calls=9
+select public.import_expense_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'account_id', perf.k('import_account'), 'currency', 'SDG', 'amount', 500, 'tax_amount', 85,
+  'payee', jsonb_build_object('type', 'supplier', 'supplier_id', perf.k('bill_supplier'), 'branch_id', perf.k('main_branch'))));
+
+-- @check supplier_payment_names_a_bill | as=owner | budget_ms=500 | kind=write
+select public.supplier_payment_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'currency', 'SDG', 'amount', 100, 'cash_account_id', perf.k('box'), 'supplier_id', perf.k('bill_supplier'),
+  'allocations', jsonb_build_array(jsonb_build_object('document_type', 'supplier_credit', 'document_id', perf.k('bill_line'), 'amount', 100))));
+
 -- @check stock_slips_receipt_notes | as=owner | budget_ms=3000 | kind=list
 select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'source', 'receipt_note'));
 

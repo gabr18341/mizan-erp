@@ -98,7 +98,7 @@ begin
                join public.accounts a on a.id = l.account_id and a.import_basis is not null where l.company_id = c and e.source_type <> 'year_close' and l.entry_date <= p_to),
        t as (select s.journal_line_id as id, s.amount_base as a, d.distribution_date as at, d.cancel_date as off from private.expense_distribution_sources s join private.expense_distributions d on d.id = s.distribution_id where d.company_id = c)
   select coalesce((select sum(e.debit - e.credit) from e where e.entry_date >= coalesce(p_from, '2000-01-01')), 0),
-         coalesce((select sum(e.debit - coalesce((select sum(t.a) from t where t.id = e.id and t.at <= p_to and (t.off is null or t.off > p_to)), 0)) from e where e.debit > 0 and e.source_type in ('manual', 'voucher') and (e.back is null or e.back > p_to) and e.entry_date >= coalesce(p_from, '2000-01-01')), 0)
+         coalesce((select sum(e.debit - coalesce((select sum(t.a) from t where t.id = e.id and t.at <= p_to and (t.off is null or t.off > p_to)), 0)) from e where e.debit > 0 and e.source_type in ('manual', 'voucher', 'purchase_expense') and (e.back is null or e.back > p_to) and e.entry_date >= coalesce(p_from, '2000-01-01')), 0)
     into n, rem;
   if (rem, n - rem, n) is distinct from ((v ->> 'remaining')::numeric, (v ->> 'other')::numeric, (v ->> 'net')::numeric) then return format('D: the report %s .. %s says %s, not %s %s %s', p_from, p_to, tests.dst_tot(v), rem, n - rem, n); end if;
   if (select coalesce(sum((x ->> 'remaining')::numeric), 0) from jsonb_array_elements(v -> 'rows') x) <> rem and (v ->> 'count')::int <= 200 then return 'D: the rows and their sum'; end if;
