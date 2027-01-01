@@ -199,7 +199,7 @@ export function NewExpenseDialog({ at, requests, open, onClose, onAfresh, onDone
   });
   return (
     <>
-      <FormDialog open={open} wide title={t("title")} description={t("dialogIntro")} onClose={onClose} onSubmit={(e: FormEvent) => { e.preventDefault(); void m.press(); }} pending={m.pending} stall={{ message: ui.stalled }}
+      <FormDialog open={open} wide title={t("title")} description={t("dialogIntro")} onClose={onClose} onSubmit={(e: FormEvent) => { e.preventDefault(); return m.press(); }} pending={m.pending} stall={{ message: ui.stalled }}
         error={m.errors.form} refusal={m.errors.refusal} submitLabel={t("submit")} cancelLabel={t("back")} submitDisabled={!m.form}>
         <RecordedBefore answer={requests.earlier} />
         <NewExpenseFields at={at} m={m} />
