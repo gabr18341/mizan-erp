@@ -137,9 +137,9 @@ begin
   return next is((select format('%s %s %s', received_amount, inventory_amount, cogs_amount) from public.item_value_shifts where source_id = d), '100.00 50.00 50.00', 'the late cost put 50 on stock and 50 on the cost of sales');
   return next is(tests.frt_trace(n), '10 -50.00 0.00 -50.00 0 f', 'its trace: the 50 that came back off the cost of sales');
   return next is((select (branch_id, company_id, shift_date, created_by, created_at > transaction_timestamp())::text from public.item_value_shifts where source_id = n), (tests.tr_k(r, 'main'), tests.tr_k(r, 'company'), tests.dd_today(), tests.tr_k(r, 'user'), true)::text, '... its branch, its day, who did it');
-  return next is((tests.dst_broken(r), tests.late_broken(r)), (null::text, null::text), 'the invariants');
+  return next is(tests.dst_broken(r), null, 'the invariants');
   -- the distribution cancelled afterwards: nothing is left of it
-  h := tests.dsh_do(h, '["X", 2]'); return next is((tests.his_fig(h), tests.late_broken(r)), ('500 / 500'::text, null::text), 'the distribution cancelled');
+  h := tests.dsh_do(h, '["X", 2]'); return next is(tests.his_fig(h), '500 / 500', 'the distribution cancelled');
   -- a claim and a price credit beside it: only the claim's freight is late cost
   h := tests.dsh_run(tests.his_new(r, '[[0, 12, 100]]', 0), '[["E",120,"quantity"],["R",1,10],["S",0,5],["C",1,2],["D",250],["B",0,10,100],["V",1]]'); n := (h #>> '{docs,1,id}')::uuid;
   return next is(tests.frt_trace(n), '10 -10.00 0.00 -10.00 0 f', 'a claim''s freight of 10, and a credit''s -125 that is not in it');

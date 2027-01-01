@@ -167,6 +167,11 @@ select public.purchase_claim_cancel(perf.k('company'), perf.k('standing_claim'),
 select public.purchase_claim_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', perf.k('claim_purchase_20'),
   'lines', (select jsonb_agg(jsonb_build_object('invoice_line_id', l.id, 'qty', 1, 'reason', 'missing')) from public.purchase_invoice_lines l where l.company_id = perf.k('company') and l.invoice_id = perf.k('claim_purchase_20'))));
 
+-- a claim that asks for the freight of 200 lines too (T013 PR 5a)
+-- @check purchase_claim_post_200_lines_expenses | as=owner | budget_ms=1500 | kind=write
+select public.purchase_claim_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', perf.k('claim_import'), 'includes_expenses', true,
+  'lines', (select jsonb_agg(jsonb_build_object('invoice_line_id', l.id, 'qty', 1, 'reason', 'missing')) from public.purchase_invoice_lines l where l.company_id = perf.k('company') and l.invoice_id = perf.k('claim_import'))));
+
 -- five expenses distributed over a purchase of 200 lines received in half (T013 PR 4a), the cancel of one, what a page of the invoice reads, and the report
 -- @check expense_distribution_post_200_lines | as=owner | budget_ms=1500 | kind=write | calls=9
 select public.expense_distribution_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', perf.k('import_purchase'),

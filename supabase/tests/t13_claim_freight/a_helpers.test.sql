@@ -20,6 +20,8 @@ create or replace function tests.frt_4(r jsonb) returns text language plpgsql st
 -- the trace rows of undone receipts: item's units, on stock, on the cost of sales
 create or replace function tests.frt_trace(p_note uuid) returns text language sql stable as $$
   select string_agg(concat_ws(' ', trim_scale(received_qty), received_amount, inventory_amount, cogs_amount, trim_scale(kept_qty + pool_qty + own_transit_qty), coalesce(avg_before, avg_after), undo), ', ' order by cogs_amount) from public.item_value_shifts where source_type = 'receipt_note' and source_id = p_note $$;
+-- FOR IMPORTS ONLY (no line tax), so it is no part of the shared invariants: on a local purchase with a taxed and an untaxed line and a price credit right code reads red. And it cannot see a
+-- missing trace on an invoice with a price credit: example 7's second case (frx_07) pins that.
 -- late cost on the cost of sales: the changes of value = the entries of 5111 that distributions, claims, their mirrors and adjustments and undone receipts made. The notes of an invoice that has a
 -- price credit are out of BOTH sides (an undone receipt gives the credit's part back too, and the trace leaves it out on purpose), and so are the cents that a claim after a credit puts there itself
 create or replace function tests.late_broken(r jsonb) returns text language plpgsql as $$
