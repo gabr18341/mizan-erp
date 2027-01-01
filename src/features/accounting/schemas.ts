@@ -74,6 +74,8 @@ export type RenameAccountInput = z.infer<typeof renameAccountSchema>;
 
 export const deactivateAccountSchema = z.object({ companyId: z.uuid(), accountId: z.uuid() });
 export type DeactivateAccountInput = z.infer<typeof deactivateAccountSchema>;
+export const importAccountSchema = z.object({ companyId: z.uuid(), accountId: z.uuid(), basis: z.enum(["value", "quantity", "weight"]).nullable() });
+export type ImportAccountInput = z.infer<typeof importAccountSchema>;
 
 // ------------------------------------------------------------------ exchange rate
 

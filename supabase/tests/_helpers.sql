@@ -258,3 +258,10 @@ create or replace function tests.audit_apart(p_company uuid)
 returns void language sql as $$
   update audit.log l set occurred_at = l.occurred_at - x.n * interval '1 millisecond'
     from (select id, row_number() over (order by id desc) as n from audit.log where company_id = p_company) x where x.id = l.id $$;
+
+-- A text that is searched for a figure nobody should read in it, without what is random: ids, moments (their microseconds), hashes and made-up codes hold any four digits once in a while.
+-- Amounts, quantities, numbers of documents and dates stay.
+create or replace function tests.leak_text(p text)
+returns text language sql immutable as $$
+  select regexp_replace(regexp_replace(regexp_replace(p, '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '#', 'g'),
+    '\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?( ?([+-]\d{2}(:?\d{2})?|Z))?', '@', 'g'), '\m[A-Z]?[0-9a-f]{12,}\M', '%', 'g') $$;

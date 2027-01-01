@@ -260,7 +260,8 @@
       "lines": {
         "invalid": "Add at least two lines",
         "nothing_counted": "Nothing counted yet — record at least one quantity before sending",
-        "incomplete": "Confirm every line of the transfer on receipt"
+        "incomplete": "Confirm every line of the transfer on receipt",
+        "distributed": "This expense is distributed ({numbers}): cancel the distribution first."
       },
       "rows": {
         "too_many_lines": "This batch has more rows than one entry can take — reduce them",
@@ -1907,7 +1908,8 @@
     "payrollLink": "Open payroll",
     "payee": "Paid to",
     "payeeHint": "Who received the money. Printed on the voucher.",
-    "voucher": "Voucher"
+    "voucher": "Voucher",
+    "importGroup": "Import expenses"
   },
   "accounting": {
     "eyebrow": "Accounting",
@@ -1996,7 +1998,29 @@
         "actions": "Actions"
       },
       "empty": "No accounts",
-      "whoAdds": "Whoever has the chart of accounts permission (the owner or the accountant) adds accounts."
+      "whoAdds": "Whoever has the chart of accounts permission (the owner or the accountant) adds accounts.",
+      "import": {
+        "button": "Import expense",
+        "title": "{code} {name}: an import expense to distribute?",
+        "basis": "Import expense, distributed",
+        "hint": "The way suggested when distributing; it can be changed for each expense.",
+        "by": {
+          "none": "Not an import expense",
+          "value": "by cost",
+          "quantity": "by quantity",
+          "weight": "by weight"
+        },
+        "tag": {
+          "value": "Import: by cost",
+          "quantity": "Import: by quantity",
+          "weight": "Import: by weight"
+        },
+        "notStopped": "This is an import expense account. To stop it, take it out of them first; that is not possible once it has an entry.",
+        "errors": {
+          "not_expense": "This account cannot hold import expenses: the system or another record uses it, or it is stopped. Choose a plain expense account.",
+          "has_entries": "This account has entries, so it can neither join the import expenses nor leave them."
+        }
+      }
     },
     "journals": {
       "title": "Journal entries",
@@ -2120,7 +2144,12 @@
       "closeYearConfirm": "Close the fiscal year? The profit moves to retained earnings and this cannot be undone.",
       "yearClosed": "Fiscal year closed",
       "closeYearHint": "Close every period first",
-      "empty": "No financial years yet. The financial year and its months are created on their own with the company and with the first document of a new year. Refresh the page in a moment."
+      "empty": "No financial years yet. The financial year and its months are created on their own with the company and with the first document of a new year. Refresh the page in a moment.",
+      "importOpen": "As of {date_to}: {count} of the import expenses recorded this year are not wholly distributed, and {remaining} of them is left. If you close now, {net} stays on their accounts in this year, and what is distributed later is recorded in the year of its distribution. To distribute them inside this year, the owner opens one of its periods first.",
+      "importOpenOther": "As of {date_to}: {count} of the import expenses recorded this year are not wholly distributed, and {remaining} of them is left. Their accounts have other movements of {other}. If you close now, {net} stays on their accounts in this year, and what is distributed later is recorded in the year of its distribution. To distribute them inside this year, the owner opens one of its periods first.",
+      "importBranches": "This is what is in your branches only, and the close covers every branch: ask someone who sees them all before you close.",
+      "importUnread": "We could not check the import expenses that are not distributed. Look at their report before you close.",
+      "importReport": "Open the report"
     },
     "taxes": {
       "title": "Taxes",
@@ -6700,7 +6729,9 @@
       "reports": "Purchase reports",
       "reportsDesc": "Purchases by supplier, item and day, and supplier aging.",
       "claims": "Claims",
-      "claimsDesc": "What did not arrive and is claimed from the supplier, and his answer."
+      "claimsDesc": "What did not arrive and is claimed from the supplier, and his answer.",
+      "unallocated": "Import expenses not distributed",
+      "unallocatedDesc": "What was paid for imports and is not over a shipment yet."
     },
     "status": {
       "draft": "Draft",
@@ -7678,7 +7709,13 @@
         "stale_batch_not_received": "This batch did not arrive with this invoice: choose one from its receipt notes.",
         "stale_has_claims": "This invoice has claim {number}: cancel it first.",
         "stale_has_claims_settled": "Claim {number} was settled: cancel the settlement first, then the claim.",
-        "stale_before_cost_change": "{what, select, reversal {A receipt of this invoice was cancelled} other {A quantity or a cost on this invoice changed}} on {date}: use that day or a later one."
+        "stale_before_cost_change": "{what, select, reversal {A receipt of this invoice was cancelled} other {A quantity or a cost on this invoice changed}} on {date}: use that day or a later one.",
+        "stale_has_expenses": "Expenses are distributed over this invoice ({numbers}): cancel the distribution first.",
+        "stale_later_distribution": "An expense was distributed over the invoice after it ({number}): cancel the distribution first.",
+        "stale_import_no_tax": "An import has no tax on its items.",
+        "stale_import_is_later": "An import is received when it arrives, not with its invoice.",
+        "stale_import_usd_only": "An import’s supplier is in dollars.",
+        "stale_import_expenses_after": "An import’s expenses are recorded on their accounts and then distributed."
       },
       "name": {
         "duplicate": "A supplier with the same name and phone exists."
@@ -7874,7 +7911,7 @@
           "later_event_claim": "Claim {number} was recorded after it: cancel that one first.",
           "later_event_return": "Return or credit note {number} was recorded after it, so the claim cannot be cancelled.",
           "later_event_price_credit": "Return or credit note {number} was recorded after it, so the claim cannot be cancelled.",
-          "own_transit": "All we have of “{item}” is on the road between our warehouses: receive the transfer first, then cancel again.",
+          "own_transit": "Some of “{item}” is on the way between our warehouses: receive the transfer first, then try again.",
           "warehouse_inactive": "The warehouse of these goods is stopped: turn it on again first.",
           "item_changed": "The base unit of “{item}” changed after the claim, so it cannot be cancelled.",
           "branch_inactive": "The branch of this invoice is stopped: turn it on again first.",
@@ -7948,6 +7985,215 @@
       "wasRecorded": "Your earlier press, whose answer never came, was recorded (claim {number}).",
       "understood": "OK",
       "cancelledSince": "Your earlier press was recorded on claim {number} and cancelled since. Nothing was recorded now."
+    },
+    "distributions": {
+      "section": "Distributed expenses",
+      "noneYet": "No expenses are distributed over this shipment.",
+      "noneYetImport": "No expense has been distributed over this shipment yet.",
+      "expense": "Distribute an expense",
+      "expenseEdit": "Edit",
+      "expenseCancel": "Cancel it",
+      "number": "Distribution",
+      "cancelled": "Cancelled",
+      "by_": "Recorded by {name}",
+      "replaces": "Replaces {number}",
+      "replacedBy": "Edited on {date}, replaced by {number}:",
+      "cancelledOn": "Cancelled on {date}:",
+      "expenses": "Expenses",
+      "total": "Distributed amount",
+      "transit": "On the way",
+      "inventory": "In stock",
+      "cogs": "On cost of sales",
+      "loss": "Loss",
+      "partsWhen": "These parts follow the stock at the time the distribution was recorded, in pounds.",
+      "otherBranch": "An expense of a branch you cannot see",
+      "otherShipment": "A shipment of a branch you cannot see",
+      "noteShares": "Share of the item’s whole quantity on the invoice",
+      "shipment": "All expenses of the shipment",
+      "unread": "What was distributed here could not be read. Refresh the page in a moment.",
+      "ofExpense": "{distributed} of it is distributed, {remaining} is left.",
+      "title": "Distribute expenses over the shipment",
+      "intro": "Choose expenses already recorded, and how each is shared over the goods. Amounts are in pounds.",
+      "editTitle": "Edit distribution {number}",
+      "editIntro": "The distribution is cancelled and another is recorded with a new number, both dated today and by the stock as it is now.",
+      "submit": "Record the distribution",
+      "editSubmit": "Record the edit",
+      "back": "Back",
+      "again": "Try again",
+      "reading": "Reading the expenses and the goods…",
+      "notRead": "We could not read the expenses and the goods.",
+      "none": "No import expense is waiting to be distributed. Record it from “I paid an expense” or by a journal on one of the import expense accounts, then come back here.",
+      "pick": "Add an expense",
+      "pickHint": "Choose from the expenses not distributed",
+      "leftOf": "{left} left",
+      "findMore": "{shown} of {count} are shown. Search the rest by number, description or account",
+      "find": "Search",
+      "kind": "Kind",
+      "onAccount": "On its account",
+      "taxApart": "The tax, {tax}, is on the tax account and is not distributed",
+      "left": "Left",
+      "availableLess": "{available} of it is available: a credit was recorded on its account",
+      "amount": "To distribute",
+      "amountOf": "Amount to distribute of {kind} {number}",
+      "basis": "Way",
+      "basisOf": "Way of sharing {kind} {number}",
+      "by": {
+        "value": "by cost",
+        "quantity": "by quantity",
+        "weight": "by weight",
+        "manual": "by hand"
+      },
+      "actions": "Action",
+      "remove": "Remove",
+      "sum": "Total",
+      "chooseOne": "Add at least one expense.",
+      "nothingKept": "Nothing of this shipment is kept: all of it was returned or closed. The whole amount is recorded as a loss.",
+      "goods": "Goods",
+      "goodsHint": "The quantity is what was not returned or closed, arrived or not. The cost is of all that quantity, sold or still here.",
+      "item": "Item",
+      "qtyKept": "Quantity",
+      "weight": "Weight of the whole line as invoiced (kg)",
+      "weightOf": "Weight of {item} as invoiced (kg)",
+      "shareOfExpense": "Of {kind} {number}",
+      "shareOf": "Share of {item} in {kind} {number}",
+      "before": "Cost before",
+      "share": "Its share",
+      "after": "Cost after",
+      "perUnit": "Per unit",
+      "date": "Date of the distribution",
+      "dateHint": "Leave it empty for today.",
+      "useDay": "Use {date}",
+      "dateToday": "Date: today.",
+      "editReason": "Reason for the edit",
+      "notes": "Notes",
+      "posted": "Distribution {number} is recorded.",
+      "edited": "The edit is recorded with a new number: {number}.",
+      "wentTo": "On the way {transit}, in stock {inventory}, on cost of sales {cogs}.",
+      "wentToLoss": "Nothing of the shipment is kept, so the whole amount is a loss: {loss}.",
+      "cancelTitle": "Cancel distribution {number}",
+      "cancelBody": "Each part comes back from where it is now, and the expense ({amount}) waits to be distributed again. The cancel is dated today.",
+      "cancelledNow": "Distribution {number} is cancelled; its expense is not distributed again.",
+      "why": "Reason",
+      "theseGoods": "these goods",
+      "lost": "The server’s answer did not arrive, and it may have been recorded. Press again: it will not be recorded twice.",
+      "lostClosed": "The server’s answer did not arrive, and it may have been recorded. Open the window and press again: it will not be recorded twice.",
+      "wasRecorded": "Your earlier press, whose answer did not arrive, was recorded (distribution {number}).",
+      "understood": "Understood",
+      "cancelledSince": "Your earlier press was recorded as {number}, which was cancelled since. Nothing was recorded now.",
+      "errors": {
+        "changed": "This distribution has changed. Refresh the page.",
+        "todayClosed": "The period of this document’s date is closed: the owner opens it first.",
+        "inUse": {
+          "has_claims": "Claim {number} was recorded after it: cancel it first.",
+          "has_claims_settled": "Claim {number} was recorded after it and settled: cancel the settlement, then the claim, first.",
+          "has_claims_fixed": "Claim {number} was recorded after it, then a return or a credit note, so this distribution cannot be cancelled.",
+          "branch_inactive": "This invoice’s branch is stopped: reactivate it first.",
+          "own_transit": "Some of “{item}” is on the way between our warehouses: receive the transfer first, then try again."
+        },
+        "sources": {
+          "exceeds_remaining": "Only {remaining} of this expense is left.",
+          "exceeds_balance": "Only {balance} of account {account} is available in this branch, from the day of the distribution on: a credit was recorded on it. Distribute no more than what is available.",
+          "invalid_amount": "Write an amount above zero, with two decimals at most.",
+          "not_import_account": "This line is not an expense on an import expense account.",
+          "not_posted": "This entry was cancelled.",
+          "not_found": "We did not find this entry in your branches.",
+          "duplicate": "This expense is in the distribution twice.",
+          "branch_inactive": "This expense’s branch is stopped: reactivate it first.",
+          "sum_mismatch": "The shares add up to {sum} and the expense is {amount}: they must be equal.",
+          "no_basis": "It cannot be shared this way here: choose quantity.",
+          "share_line": "Nothing is shared on an item that was all returned or closed.",
+          "invalid": "This expense is not complete: choose its way and its shares."
+        },
+        "weights": {
+          "weight_required": "Write the weight of “{item}” to share by weight.",
+          "invalid": "Write the weights in kilograms, above zero."
+        },
+        "distribution_date": {
+          "invalid": "The date is not valid.",
+          "future": "After today.",
+          "before_invoice": "Before the invoice’s date ({invoice_date}).",
+          "before_expense": "Expense {number} is dated {date}: date the distribution that day or later.",
+          "before_cancel": "An earlier distribution of expense {number} was cancelled on {date}: use that day or later.",
+          "before_receipt": "The last receipt of this invoice is of {note_date} (note {number}): use that day or later.",
+          "before_cost_change": "A quantity or a cost of this invoice changed on {date}: use that day or later.",
+          "edit_today": "An edit of a distribution is dated today.",
+          "period_closed": "The period is closed. The first open day: {first_open}.",
+          "period_closed_none": "The period is closed, and no day after it until today is open: the owner opens a period first."
+        },
+        "invoice_id": {
+          "branch_inactive": "This invoice’s branch is stopped: reactivate it first.",
+          "immediate": "The goods of this invoice came in with it, so no expense is distributed over it.",
+          "not_posted": "This invoice is not posted now. Refresh the page."
+        },
+        "receipt_note_id": {
+          "not_found": "We did not find the receipt note. Refresh the page."
+        },
+        "reason": {
+          "required": "Write the reason.",
+          "too_long": "The reason is too long: 400 characters at most."
+        },
+        "notes": {
+          "too_long": "The note is too long: 400 characters at most."
+        }
+      }
+    },
+    "import4a": {
+      "title": "Import details",
+      "edit": "Edit the import details",
+      "notImport": "This invoice is not marked as an import.",
+      "isImport": "Import invoice",
+      "incoterm": "Terms",
+      "none": "Not set",
+      "billOfLading": "Bill of lading",
+      "customsNo": "Customs declaration number",
+      "customsHint": "Written after the clearance, even once the invoice is posted.",
+      "offHint": "Saving erases the terms, the bill of lading and the customs number.",
+      "save": "Save",
+      "back": "Back",
+      "saved": "The import details are saved.",
+      "errors": {
+        "import_is_later": "An import is received when it arrives, not with its invoice.",
+        "import_usd_only": "An import’s supplier is in dollars.",
+        "import_no_tax": "An import has no tax on its items.",
+        "import_expenses_after": "An import’s expenses are recorded on their accounts and then distributed, not on the invoice itself.",
+        "invalid": "One of the fields is not valid: 60 characters at most."
+      }
+    },
+    "unallocated": {
+      "eyebrow": "Purchases",
+      "title": "Import expenses not distributed",
+      "intro": "What was recorded on the import expense accounts and not wholly distributed over a shipment. Distribute it from the page of the purchase invoice or the receipt note. Amounts are in pounds.",
+      "search": "Search",
+      "searchHint": "By number, description or account",
+      "show": "Show",
+      "clear": "Show all",
+      "file": "import-expenses-not-distributed",
+      "asOf": "As of {date}",
+      "date": "Date",
+      "number": "Number",
+      "kind": "Kind",
+      "branch": "Branch",
+      "description": "Description",
+      "currency": "Currency",
+      "amountCurrency": "Amount in the entry’s currency",
+      "onAccount": "Amount on its account",
+      "taxApart": "The tax, {tax}, is on the tax account and is not distributed",
+      "distributed": "Distributed",
+      "remaining": "Left",
+      "available": "Available",
+      "availableLess": "{available} of it is available: a credit was recorded on its account",
+      "empty": "No import expense is waiting to be distributed.",
+      "emptySearch": "No expense that matches is waiting to be distributed.",
+      "partial": "{shown} of {found} are shown here.",
+      "branchesOnly": "These are the figures of your branches only.",
+      "remainingLine": "{count, plural, =0 {No expenses are waiting} one {One expense not wholly distributed} other {# expenses not wholly distributed}}, left: {remaining}",
+      "other": "Other movements on these accounts (a refund, a move by a journal, or what is not distributed from here): {other}",
+      "net": "Net on these accounts: {net}",
+      "remainingAll": "Left of all expenses",
+      "otherShort": "Other movements on these accounts",
+      "netShort": "Net on these accounts",
+      "previous": "Previous",
+      "next": "Next"
     }
   },
   "hr": {
@@ -9137,7 +9383,9 @@
       "purchase_claim_post": "Claim {doc} recorded",
       "purchase_claim_settle": "Supplier’s answer to claim {doc} recorded",
       "purchase_claim_cancel": "Claim {doc} cancelled",
-      "purchase_claim_settlement_cancel": "Settlement of claim {doc} cancelled"
+      "purchase_claim_settlement_cancel": "Settlement of claim {doc} cancelled",
+      "expense_distribution_post": "Expenses distributed over a shipment {doc}",
+      "expense_distribution_cancel": "Expense distribution {doc} cancelled"
     },
     "noun": {
       "sync_issues": "a till document for review",
@@ -9257,7 +9505,9 @@
       "barcode": "Barcode",
       "outcome": "Supplier’s answer",
       "credit_note": "Credit note",
-      "amount_before_tax": "Amount before tax"
+      "amount_before_tax": "Amount before tax",
+      "expenses": "Expenses",
+      "replaces": "Replaces"
     },
     "status": {
       "draft": "draft",

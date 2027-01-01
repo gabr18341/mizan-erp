@@ -16,12 +16,13 @@ describe("perf-check: explain_checks.sql", () => {
       expect(names).toContain(n);
     }
     expect(checks.length).toBeGreaterThanOrEqual(25);
-    // tighter than the brief, never wider: three reports that grew many times over under 3 s (T012), the audit log as operations (T014-5), the later receipts and the claims (T013)
+    // tighter than the brief, never wider: three reports that grew many times over under 3 s (T012), the audit log as operations (T014-5), the later receipts, the claims and the distributed expenses (T013)
     const tighter: Record<string, number> = { report_stock_balances: 600, report_stock_valuation: 300, report_negative_stock: 100, audit_operations: 1000, audit_operations_restricted: 2000,
       audit_operations_type: 1000, audit_operations_number: 1500, audit_operations_member_without_rows: 500,
       audit_operations_hidden_number: 1500, audit_operations_absent_number: 1500, audit_operations_hidden_type: 200, audit_operations_entries_restricted: 3000,
       report_unreceived_purchases: 1000, report_unreceived_purchases_item: 1000, receipt_load: 300, receipt_note_post_20_lines: 800,
-      purchase_claim_post_200_lines: 1500, purchase_claim_cancel_200_lines: 1500, purchase_claim_post_20_lines: 800 };
+      purchase_claim_post_200_lines: 1500, purchase_claim_cancel_200_lines: 1500, purchase_claim_post_20_lines: 800,
+      expense_distribution_post_200_lines: 1500, expense_distribution_cancel_200_lines: 1500, expense_distributions_read: 1000, report_unallocated_import_expenses: 1000 };
     for (const n of Object.keys(tighter)) expect(names).toContain(n);
     for (const c of checks) expect(c.budgetMs, c.name).toBe(tighter[c.name] ?? (c.kind === "payroll" ? 5000 : 3000));
   });

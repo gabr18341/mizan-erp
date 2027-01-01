@@ -122,12 +122,12 @@ declare
 begin
   return next is((select string_agg(activity_type || ':' || code, ',' order by activity_type collate "C", code collate "C")
                     from private.coa_templates where is_cost_sensitive),
-    'supermarket:1141,supermarket:1142,supermarket:1143,supermarket:1144,supermarket:1156,supermarket:5111,supermarket:5113,supermarket:5114,wholesale:1141,wholesale:1142,wholesale:1143,wholesale:1144,wholesale:1156,wholesale:5111,wholesale:5113,wholesale:5114',
-    'the template carries the flag on exactly the rows of the five keys, 1143, 1144 and 1156, in both charts');
+    'supermarket:1141,supermarket:1142,supermarket:1143,supermarket:1144,supermarket:1156,supermarket:5111,supermarket:5113,supermarket:5114,supermarket:5120,supermarket:5121,supermarket:5122,supermarket:5123,supermarket:5124,supermarket:5125,supermarket:5126,supermarket:5127,supermarket:5128,supermarket:5129,wholesale:1141,wholesale:1142,wholesale:1143,wholesale:1144,wholesale:1156,wholesale:5111,wholesale:5113,wholesale:5114,wholesale:5120,wholesale:5121,wholesale:5122,wholesale:5123,wholesale:5124,wholesale:5125,wholesale:5126,wholesale:5127,wholesale:5128,wholesale:5129',
+    'the template carries the flag on exactly the rows of the five keys, 1143, 1144, 1156 and the ten of import expenses, in both charts');
   foreach v_act in array array['supermarket', 'wholesale', 'other'] loop
     v_c := (tests.acc_new_company('cc1' || v_act || '@x.test', v_act) ->> 'company')::uuid;
     return next is((select string_agg(code, ',' order by code collate "C") from public.accounts where company_id = v_c and is_cost_sensitive),
-      '1141,1142,1143,1144,1156,5111,5113,5114', v_act || ': onboarding flags 1141, 1142, 1143, 1144, 1156, 5111, 5113, 5114 and nothing else');
+      '1141,1142,1143,1144,1156,5111,5113,5114,5120,5121,5122,5123,5124,5125,5126,5127,5128,5129', v_act || ': onboarding flags 1141, 1142, 1143, 1144, 1156, 5111, 5113, 5114, 5120 .. 5129 and nothing else');
     return next is((select string_agg(system_key, ',' order by system_key collate "C") from public.accounts where company_id = v_c and is_cost_sensitive),
       'cogs,goods_in_transit,inventory,inventory_adjust,inventory_loss,inventory_undelivered,purchases_in_transit,supplier_claims', v_act || ': they are the accounts of the five keys, 1143 (T012), 1144 and 1156 (T013)');
   end loop;

@@ -154,6 +154,17 @@ describe("pickers follow the server rules (final review S2 / I3)", () => {
     expect((await import("../components/expense-kinds")).EXPENSE_KIND_BY_CODE["5214"]).toBe("salaries");
   });
 
+  it("the accounts of import expenses are offered only to who sees costs, after the rest, wherever they stand (T013 PR 4a)", async () => {
+    const { merchantExpenseAccounts } = await import("../components/expense-kinds");
+    const acc = (code: string, importBasis: "value" | "quantity" | null = null, isActive = true) => ({
+      id: code, parentId: null, code, nameAr: code, nameEn: null, type: "expense" as const, isGroup: false,
+      currency: "SDG" as const, normalBalance: "debit" as const, systemKey: null, isControl: false, isActive, importBasis, isCashBox: false,
+    });
+    const all = [acc("5122", "quantity"), acc("5112"), acc("5121", "value"), acc("5221"), acc("5131", "value"), acc("5123", "value", false), acc("5299", "value")];
+    expect(merchantExpenseAccounts(all, true).map((a) => a.code)).toEqual(["5221", "5121", "5122", "5131", "5299"]);
+    expect(merchantExpenseAccounts(all, false).map((a) => a.code)).toEqual(["5221"]);
+  });
+
   it("one list of engine-only / opening-blocked keys", async () => {
     const { ENGINE_ONLY_KEYS, OPENING_BLOCKED_KEYS, TAX_ACCOUNT_KEY } = await import("../components/system-keys");
     expect([...ENGINE_ONLY_KEYS].sort()).toEqual(["current_year_earnings", "interbranch"]);

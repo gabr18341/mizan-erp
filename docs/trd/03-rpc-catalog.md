@@ -493,6 +493,22 @@
 - `purchase_return_post` على فاتورة لاحقة: لا يُرجع إلا ما وصل، من تشغيلته (`lines[].batch_id`، والسطر مرة لكل تشغيلة). الرفض الجديد `VALIDATION_FAILED {field: lines, code: stale, reason: exceeds_received | before_receipt | batch_not_received}`. وتاريخ أقدم من آخر إلغاء لإذن أو مطالبة على الفاتورة: `reason: before_cost_change, date, what: reversal | cost`.
 - `purchase_invoice_cancel` وعليها مطالبة قائمة: `{lines/stale, reason: has_claims, number, settled}`. `branch_upsert`: `IN_USE {kind: claim_open, documents}`.
 - `receipt_note_post` و`purchase_claim_post`: `before_cost_change {date, what}`، و`what = cost` بعد إلغاء مطالبة: لا يُقال لأمين المخزن أنها مطالبة.
+
+**الاستيراد وتوزيع المصاريف (T013، الجزء 4أ، `20270203000001` إلى `20270203000005`):** دوال التوزيع بإذن `purchases.invoice.post` و`inventory.cost.view` في فرع الفاتورة. إعادة الطلب نفسه تعيد الجواب الأول (`replayed`)؛ وبمحتوى آخر `request_id / conflict`.
+
+| الدالة | ما تفعل |
+|---|---|
+| `purchase_import_set(p_company_id uuid, p_invoice_id uuid, p_import jsonb)` | `{is_import, incoterm?, bill_of_lading?, customs_declaration_no?}`: يحلّ محل ما كان كله، في المسودة وبعد الاعتماد |
+| `import_account_set(p_company_id uuid, p_account_id uuid, p_basis text)` | يجعل حساب مصروف حسابَ استيراد بطريقته، أو يخرجه منها (فارغ) ما لم تُسجَّل عليه حركة |
+| `expense_distribution_post(p_company_id uuid, p_distribution jsonb)` | `{request_id, invoice_id, receipt_note_id?, distribution_date?, notes?, sources [{journal_line_id, amount_base? (غائب = الباقي), basis, shares?}], weights?, replaces? {distribution_id, reason}}` (1 إلى 50 مصدرًا). مع `replaces` تعديل: يُلغى القديم ويُسجَّل الجديد اليوم |
+| `expense_distribution_cancel(p_company_id uuid, p_distribution_id uuid, p_reason text, p_request_id uuid)` | بتاريخ اليوم. `IN_USE {has_claims \| branch_inactive \| own_transit}` |
+| `expense_distributions_read(p_company_id uuid, p_filters jsonb)` | واحد من `invoice_id`, `distribution_id`, `entry_id`. مصروف في فرع لا يراه القارئ يأتي `hidden` بمبلغه وحده |
+| `report_unallocated_import_expenses(p_company_id uuid, p_filters jsonb)` | المتبقي من كل مصروف، و`remaining + other = net`، من الخادم لكل الصفوف |
+
+- `sources` ترفض بـ`exceeds_remaining {remaining}` و`exceeds_balance {account, balance}` و`sum_mismatch {sum, amount}` وغيرها، و`distribution_date` بـ`before_invoice` و`before_expense` و`before_cancel` و`before_receipt` و`before_cost_change` و`period_closed {first_open}`.
+- `own_transit` في الإلغاء والتعديل (وفي `purchase_claim_cancel`، `20270203000006`): في سيارتنا شيء من الصنف، والإلغاء يُنزل شيئًا من قيمة المخزون: يُستلم التحويل أولاً. وما لا يمسّ المخزون (لم يصل بعد، أو بيع كله) يُلغى.
+- `available` في التقرير بلا `date_to`: أقل رصيد من اليوم وما بعده، كما يحكم التسجيل. ومعرّف طلب سبق لإلغاء يُرفض `request_id / conflict`. و`pay_component_upsert` يرفض حساب استيراد: `expense_account_id / import_account`.
+- `voucher_cancel` و`journal_reverse` على مصروف موزّع: `VALIDATION_FAILED {lines, code: distributed, numbers}`. `purchase_invoice_cancel`: `{stale, reason: has_expenses}`. `purchase_claim_cancel` لمطالبة وُزّع بعدها: `{stale, reason: later_distribution}`.
 - `report_stock_slips`: المصدر `receipt_note`، وللسطر `remaining`. `report_stock_valuation`: `totals.purchases_in_transit_value` للشركة كلها.
 - ترتيب الأقفال: الفاتورة، ثم الفرع، ثم المورد، ثم المخازن، ثم الأصناف، ثم أوامر الشراء، ثم سطور الاستلام، ثم الفترة، ثم القيد، ثم الرقم.
 

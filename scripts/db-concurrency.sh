@@ -151,6 +151,11 @@
 #      the cancel of the invoice, and beside a goods return of ANOTHER invoice of the branch, both orders, four times: the sequences PRT, journal, CLM are taken in one order;
 #      (f) the cancel of a settlement beside a cash refund of its credit note, both orders: never both; (g) a claim beside a sale of the last units that arrived, both orders;
 #      (h) goods returned beside the reversal of their receipt note, both orders. Every case: 1144 = the lines, 1156 = the open claims, stock = ledger, no deadlock.
+#  42. (20270202000005) the first documents of a new year from two tills at one moment: the year is made once, both are posted.
+#  43. (T013 PR 4a) import expenses distributed over a shipment: (a) one expense on two shipments at once, whole and in parts, one request id twice, two expenses of one account; (b) a
+#      distribution beside the reversal of its expense, both orders; (c) beside a receipt note, a claim, the cancel of the invoice, a sale; (d) one cancelled twice, an edit beside a
+#      cancel, two edits of one; (e) beside the close of the period; (f) eight sessions of every document at once. Every case: an expense never beyond its amount, 1144 and 1156 = the
+#      lines and claims, each import account = what is left of its expenses, no gap in EXD, no deadlock.
 set -uo pipefail
 : "${LOCAL_DB_URL:?set LOCAL_DB_URL}"
 P=(psql "$LOCAL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1)
@@ -1172,13 +1177,25 @@ aj_token() { # draft [version] -> a bound post token issued by M for S, for the 
   local v="${2:-$(aj_ver $1)}"
   "${P[@]}" -c "$(aj_call "$SU" "(public.approval_request_v2('$TC', '$MM', '4321', 'inventory.adjust', jsonb_build_object('type','stock_write_off','id','$1','reason','post-v$v')) ->> 'approval_token')")" | grep -E '^[A-Za-z0-9_-]{43}$'
 }
-aj_two() { # session 1 (sleeps 1.5 s holding its locks), then session 2 0.4 s later: $1 = user1, $2 = expr1, $3 = user2, $4 = expr2
-  rm -f "$T"/t*.err "$T"/t*.out
-  "${P[@]}" -c "$(aj_call "$1" "$2" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
-  sleep 0.4
-  "${P[@]}" -c "$(aj_call "$3" "$4")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+aj_two() { # session 1 holds its locks until session 2 waits for it, or has ended without waiting: $1 = user1, $2 = expr1, $3 = user2, $4 = expr2
+  local n=0
+  rm -f "$T"/t*.err "$T"/t*.out "$T/aj_in" "$T/aj_held"; mkfifo "$T/aj_in"
+  "${P[@]}" <"$T/aj_in" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  exec 7>"$T/aj_in"
+  printf '%s\n' "begin; select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\"}', true); select $2::text;" "\\! touch '$T/aj_held'" >&7
+  while [ ! -e "$T/aj_held" ] && kill -0 $p1 2>/dev/null; do sleep 0.02; done          # refused: it has ended, and session 2 finds nothing in its way
+  PGAPPNAME=zz_aj_second "${P[@]}" -c "$(aj_call "$3" "$4")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  while kill -0 $p2 2>/dev/null && [ -e "$T/aj_held" ]; do
+    [ -n "$("${P[@]}" -c "select 1 from pg_stat_activity a where a.application_name = 'zz_aj_second' and exists (select 1 from pg_locks l where l.pid = a.pid and not l.granted) and cardinality(pg_blocking_pids(a.pid)) > 0")" ] && { AJ_WAITED=$((AJ_WAITED + 1)); break; }
+    n=$((n + 1)); [ $n -lt 1500 ] || fail "aj_two: session 2 neither waits nor ends"
+    sleep 0.02
+  done
+  [ -e "$T/aj_held" ] && echo 'commit;' >&7
+  exec 7>&-
   wait $p1; r1=$?; wait $p2; r2=$?
+  AJ_PAIRS=$((AJ_PAIRS + 1))
 }
+AJ_PAIRS=0; AJ_WAITED=0
 B6=$(aj_bal 6)
 # 12h-A: M posts version 1 (holds the row lock), S's edit waits and is refused: the post made exactly the content M named
 D=$(aj_sdraft 6 1) || fail "12h draft A"
@@ -3366,3 +3383,164 @@ wait $p1; r1=$?; wait $p2; r2=$?
 for n in 1 2; do [ "$(grep -o '"status": "posted"' "$T/c$n.out" | wc -l)" = "2" ] || fail "42: till $n: both its documents are posted (exit $r1, $r2): $(cat "$T/c$n.out" "$T/c$n.err")"; done
 [ "$("${P[@]}" -c "select (select count(*) from public.fiscal_years where company_id = '$YC') || '/' || (select count(*) from public.fiscal_periods where company_id = '$YC')")" = "2/24" ] || fail "42: the year is made once"
 echo "ok - 42: the first documents of a new year from two tills at one moment: both posted, the year is made once with its twelve periods"
+
+# ---------------------------------------------------------------- 43. (T013 PR 4a) import expenses distributed over a shipment, from two sessions and from eight
+"${P[@]}" -c "insert into public.items (id, company_id, code, name_ar, base_unit_id) select gen_random_uuid(), company, 'LT' || i, 'LT' || i, u from public.zz_tr, generate_series(20, 29) i" >/dev/null || fail "43 fixture"
+"${P[@]}" -c "insert into public.item_units (company_id, item_id, unit_id, factor) select i.company_id, i.id, i.base_unit_id, 1 from public.items i where i.company_id = '$TC' and i.code ~ '^LT2[0-9]\$'" >/dev/null || fail "43 fixture units"
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "43 setting"
+TGAP5=$(tr_gap)
+"${P[@]}" <<'SQL' >/dev/null || fail "43 helpers"
+-- an expense by hand of one line, today; the id of its line
+create or replace function public.zz_exp(p_code text, p_amount numeric) returns uuid language plpgsql as $$
+declare t public.zz_tr%rowtype; i uuid := gen_random_uuid(); d date := (now() at time zone 'Africa/Khartoum')::date; b uuid; e uuid;
+begin
+  select * into t from public.zz_tr; select branch_id into b from public.warehouses where id = t.w;
+  insert into public.journal_entries (id, company_id, branch_id, entry_date, status, source_type, source_id) values (i, t.company, b, d, 'draft', 'manual', i);
+  e := private.post_journal(t.company, b, d, 'manual', i, 'مصروف', jsonb_build_array(
+    jsonb_build_object('account_id', (select id from public.accounts where company_id = t.company and code = p_code), 'debit', p_amount), jsonb_build_object('account_key', 'opening_balance', 'credit', p_amount)));
+  return (select l.id from public.journal_lines l where l.entry_id = e and l.debit > 0);
+end $$;
+SQL
+ed_exp() { "${P[@]}" -c "select public.zz_exp('$1', $2)" | grep -E '^[0-9a-f-]{36}$'; }   # account amount
+ed_e() { # invoice, line[:amount] [line[:amount]] ..., RQ42 = its request id, OLD42 = the distribution it replaces
+  local v=$1 s="" x; shift
+  for x in "$@"; do s="$s${s:+,}jsonb_build_object('journal_line_id','${x%%:*}','basis','quantity'$([[ $x = *:* ]] && echo ",'amount_base',${x##*:}"))"; done
+  echo "public.expense_distribution_post('$TC', jsonb_build_object('request_id','${RQ42:-$(uuid)}','invoice_id','$v','sources',jsonb_build_array($s)${OLD42:+,'replaces',jsonb_build_object('distribution_id','$OLD42','reason','سبب')}))"
+}
+ed_new() { rn_run "$(ed_e "$@") ->> 'id'" | grep -E '^[0-9a-f-]{36}$'; }
+ed_cancel_e() { echo "public.expense_distribution_cancel('$TC', '$1', 'سبب', '${2:-$(uuid)}')"; }
+ed_rev_e() { echo "public.journal_reverse('$TC', (select entry_id from public.journal_lines where id = '$1'), 'سبب')"; }
+ed_state() { "${P[@]}" -c "select coalesce(string_agg(status || ' ' || trim_scale(amount_base), ',' order by number), '-') from private.expense_distributions where invoice_id = '$1'"; }
+ed_ties() {
+  cl_ties "$1"
+  bad=$("${P[@]}" -c "select count(*) from (select s.journal_line_id from private.expense_distribution_sources s join private.expense_distributions d on d.id = s.distribution_id and d.status = 'posted' join public.journal_lines l on l.id = s.journal_line_id
+      where s.company_id = '$TC' group by s.journal_line_id, l.debit having sum(s.amount_base) > l.debit) x")
+  [ "$bad" = "0" ] || fail "$1: an expense is distributed beyond its amount"
+  bad=$("${P[@]}" -c "select count(*) from private.expense_distributions d join private.expense_distribution_sources s on s.distribution_id = d.id join public.journal_entries e on e.id = s.entry_id where d.company_id = '$TC' and d.status = 'posted' and e.status <> 'posted'")
+  [ "$bad" = "0" ] || fail "$1: a distribution stands on a reversed expense"
+  bad=$("${P[@]}" -c "select count(*) from private.expense_distributions d where d.company_id = '$TC' and (d.amount_base <> d.transit_amount + d.inventory_amount + d.cogs_amount + d.loss_amount
+      or d.amount_base <> (select sum(s.amount_base) from private.expense_distribution_sources s where s.distribution_id = d.id)
+      or exists (select 1 from private.expense_distribution_sources s where s.distribution_id = d.id and s.amount_base <> (select coalesce(sum(h.amount), 0) from private.expense_distribution_shares h where h.source_id = s.id) and d.loss_amount = 0)
+      or (select count(*) from public.journal_entries e where e.company_id = d.company_id and e.source_type = 'expense_distribution' and e.source_id = d.id) <> 1)")
+  [ "$bad" = "0" ] || fail "$1: a distribution whose parts, expenses, shares or entry do not meet"
+  bad=$("${P[@]}" -c "select count(*) from (select a.code from public.journal_lines l join public.accounts a on a.id = l.account_id where a.company_id = '$TC' and a.import_basis is not null group by a.code
+      having sum(l.debit - l.credit) <> coalesce((select sum(x.debit) from public.journal_lines x join public.accounts y on y.id = x.account_id join public.journal_entries e on e.id = x.entry_id where y.company_id = '$TC' and y.code = a.code and e.source_type = 'manual' and e.status = 'posted'), 0)
+        - coalesce((select sum(s.amount_base) from private.expense_distribution_sources s join private.expense_distributions d on d.id = s.distribution_id and d.status = 'posted' join public.journal_lines x on x.id = s.journal_line_id join public.accounts y on y.id = x.account_id where y.company_id = '$TC' and y.code = a.code), 0)) x")
+  [ "$bad" = "0" ] || fail "$1: an import account is not what is left of its expenses"
+  bad=$("${P[@]}" -c "select count(*) from (select branch_id from private.expense_distributions where company_id = '$TC' group by branch_id having max(right(number, 6)::int) <> count(*)) x")
+  [ "$bad" = "0" ] || fail "$1: the numbers of the distributions have a gap"
+}
+# 43a. one expense on two shipments at once: whole and whole, half and half; one request id twice; two expenses of one account
+V=$(lt_buy 20 10) || fail "43a purchase"; V2=$(lt_buy 21 10) || fail "43a purchase 2"; E=$(ed_exp 5121 100) || fail "43a expense"
+aj_two "$TO" "$(ed_e $V $E:60)" "$TO" "$(ed_e $V2 $E:60)"; tr_one_wins exceeds_remaining "43a"; [ $r1 -eq 0 ] || fail "43a: the first wins"
+aj_two "$TO" "$(ed_e $V $E:20)" "$TO" "$(ed_e $V2 $E:20)"; both_go "43a, room for both"; [ "$(ed_state $V)/$(ed_state $V2)" = "posted 60,posted 20/posted 20" ] || fail "43a ($(ed_state $V)/$(ed_state $V2))"
+E=$(ed_exp 5121 50) || fail "43a expense 2"; Q42=$(uuid)
+aj_two "$TO" "$(RQ42=$Q42 ed_e $V $E)" "$TO" "$(RQ42=$Q42 ed_e $V $E)"; both_go "43a twice"
+[ "$(ed_state $V)" = "posted 60,posted 20,posted 50" ] && grep -q '"replayed": true' "$T/t2.out" && ! grep -q '"replayed": true' "$T/t1.out" || fail "43a: one request, one distribution ($(ed_state $V))"
+E=$(ed_exp 5122 30) || fail "43a expense 3"; E2=$(ed_exp 5122 40) || fail "43a expense 4"
+aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(ed_e $V2 $E2)"; both_go "43a two expenses of one account"; ed_ties "43a"
+# 43b. a distribution beside the reversal of its expense, both orders: never both
+for o in distribution reversal; do
+  V=$(lt_buy 22 10) || fail "43b purchase"; E=$(ed_exp 5123 70) || fail "43b expense"
+  if [ $o = distribution ]; then aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(ed_rev_e $E)"; tr_one_wins distributed "43b distribution first"
+  else aj_two "$TO" "$(ed_rev_e $E)" "$TO" "$(ed_e $V $E)"; tr_one_wins not_posted "43b reversal first"; fi
+  [ $r1 -eq 0 ] || fail "43b: the first wins"; ed_ties "43b $o"
+done
+# 43c. beside a receipt note (the expense follows the goods), a claim, the cancel of the invoice, a sale of what arrived
+for o in distribution note; do
+  V=$(lt_buy 23 10) || fail "43c purchase"; E=$(ed_exp 5124 90) || fail "43c expense"
+  if [ $o = distribution ]; then aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(lt_note_e $V 10)"; else aj_two "$TO" "$(lt_note_e $V 10)" "$TO" "$(ed_e $V $E)"; fi
+  both_go "43c $o beside a note"; [ "$("${P[@]}" -c "select goods_transit + expense_transit from public.purchase_line_costs where line_id = (select id from public.purchase_invoice_lines where invoice_id = '$V')")" = "0.00" ] || fail "43c $o: nothing stays on the way"; ed_ties "43c $o"
+done
+for o in distribution claim; do
+  V=$(lt_buy 24 10) || fail "43c purchase 2"; E=$(ed_exp 5124 90) || fail "43c expense 2"
+  if [ $o = distribution ]; then aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(cl_e $V 4)"; else aj_two "$TO" "$(cl_e $V 4)" "$TO" "$(ed_e $V $E)"; fi
+  both_go "43c $o beside a claim"; ed_ties "43c claim, $o first"
+done
+V=$(lt_buy 24 10) || fail "43c purchase 3"; E=$(ed_exp 5124 90) || fail "43c expense 3"
+aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(lt_cancel_e $V)"; tr_one_wins has_expenses "43c beside the cancel"; [ $r1 -eq 0 ] || fail "43c: distributed first, the invoice stands"
+V=$(lt_buy 24 10) || fail "43c purchase 4"; E=$(ed_exp 5124 90) || fail "43c expense 4"
+aj_two "$TO" "$(lt_cancel_e $V)" "$TO" "$(ed_e $V $E)"; tr_one_wins not_posted "43c cancel first"; [ $r1 -eq 0 ] || fail "43c: cancelled first"
+for o in distribution sale; do
+  V=$(lt_buy 25 10) || fail "43c purchase 5"; lt_note $V 10 >/dev/null || fail "43c note"; S=$(lt_sale 25 10) || fail "43c sale"; E=$(ed_exp 5124 90) || fail "43c expense 5"
+  if [ $o = distribution ]; then aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(si_post_e $S)"; else aj_two "$TO" "$(si_post_e $S)" "$TO" "$(ed_e $V $E)"; fi
+  both_go "43c $o beside a sale"; [ "$("${P[@]}" -c "select cogs_amount from private.expense_distributions where invoice_id = '$V'")" = "$([ $o = sale ] && echo 90.00 || echo 0.00)" ] || fail "43c $o: sold first, the expense is a cost of goods sold"; ed_ties "43c sale, $o first"
+done
+# 43d. one cancelled twice, by two requests and by one; an edit beside the cancel, both orders; two edits of one
+V=$(lt_buy 26 10) || fail "43d purchase"; E=$(ed_exp 5125 80) || fail "43d expense"; D=$(ed_new $V $E) || fail "43d distribution"
+aj_two "$TO" "$(ed_cancel_e $D)" "$TO" "$(ed_cancel_e $D)"; tr_one_wins DOCUMENT_NOT_DRAFT "43d twice"
+D=$(ed_new $V $E) || fail "43d distribution 2"; Q42=$(uuid); aj_two "$TO" "$(ed_cancel_e $D $Q42)" "$TO" "$(ed_cancel_e $D $Q42)"; both_go "43d one request"; grep -q '"replayed": true' "$T/t2.out" || fail "43d: the second answer is the first's"
+for o in edit cancel edits; do
+  D=$(ed_new $V $E) || fail "43d distribution 3"; X="$(OLD42=$D ed_e $V $E:50)"
+  case $o in edit) aj_two "$TO" "$X" "$TO" "$(ed_cancel_e $D)" ;; cancel) aj_two "$TO" "$(ed_cancel_e $D)" "$TO" "$X" ;; *) aj_two "$TO" "$X" "$TO" "$(OLD42=$D ed_e $V $E:40)" ;; esac
+  tr_one_wins DOCUMENT_NOT_DRAFT "43d $o"; [ $r1 -eq 0 ] || fail "43d $o: the first wins"
+  for D in $("${P[@]}" -c "select id from private.expense_distributions where invoice_id = '$V' and status = 'posted'"); do rn_run "$(ed_cancel_e $D)" >/dev/null || fail "43d undo"; done
+done
+ed_ties "43d"
+# 43e. beside the close of the day's period: what was posted first is in it, what comes after is refused
+FP=$("${P[@]}" -c "select id from public.fiscal_periods where company_id = '$TC' and (now() at time zone 'Africa/Khartoum')::date between start_date and end_date")
+V=$(lt_buy 27 10) || fail "43e purchase"; E=$(ed_exp 5126 60) || fail "43e expense"
+aj_two "$TO" "$(ed_e $V $E:30)" "$TO" "public.fiscal_period_close('$TC', '$FP')"; both_go "43e distribution first"
+rn_run "public.fiscal_period_reopen('$TC', '$FP', 'سبب')" >/dev/null || fail "43e reopen"
+aj_two "$TO" "public.fiscal_period_close('$TC', '$FP')" "$TO" "$(ed_e $V $E)"; tr_one_wins "period_closed\|PERIOD_CLOSED" "43e close first"; [ $r1 -eq 0 ] || fail "43e: the close goes"
+rn_run "public.fiscal_period_reopen('$TC', '$FP', 'سبب')" >/dev/null || fail "43e reopen 2"; ed_ties "43e"
+# 43f. eight sessions at once on three shipments of two items and twelve expenses: distributions of one to three expenses, edits, cancels, reversals, notes and their reversals, claims and their
+# cancels, goods returns, price credits, sales. A refusal is right; a deadlock, a waiting too long or any other error is not.
+V=$(lt_buy 28 400) || fail "43f purchase"; V2=$(lt_buy 29 400) || fail "43f purchase 2"; V3=$(lt_buy 28 300) || fail "43f purchase 3"
+for x in $V $V2 $V3; do lt_note $x 40 >/dev/null || fail "43f note"; done
+"${P[@]}" <<SQL >/dev/null || fail "43f fixture"
+drop table if exists public.zz_e42, public.zz_v42, public.zz_l42;
+create table public.zz_v42 as select unnest(array['$V', '$V2', '$V3']::uuid[]) as id;
+create table public.zz_e42 as select public.zz_exp('512' || (i % 4 + 1), 500) as id from generate_series(1, 12) i;
+create table public.zz_l42 (op text, state text, said text);
+SQL
+"${P[@]}" <<'SQL' >/dev/null || fail "43f helper"
+create or replace function public.zz_op42() returns void language plpgsql as $$
+declare
+  c uuid := (select company from public.zz_tr); w uuid := (select z.w from public.zz_tr z); u uuid := (select z.u from public.zz_tr z); inv uuid; l record; d uuid; op text; s jsonb; q uuid := gen_random_uuid(); m text;
+begin
+  select id into inv from public.zz_v42 order by random() limit 1; select * into l from public.purchase_invoice_lines where invoice_id = inv;
+  op := (array['post', 'post', 'post', 'post', 'edit', 'edit', 'cancel', 'cancel', 'reverse', 'note', 'note', 'unnote', 'claim', 'unclaim', 'return', 'credit', 'sale'])[1 + floor(random() * 17)::int];
+  begin
+    if op in ('post', 'edit') then
+      select jsonb_agg(jsonb_build_object('journal_line_id', x.id, 'amount_base', 1 + floor(random() * 6000) / 100, 'basis', (array['quantity', 'value'])[1 + floor(random() * 2)::int])) into s from (select id from public.zz_e42 order by random() limit 1 + floor(random() * 3)::int) x;
+      if op = 'edit' then select id into d from private.expense_distributions where invoice_id = inv and status = 'posted' order by random() limit 1; if d is null then return; end if; end if;
+      perform public.expense_distribution_post(c, jsonb_build_object('request_id', q, 'invoice_id', inv, 'sources', s) || case when d is null then '{}' else jsonb_build_object('replaces', jsonb_build_object('distribution_id', d, 'reason', 'سبب')) end);
+    elsif op = 'cancel' then
+      select id into d from private.expense_distributions where invoice_id = inv and status = 'posted' order by random() limit 1; if d is null then return; end if;
+      perform public.expense_distribution_cancel(c, d, 'سبب', q);
+    elsif op = 'reverse' then       -- and another in its place
+      select id into d from public.zz_e42 order by random() limit 1; perform public.journal_reverse(c, (select entry_id from public.journal_lines where id = d), 'سبب');
+      update public.zz_e42 set id = public.zz_exp('5122', 500) where id = d;
+    elsif op = 'note' then
+      perform public.receipt_note_post(c, jsonb_build_object('request_id', q, 'invoice_id', inv, 'warehouse_id', w, 'lines', jsonb_build_array(jsonb_build_object('invoice_line_id', l.id, 'qty', 1 + floor(random() * 5)))));
+    elsif op = 'unnote' then
+      select id into d from public.receipt_notes where invoice_id = inv and status = 'posted' order by random() limit 1; if d is null then return; end if; perform public.receipt_note_reverse(c, d, 'سبب', q);
+    elsif op = 'claim' then
+      perform public.purchase_claim_post(c, jsonb_build_object('request_id', q, 'invoice_id', inv, 'outcome', (array['open', 'accepted'])[1 + floor(random() * 2)::int], 'lines', jsonb_build_array(jsonb_build_object('invoice_line_id', l.id, 'qty', 1 + floor(random() * 3), 'reason', 'missing'))));
+    elsif op = 'unclaim' then
+      select id into d from public.purchase_claims where invoice_id = inv and status <> 'cancelled' order by random() limit 1; if d is null then return; end if; perform public.purchase_claim_cancel(c, d, 'سبب', q);
+    elsif op = 'return' then
+      perform public.purchase_return_post(c, jsonb_build_object('invoice_id', inv, 'lines', jsonb_build_array(jsonb_build_object('original_line_id', l.id, 'qty', 1))), q);
+    elsif op = 'credit' then
+      perform public.purchase_return_post(c, jsonb_build_object('invoice_id', inv, 'kind', 'price_credit', 'amount', 1.07), q);
+    else
+      perform public.sales_invoice_post(c, (public.sales_invoice_save_draft(c, jsonb_build_object('warehouse_id', w, 'lines', jsonb_build_array(jsonb_build_object('item_id', l.item_id, 'qty', 2, 'unit_price', 10)),
+        'payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 20, 'currency', 'SDG')))) ->> 'id')::uuid);
+    end if;
+    insert into public.zz_l42 values (op, 'ok', null);
+  exception when others then get stacked diagnostics m = pg_exception_detail; insert into public.zz_l42 values (op, sqlstate, sqlerrm || ' ' || coalesce(m, '')); end;
+end $$;
+SQL
+S42="${TCLAIMS/, true)/, false)}"
+p42=(); for i in 1 2 3 4 5 6 7 8; do
+  { echo "$S42"; for n in $(seq "${OPS42:-50}"); do echo "select public.zz_op42();"; done; } | "${P[@]}" >/dev/null 2>"$T/f$i.err" & p42+=($!)
+done
+for x in "${p42[@]}"; do wait $x || fail "43f: a session stopped: $(cat "$T"/f?.err)"; done
+bad=$("${P[@]}" -c "select string_agg(distinct op || ' ' || state || ' ' || said, '; ') from public.zz_l42 where state not in ('ok', 'P0001')"); [ -z "$bad" ] || fail "43f: $bad"
+SAID42=$("${P[@]}" -c "select string_agg(op || ' ' || n || '/' || a, ', ' order by op) from (select op, count(*) filter (where state = 'ok') as n, count(*) as a from public.zz_l42 group by op) x")
+[ "$("${P[@]}" -c "select count(distinct op) from public.zz_l42 where state = 'ok' and op in ('post', 'edit', 'cancel', 'note', 'sale')")" = "5" ] || fail "43f: the mix did too little ($SAID42)"
+ed_ties "43f"
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" -c "drop table public.zz_e42, public.zz_v42, public.zz_l42; drop function public.zz_op42(), public.zz_exp(text, numeric)" >/dev/null || fail "43 cleanup"
+echo "ok - 43: import expenses from two sessions: one expense on two shipments (never beyond its amount), one request twice (one distribution), beside the reversal of the expense, a receipt note, a claim, the invoice's cancel, a sale, its own cancel and edit, the close of the period; and eight sessions at once ($SAID42): no deadlock, 1144, 1156, the stock and each import account are what they should be, no gap in the numbers"
+echo "ok - pairs: $AJ_PAIRS by aj_two, in $AJ_WAITED of them the second session waited for the first"

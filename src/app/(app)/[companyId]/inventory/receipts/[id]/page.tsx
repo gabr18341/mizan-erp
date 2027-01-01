@@ -4,6 +4,9 @@ import { RouteSkeleton } from "@/components/Loaders";
 import { NoPermission } from "@/components/NoPermission";
 import { ReceiptNoteView } from "@/features/inventory/components/receipts/views-receipts";
 import { stockService } from "@/features/inventory/service";
+import { DistributionsSection } from "@/features/purchases/components/Distributions";
+import { purchasesService } from "@/features/purchases/service";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import { uuidParam } from "@/lib/inventory/deliveries";
 import { canReadGoodsReceipts } from "@/lib/nav/sections";
 import { companyLetterhead } from "../../../print-letterhead";
@@ -28,6 +31,13 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
     later && loaded.shell.can.goodsReceiptPost ? stockService.receiptLoad(companyId, note.invoiceId) : null,
   ]);
   if (!slip.ok) return refused(slip);
+  // T013 PR 4a: what expenses were distributed over its shipment, only for who sees costs and reads purchases. Nobody else is sent any of it
+  const can = loaded.shell.can;
+  const shipment = later && can.costView && (can.purchaseInvoice || can.purchaseOrder) ? await Promise.all([purchasesService.invoice(companyId, note.invoiceId), purchasesService.distributions(companyId, note.invoiceId),
+    purchasesService.noteLineIds(companyId, note.id), purchasesService.currentUserId()]) : null;
+  const inv = shipment?.[0];
   return <ReceiptNoteView ctx={loaded.ctx} note={note} slip={slip.data} letterhead={letterhead}
+    expenses={shipment && inv ? <DistributionsSection companyId={companyId} branch={currentBranchId(sp, loaded.shell.branches)} rows={shipment[1]} invoiceId={inv.id} userId={shipment[3]} canAct={inv.status === "posted" && !!can.purchaseInvoice}
+      isImport={!!inv.importOf?.isImport} opens={{ journals: !!can.journal, vouchers: !!(can.vouchers || can.expense) }} note={{ id: note.id, lines: inv.lines.filter((l) => shipment[2].includes(l.id)).map((l) => ({ id: l.id, name: l.itemName })) }} /> : null}
     moreToReceive={!!load?.ok && load.data.status === "posted" && load.data.warehouses.length > 0} />;
 }

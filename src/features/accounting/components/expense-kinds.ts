@@ -27,18 +27,20 @@ export const EXPENSE_KIND_BY_CODE: Record<string, string> = Object.fromEntries(K
  * The expense types a merchant picks from: active expense leaves, without cost of sales (51), depreciation (54) and any
  * system account (rounding, exchange losses, cash over/short, payroll salaries 5211...): voucher_save_draft
  * refuses those as a category (final review S2). UX only: the RPC decides what an expense may be booked to.
+ * `costView`: with it the accounts of import expenses too, after the rest; what they hold is a cost, so without it the list is as it was (T013).
  */
-export function merchantExpenseAccounts(accounts: AccountRow[]): AccountRow[] {
+export function merchantExpenseAccounts(accounts: AccountRow[], costView = false): AccountRow[] {
   const list = accounts.filter(
     (a) =>
       a.type === "expense" && !a.isGroup && a.isActive &&
       !a.code.startsWith("51") && !a.code.startsWith("54") &&
-      a.systemKey === null,
+      a.systemKey === null && !a.importBasis,
   );
+  const imports = costView ? accounts.filter((a) => a.isActive && a.importBasis).sort((x, y) => x.code.localeCompare(y.code)) : [];
   // Known merchant words first, in the order above, then the rest by code.
   const order = KINDS.map(([code]) => code);
   const rank = (a: AccountRow) => (order.includes(a.code) ? order.indexOf(a.code) : order.length);
-  return list.sort((x, y) => rank(x) - rank(y) || x.code.localeCompare(y.code));
+  return [...list.sort((x, y) => rank(x) - rank(y) || x.code.localeCompare(y.code)), ...imports];
 }
 
 /** The label of an expense account: the merchant word when there is one, else the account's name. */

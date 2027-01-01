@@ -93,6 +93,17 @@ all,5111,511,تكلفة البضاعة المباعة,Cost of Goods Sold,expense
 all,5112,511,مصاريف شحن المشتريات,Freight-in,expense,false,debit,,owner,false,false
 all,5113,511,تسويات المخزون (عجز وتلف),Inventory Adjustments,expense,false,debit,inventory_loss,owner,false,true
 all,5114,511,تسويات جرد المخزون,Stock Count Adjustments,expense,false,debit,inventory_adjust,approved-addition,false,true
+all,512,51,مصاريف الاستيراد,Import Expenses,expense,true,debit,,owner,false,false
+all,5120,512,مصاريف استيراد أخرى,Other Import Expenses,expense,false,debit,,owner,false,true
+all,5121,512,جمارك,Customs Duties,expense,false,debit,,owner,false,true
+all,5122,512,شحن دولي,International Freight,expense,false,debit,,owner,false,true
+all,5123,512,تخليص,Customs Clearance,expense,false,debit,,owner,false,true
+all,5124,512,تأمين الشحن,Cargo Insurance,expense,false,debit,,owner,false,true
+all,5125,512,رسوم ميناء وأرضيات,Port and Storage Fees,expense,false,debit,,owner,false,true
+all,5126,512,نقل داخلي للشحنات,Inland Transport of Shipments,expense,false,debit,,owner,false,true
+all,5127,512,تحميل وتنزيل,Loading and Unloading,expense,false,debit,,owner,false,true
+all,5128,512,رسوم بنكية للاستيراد,Import Bank Charges,expense,false,debit,,owner,false,true
+all,5129,512,فحص ومواصفات,Inspection and Standards,expense,false,debit,,owner,false,true
 all,52,5,المصروفات العمومية والإدارية,General & Administrative Expenses,expense,true,debit,,owner,false,false
 all,521,52,الرواتب والأجور,Salaries & Wages,expense,true,debit,,owner,false,false
 all,5211,521,الرواتب والأجور,Salaries & Wages,expense,false,debit,salaries_expense,owner,false,false

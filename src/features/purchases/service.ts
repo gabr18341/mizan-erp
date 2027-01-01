@@ -11,7 +11,7 @@ import type { ApItem } from "./purchase-model";
 import { countryCode } from "@/lib/text/countries";
 import type { ClaimList } from "@/types/claims";
 import { purchasesRepo } from "./repository";
-import type { ClaimInput, ClaimSettleInput, OrderInput, PaymentInput, PurchaseInvoiceInput, ReturnInput, SupplierInput } from "./schemas";
+import type { ClaimInput, ClaimSettleInput, DistributionInput, OrderInput, PaymentInput, PurchaseInvoiceInput, ReturnInput, SupplierInput } from "./schemas";
 
 type Res<T = Json> = Promise<ActionResult<T>>;
 /** T009: the suppliers a report covers, by their kind, country and category. */
@@ -128,6 +128,15 @@ export function claimPayload(i: Omit<ClaimInput, "companyId">): Json {
   return compact({
     request_id: i.requestId, invoice_id: i.invoiceId, claim_date: i.claimDate, notes: i.notes, outcome: i.outcome, supplier_ref: i.outcome === "open" ? undefined : i.supplierRef,
     lines: i.lines.map((l) => ({ invoice_line_id: l.invoiceLineId, unit_id: l.unitId, qty: Number(l.qty), reason: l.reason })),
+  });
+}
+/** The p_distribution of expense_distribution_post (T013 PR 4a). */
+export function distributionPayload(i: Omit<DistributionInput, "companyId">): Json {
+  return compact({
+    request_id: i.requestId, invoice_id: i.invoiceId, receipt_note_id: i.receiptNoteId, distribution_date: i.date, notes: i.notes,
+    sources: i.sources.map((s) => compact({ journal_line_id: s.journalLineId, amount_base: Number(s.amount), basis: s.basis, shares: s.shares?.map((h) => ({ invoice_line_id: h.invoiceLineId, amount: Number(h.amount) })) })),
+    weights: i.weights?.length ? i.weights.map((w) => ({ invoice_line_id: w.invoiceLineId, weight_kg: Number(w.weightKg) })) : undefined,
+    replaces: i.replaces ? { distribution_id: i.replaces.distributionId, reason: i.replaces.reason } : undefined,
   });
 }
 /** The p_settle of purchase_claim_settle. */
@@ -266,6 +275,22 @@ export const purchasesService = {
   settleClaim: async (companyId: string, i: Omit<ClaimSettleInput, "companyId">) =>
     nameRecorded(await repo.settleClaim(companyId, claimSettlePayload(i)), () => repo.recordedUnder("purchase_claim_settlements", companyId, i.requestId)),
   cancelClaim: repo.cancelClaim,
+  // T013 PR 4a
+  /** null: it could not be read now (the calls of a minute are limited, and these are counted): the page stands and says so, and never «none» */
+  distributions: (companyId: string, invoiceId: string) => repo.distributions(companyId, invoiceId).catch(() => null),
+  entryDistributions: (companyId: string, entryId: string) => repo.entryDistributions(companyId, entryId).catch(() => "unread" as const),
+  unallocated: repo.unallocated,
+  noteLineIds: repo.noteLineIds,
+  setImport: (companyId: string, i: { invoiceId: string; isImport: boolean; incoterm?: string; billOfLading?: string; customsNo?: string }) =>
+    repo.setImport(companyId, i.invoiceId, i.isImport ? compact({ is_import: true, incoterm: i.incoterm, bill_of_lading: i.billOfLading, customs_declaration_no: i.customsNo }) : { is_import: false }),
+  /** What the window opens with: the goods, and the newest expenses not distributed yet. */
+  async distributionForm(companyId: string, i: { invoiceId: string; replacing?: string }) {
+    const [lines, expenses] = await Promise.all([repo.shareLines(companyId, i.invoiceId, i.replacing), repo.unallocated(companyId, { limit: 200 })]);
+    return expenses.ok ? ok({ lines, expenses: expenses.data }) : expenses;
+  },
+  findExpenses: (companyId: string, search: string) => repo.unallocated(companyId, search ? { limit: 200, search } : { limit: 200 }),
+  postDistribution: (companyId: string, i: Omit<DistributionInput, "companyId">) => repo.postDistribution(companyId, distributionPayload(i)),
+  cancelDistribution: repo.cancelDistribution,
   cancelSettlement: repo.cancelSettlement,
   postPayment: async (companyId: string, i: Omit<PaymentInput, "companyId">) =>
     nameRecorded(await repo.postPayment(companyId, paymentPayload(i), i.cashConfirm), () => repo.recordedUnder("vouchers", companyId, i.requestId)),

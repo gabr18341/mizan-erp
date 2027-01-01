@@ -72,6 +72,7 @@ const REPORTS = ["accounting/reports", "accounting/reports/[report]", "inventory
 const WHOLE: Record<string, string[]> = {
   "company-wide data": ["purchases/suppliers", "purchases/suppliers/categories", "sales/customers/categories", "inventory/items", "inventory/categories", "inventory/units", "inventory/price-lists", "inventory/labels", "accounting/accounts", "accounting/taxes",
     "accounting/periods", "accounting/mappings", "accounting/opening", "hr/settings"],
+  "the branch is a column of it: a year is closed for every branch": ["purchases/unallocated"],
   "cards only": ["accounting", "inventory", "hr"],
   "finds this device's till": ["pos"],
   "one account, whole": ["sales/customers/[id]/statement", "purchases/suppliers/[id]/statement"],

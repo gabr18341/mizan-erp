@@ -20,6 +20,7 @@ import {
   renameAccountSchema,
   reopenPeriodSchema,
   reverseJournalSchema,
+  importAccountSchema,
   setExchangeRateSchema,
   taxSchema,
   taxKindCorrectSchema,
@@ -54,6 +55,11 @@ export async function renameAccountAction(input: z.input<typeof renameAccountSch
 
 export async function deactivateAccountAction(input: z.input<typeof deactivateAccountSchema>) {
   return run(deactivateAccountSchema, input, accountingService.deactivateAccount);
+}
+
+/** «مصروف استيراد يُوزَّع» on an account (import_account_set). */
+export async function setImportAccountAction(input: z.input<typeof importAccountSchema>) {
+  return run(importAccountSchema, input, accountingService.setImportAccount);
 }
 
 export async function saveJournalAction(input: z.input<typeof journalSchema>) {

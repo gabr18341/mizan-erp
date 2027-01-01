@@ -167,6 +167,20 @@ select public.purchase_claim_cancel(perf.k('company'), perf.k('standing_claim'),
 select public.purchase_claim_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', perf.k('claim_purchase_20'),
   'lines', (select jsonb_agg(jsonb_build_object('invoice_line_id', l.id, 'qty', 1, 'reason', 'missing')) from public.purchase_invoice_lines l where l.company_id = perf.k('company') and l.invoice_id = perf.k('claim_purchase_20'))));
 
+-- five expenses distributed over a purchase of 200 lines received in half (T013 PR 4a), the cancel of one, what a page of the invoice reads, and the report
+-- @check expense_distribution_post_200_lines | as=owner | budget_ms=1500 | kind=write | calls=9
+select public.expense_distribution_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', perf.k('import_purchase'),
+  'sources', (select jsonb_agg(jsonb_build_object('journal_line_id', x.line_id, 'basis', case when x.n % 2 = 0 then 'value' else 'quantity' end, 'amount_base', 50.01) order by x.n) from perf.import_expense x where x.n <= 5)));
+
+-- @check expense_distribution_cancel_200_lines | as=owner | budget_ms=1500 | kind=write
+select public.expense_distribution_cancel(perf.k('company'), perf.k('standing_distribution'), 'perf', gen_random_uuid());
+
+-- @check expense_distributions_read | as=owner | budget_ms=1000 | kind=list
+select public.expense_distributions_read(perf.k('company'), jsonb_build_object('invoice_id', perf.k('import_purchase')));
+
+-- @check report_unallocated_import_expenses | as=owner | budget_ms=1000 | kind=report
+select public.report_unallocated_import_expenses(perf.k('company'), '{}');
+
 -- @check stock_slips_receipt_notes | as=owner | budget_ms=3000 | kind=list
 select public.report_stock_slips(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date, 'source', 'receipt_note'));
 

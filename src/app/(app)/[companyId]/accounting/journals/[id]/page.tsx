@@ -12,19 +12,22 @@ import { JournalView } from "@/features/accounting/components/JournalView";
 import { fmtDate } from "@/features/accounting/components/format-lite";
 import { ReverseJournal } from "@/features/accounting/components/ReverseJournal";
 import { accountingService } from "@/features/accounting/service";
+import { DistributedNote } from "@/features/purchases/components/DistributedNote";
+import { purchasesService } from "@/features/purchases/service";
 import { getShell } from "../../../shell-data";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import { companyLetterhead } from "../../../print-letterhead";
 import { RouteSkeleton } from "@/components/Loaders";
 
-export default function JournalPage({ params }: PageProps<"/[companyId]/accounting/journals/[id]">) {
+export default function JournalPage({ params, searchParams }: PageProps<"/[companyId]/accounting/journals/[id]">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="detail" />}>
-      <Journal params={params} />
+      <Journal params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Journal({ params }: { params: Promise<{ companyId: string; id: string }> }) {
+async function Journal({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { companyId, id } = await params;
   const shell = await getShell(companyId);
   if (!shell?.can.journal) return <NoPermission />;
@@ -38,6 +41,10 @@ async function Journal({ params }: { params: Promise<{ companyId: string; id: st
     companyLetterhead(companyId),
   ]);
   if (!entry) notFound();
+  // T013 PR 4a: what became of an import expense, only for who sees costs
+  const imports = new Set(accounts.filter((a) => a.importBasis).map((a) => a.id));
+  const spread = entry.status === "posted" && (entry.sourceType === "manual" || entry.sourceType === "voucher") && shell.can.costView && (shell.can.purchaseInvoice || shell.can.purchaseOrder) && entry.lines.some((l) => imports.has(l.accountId))
+    ? await purchasesService.entryDistributions(companyId, id) : null;
   const tone = entry.status === "posted" ? "posted" : entry.status === "draft" ? "draft" : "cancelled";
   return (
     <div className="mz-stack mz-stack--lg">
@@ -63,7 +70,7 @@ async function Journal({ params }: { params: Promise<{ companyId: string; id: st
         <JournalEditor companyId={companyId} accounts={accounts} branches={shell.branches.filter((b) => b.isActive)} rate={rate} initial={entry} />
       ) : (
         <>
-          <NoPrint><p className="mz-body">{t("journals.readOnly")}</p></NoPrint>
+          <NoPrint><p className="mz-body">{t("journals.readOnly")}</p>{spread ? <DistributedNote companyId={companyId} branch={currentBranchId(await searchParams, shell.branches)} of={spread} /> : null}</NoPrint>
           <JournalView entry={entry} accounts={accounts} branches={shell.branches} allBranches={shell.allBranches} letterhead={letterhead} />
         </>
       )}

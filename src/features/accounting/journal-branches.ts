@@ -8,11 +8,11 @@ const ONE_BRANCH: ReadonlySet<string> = new Set([
   "purchase_invoice", "purchase_return", "customer_opening", "supplier_opening", "payroll_advance",
   "stock_voucher", "stock_count", "stock_adjustment", "stock_adjustment_reversal", "stock_cost_diff", "stock_rounding",
   "stock_transfer_send", "stock_transfer_shortage", "stock_transfer_cancel", "delivery_note", "receipt_note", "receipt_note_adjust",
-  "purchase_claim", "purchase_claim_adjust", "purchase_claim_loss",
+  "purchase_claim", "purchase_claim_adjust", "purchase_claim_loss", "expense_distribution_adjust",
 ]);
 /** One branch faces the others (the box of a payment of salaries or a transfer, the store that sent), and none balances by itself: the engine ties
  *  each of them to that one with a pair of 1155 lines, so whoever misses a branch holds a line that names it. */
-const TIED: ReadonlySet<string> = new Set(["voucher", "stock_transfer_receive"]);
+const TIED: ReadonlySet<string> = new Set(["voucher", "stock_transfer_receive", "expense_distribution"]);
 /** Any number of branches, each balanced, with no line that names another (a payroll run of one branch: `runBranchId`). A reversal mirrors its
  *  original, so it is judged as the original's kind. */
 const MANY: ReadonlySet<string> = new Set(["manual", "opening", "opening_stock", "year_close", "payroll_run"]);

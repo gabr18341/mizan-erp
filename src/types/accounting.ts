@@ -18,6 +18,8 @@ export type AccountRow = {
   systemKey: string | null;
   /** Control account (1141 / 1131 / 2111, and 1133 for wholesale): no manual journal line, no direct opening balance. The server decides; this only keeps pickers honest. */
   isControl: boolean;
+  /** T013: an account of import expenses, by its usual way of sharing; absent or null = it is none */
+  importBasis?: "value" | "weight" | "quantity" | null;
   isActive: boolean;
   /** Linked to a cash box or bank account (cash_accounts.account_id). */
   isCashBox: boolean;
@@ -328,7 +330,7 @@ export type MappingRow = { key: string; branchId: string | null; accountId: stri
 
 /** A voucher no longer a draft, as far as the form decides it (repository.storedVoucher). */
 /** One voucher without a party, for its page and paper (T009). */
-export type VoucherDetail = VoucherRow & { reference: string | null; exchangeRate: number | null; cancelReason: string | null; boxName: string | null; toBoxName: string | null; sellerSnapshot: unknown };
+export type VoucherDetail = VoucherRow & { reference: string | null; exchangeRate: number | null; cancelReason: string | null; boxName: string | null; toBoxName: string | null; sellerSnapshot: unknown; /** its journal entry; null: a draft */ entryId: string | null };
 export type StoredVoucher = {
   status: string; number: string | null; mine: boolean; type: string; voucherDate: string; cashAccountId: string; toCashAccountId: string | null; counterAccountId: string | null;
   amount: number; reference: string | null; notes: string | null;

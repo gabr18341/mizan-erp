@@ -91,6 +91,8 @@ export const accountingRepo = {
   // ------------------------------------------------------------------ RPCs (writes)
   accountUpsert: (companyId: string, account: Json) =>
     call((db) => db.rpc("account_upsert", { p_company_id: companyId, p_account: account })),
+  importAccountSet: (companyId: string, accountId: string, basis: string | null) =>
+    call((db) => db.rpc("import_account_set", { p_company_id: companyId, p_account_id: accountId, p_basis: basis as string })),
   accountDeactivate: (companyId: string, accountId: string) =>
     call((db) => db.rpc("account_deactivate", { p_company_id: companyId, p_account_id: accountId })),
   exchangeRateSet: (companyId: string, currency: string, rate: number) =>
@@ -156,7 +158,7 @@ export const accountingRepo = {
     const db = await createServerClient();
     const [accounts, boxes] = await Promise.all([
       db.from("accounts")
-        .select("id,parent_id,code,name_ar,name_en,type,is_group,currency,normal_balance,system_key,is_control,is_active")
+        .select("id,parent_id,code,name_ar,name_en,type,is_group,currency,normal_balance,system_key,is_control,is_active,import_basis")
         .eq("company_id", companyId).order("code"),
       db.from("cash_accounts").select("account_id").eq("company_id", companyId),
     ]);
@@ -176,6 +178,7 @@ export const accountingRepo = {
       systemKey: a.system_key,
       isControl: a.is_control,
       isActive: a.is_active,
+      importBasis: a.import_basis as AccountRow["importBasis"],
       isCashBox: boxIds.has(a.id),
     }));
   },
@@ -344,7 +347,7 @@ export const accountingRepo = {
   /** A voucher that settles no party's account, for its page and paper (T009): one of a customer, a supplier or an employee has its own page. */
   async voucher(companyId: string, id: string): Promise<VoucherDetail | null> {
     const db = await createServerClient();
-    const { data: v, error } = await db.from("vouchers").select(`${VOUCHER_ROW},reference,exchange_rate,cancel_reason,seller_snapshot`)
+    const { data: v, error } = await db.from("vouchers").select(`${VOUCHER_ROW},reference,exchange_rate,cancel_reason,seller_snapshot,journal_entry_id`)
       .eq("company_id", companyId).eq("id", id).is("party_type", null).maybeSingle();
     if (error) readFailed("voucher", error);
     if (!v) return null;
@@ -353,7 +356,7 @@ export const accountingRepo = {
     const box = (of: string | null) => (boxes.data ?? []).find((b) => b.id === of)?.name ?? null;
     return {
       ...voucherRow(v), reference: v.reference, exchangeRate: v.exchange_rate === null ? null : Number(v.exchange_rate), cancelReason: v.cancel_reason,
-      boxName: box(v.cash_account_id), toBoxName: box(v.to_cash_account_id), sellerSnapshot: v.seller_snapshot,
+      boxName: box(v.cash_account_id), toBoxName: box(v.to_cash_account_id), sellerSnapshot: v.seller_snapshot, entryId: v.journal_entry_id,
     };
   },
 

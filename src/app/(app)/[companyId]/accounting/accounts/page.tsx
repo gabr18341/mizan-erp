@@ -28,7 +28,7 @@ async function Accounts({ params, searchParams }: { params: Promise<{ companyId:
         <h1 className="mz-h-page">{t("accounts.title")}</h1>
       </div>
       <ReturnBanner companyId={companyId} searchParams={searchParams} />
-      <ChartOfAccounts companyId={companyId} accounts={accounts} canManage={shell.can.accounts} />
+      <ChartOfAccounts companyId={companyId} accounts={accounts} canManage={shell.can.accounts} canImport={shell.can.accounts && shell.can.costView} />
     </div>
   );
 }

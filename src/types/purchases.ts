@@ -117,7 +117,10 @@ export type PurchaseInvoiceDetail = PurchaseInvoiceRow & {
   draftPayments: { method: "cash" | "bank"; amount: number; cash_account_id?: string; reference?: string }[];
   /** what the purchase returns and credit notes of it took, per original line (base quantity) */
   returnedBase: Record<string, number>;
+  /** T013: what an import says of itself (absent in previews that know none) */
+  importOf?: ImportOf;
 };
+export type ImportOf = { isImport: boolean; incoterm: string | null; billOfLading: string | null; customsNo: string | null };
 
 /** What an invoice no longer a draft holds, as far as the purchase form decides it (repository.storedInvoice). */
 export type StoredPurchase = {

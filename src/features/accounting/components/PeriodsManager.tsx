@@ -13,7 +13,7 @@ import { useActionForm } from "@/lib/hooks/useActionForm";
 import type { FiscalPeriodRow, FiscalYearRow } from "@/types/accounting";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { Form } from "@/components/ui/Form";
-import { ErrorAlert } from "@/components/ui/Alert";
+import { Alert, ErrorAlert } from "@/components/ui/Alert";
 import { closePeriodAction, closeYearAction, reopenPeriodAction } from "../actions";
 import { fmtDate } from "./format-lite";
 
@@ -23,8 +23,8 @@ type Pending =
   | { kind: "year"; year: FiscalYearRow };
 
 /** Fiscal years and their months: close a period, reopen (owner only, with a reason), close the year. */
-export function PeriodsManager({ companyId, years, canClose, isOwner }: {
-  companyId: string; years: FiscalYearRow[]; canClose: boolean; isOwner: boolean;
+export function PeriodsManager({ companyId, years, yearWarnings = {}, reportHref = null, canClose, isOwner }: {
+  companyId: string; years: FiscalYearRow[]; /** what to say before a year is closed, by its id, in the page's words (T013) */ yearWarnings?: Record<string, string[]>; reportHref?: string | null; canClose: boolean; isOwner: boolean;
 }) {
   const t = useTranslations("accounting.periods");
   const notify = useNotify();
@@ -98,14 +98,14 @@ export function PeriodsManager({ companyId, years, canClose, isOwner }: {
         );
       })}
       <ConfirmDialog key={pending ? `${pending.kind}-${"period" in pending ? pending.period.id : pending.year.id}` : "none"}
-        companyId={companyId} pending={pending} onClose={() => setPending(null)}
+        companyId={companyId} pending={pending} warnings={pending?.kind === "year" ? yearWarnings[pending.year.id] ?? [] : []} reportHref={reportHref} onClose={() => setPending(null)}
         onDone={(msg) => { setPending(null); notify.success(msg); }} />
     </div>
   );
 }
 
-function ConfirmDialog({ companyId, pending, onClose, onDone }: {
-  companyId: string; pending: Pending | null; onClose: () => void; onDone: (message: string) => void;
+function ConfirmDialog({ companyId, pending, warnings, reportHref, onClose, onDone }: {
+  companyId: string; pending: Pending | null; warnings: string[]; reportHref: string | null; onClose: () => void; onDone: (message: string) => void;
 }) {
   const t = useTranslations("accounting.periods");
   const c = useTranslations("common");
@@ -140,6 +140,7 @@ function ConfirmDialog({ companyId, pending, onClose, onDone }: {
           {pending.kind === "close" ? (
             <p className="mz-body">{t("closeConfirm", { from: fmtDate(pending.period.startDate), to: fmtDate(pending.period.endDate) })}</p>
           ) : null}
+          {warnings.length > 0 ? <Alert tone="warning" action={reportHref ? <Button variant="ghost" href={reportHref}>{t("importReport")}</Button> : undefined}><span data-testid="year-import-warning">{warnings.join(" ")}</span></Alert> : null}
           {pending.kind === "year" ? <p className="mz-body">{t("closeYearConfirm")}</p> : null}
           {pending.kind === "reopen" ? (
             <Field as="textarea" label={t("reopenReason")} name="reason" required maxLength={500} hint={t("reopenHint")}

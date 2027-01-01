@@ -13,19 +13,22 @@ import { VoucherPrint } from "@/features/accounting/components/VoucherPrint";
 import { expenseLabel } from "@/features/accounting/components/expense-kinds";
 import { fmt, fmtDate } from "@/features/accounting/components/format";
 import { accountingService } from "@/features/accounting/service";
+import { DistributedNote } from "@/features/purchases/components/DistributedNote";
+import { purchasesService } from "@/features/purchases/service";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import { companyLetterhead } from "../../../print-letterhead";
 import { getShell } from "../../../shell-data";
 
-export default function VoucherPage({ params }: PageProps<"/[companyId]/accounting/vouchers/[id]">) {
+export default function VoucherPage({ params, searchParams }: PageProps<"/[companyId]/accounting/vouchers/[id]">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="detail" />}>
-      <Voucher params={params} />
+      <Voucher params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
 /** One voucher that settles no party's account, and its paper (T009). Who records expenses only opens his expenses (his «آخر العمليات» links here). */
-async function Voucher({ params }: { params: Promise<{ companyId: string; id: string }> }) {
+async function Voucher({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { companyId, id } = await params;
   const shell = await getShell(companyId);
   if (!shell?.can.vouchers && !shell?.can.expense) return <NoPermission />;
@@ -35,6 +38,8 @@ async function Voucher({ params }: { params: Promise<{ companyId: string; id: st
   if (!v || (!shell.can.vouchers && v.type !== "expense")) notFound();
   const letterhead = await companyLetterhead(companyId, { seller: v.sellerSnapshot, branchId: v.branchId });
   const acc = accounts.find((a) => a.id === v.counterAccountId);
+  // T013 PR 4a: what became of an import expense, only for who sees costs
+  const spread = v.status === "posted" && v.entryId && acc?.importBasis && shell.can.costView && (shell.can.purchaseInvoice || shell.can.purchaseOrder) ? await purchasesService.entryDistributions(companyId, v.entryId) : null;
   const account = v.type === "expense" ? expenseLabel(acc, te, locale) : acc ? (locale === "en" && acc.nameEn ? acc.nameEn : acc.nameAr) : "";
   const state = t(`status.${v.status}`);
   return (
@@ -54,6 +59,7 @@ async function Voucher({ params }: { params: Promise<{ companyId: string; id: st
             ...(account ? [{ label: v.type === "expense" ? te("kind") : t("vouchers.counter"), icon: "tree" as const, value: <bdi>{account}</bdi> }] : []),
             ...(v.reference ? [{ label: t("vouchers.reference"), icon: "info" as const, value: <bdi dir="ltr">{v.reference}</bdi> }] : []),
           ]} />
+          {spread ? <DistributedNote companyId={companyId} branch={currentBranchId(await searchParams, shell.branches)} of={spread} /> : null}
           {v.notes ? <Text variant="meta">{v.notes}</Text> : null}
           {v.cancelReason ? <Text variant="meta">{t("vouchers.cancelReason")}: <bdi>{v.cancelReason}</bdi></Text> : null}
         </Stack>

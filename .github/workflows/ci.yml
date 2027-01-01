@@ -277,6 +277,11 @@ jobs:
             "$RUNNER_TEMP/later/20270131000001_receipt_state.sql" > "$RUNNER_TEMP/backfill-t13-1144.sql"
           grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t13-1144.sql"
           psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t13-1144.sql"
+          # T013 PR 4a: the group of import expenses with its ten accounts (20270203000002): a company that has one is not given another
+          sed -n '/^-- ==== BEGIN BACKFILL T13-512 ====$/,/^-- ==== END BACKFILL T13-512 ====$/p' \
+            "$RUNNER_TEMP/later/20270203000002_import_accounts.sql" > "$RUNNER_TEMP/backfill-t13-512.sql"
+          grep -q '^do \$\$$' "$RUNNER_TEMP/backfill-t13-512.sql"
+          psql "$LOCAL_DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$RUNNER_TEMP/backfill-t13-512.sql"
           # T010: the record of the links of the open invitations (20270124000001): every one has its row, so a second run closes and inserts none
           sed -n '/^-- ==== BEGIN BACKFILL T10-TOKENS ====$/,/^-- ==== END BACKFILL T10-TOKENS ====$/p' \
             "$RUNNER_TEMP/later/20270124000001_member_invite_tokens.sql" > "$RUNNER_TEMP/backfill-t10-tokens.sql"
