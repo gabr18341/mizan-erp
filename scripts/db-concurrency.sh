@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # T003 Task 3: the stock engine under real concurrency (two psql sessions; pgTAP runs in one session and cannot show this).
 # Needs a migrated database and LOCAL_DB_URL (the CI local stack). It COMMITS its own fixture company, so run it on a throwaway
-# database, after the pgTAP bundle.
+# database of its own (CI: the db-concurrency job, apart from the pgTAP job db).
 #   1. negative control: two sessions that lock the items [A, B] and [B, A] by hand in that order DO deadlock (40P01);
 #   2. private.lock_items with the same two orders: both sessions finish, nothing deadlocks;
 #   3. the last piece sold from two sessions at the same moment: no deadlock, the balance ends at -1 and exactly one of the

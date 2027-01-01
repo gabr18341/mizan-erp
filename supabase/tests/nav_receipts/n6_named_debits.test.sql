@@ -242,7 +242,11 @@ declare
   v1 uuid; v2 uuid; v3 uuid; rc jsonb; v_main uuid := tests.tr_k(r, 'main');
 begin
   -- a mix of every released shape: openings, invoices, a refund, explicit and automatic receipts, partial and on account
-  perform tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'n', '[{"amount": 1000}, {"amount": 200}]'::jsonb));
+  -- The released rule orders debts of one due date and one date by their random ids, so it defines no "owed" for a tie that the money on account
+  -- reaches. On the fiscal year's first day (today = the opening date) the openings, invoices and refund would all tie. The first opening line has
+  -- an earlier due date of its own: it is the oldest debt on every day, and it alone takes all of n's 650 on account (the second line keeps the default).
+  perform tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'n', jsonb_build_array(
+    jsonb_build_object('amount', 1000, 'due_date', (r ->> 'od')::date + 10), jsonb_build_object('amount', 200))));
   v1 := tests.rcp_inv(r, n, 300); v2 := tests.rcp_inv(r, n, 450); v3 := tests.rcp_inv(r, cc, 900);
   perform tests.n6r_refund(r, n, 120);
   perform tests.rcp_post(r, 'user', tests.rcp_pl(r, n, 650));

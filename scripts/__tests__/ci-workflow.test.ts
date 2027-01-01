@@ -156,7 +156,7 @@ describe(".github/workflows/ci.yml", () => {
   describe("speed without weakening a guard", () => {
     const GROUP: Record<string, string> = {
       "lint-typecheck": "app", unit: "app", "e2e-shard": "app", "e2e-invite": "app", "bundle-size": "app",
-      db: "db", "db-upgrade": "db", "types-drift": "db", "rpc-signatures": "db", landing: "landing",
+      db: "db", "db-concurrency": "db", "db-upgrade": "db", "types-drift": "db", "rpc-signatures": "db", landing: "landing",
     };
 
     it("every filtered job needs `changes` and runs unless its group is exactly 'false' (a failed filter runs everything)", () => {
@@ -203,7 +203,7 @@ describe(".github/workflows/ci.yml", () => {
     });
 
     it("the Supabase start retry script is kept wherever a stack starts", () => {
-      for (const job of ["db", "db-upgrade", "types-drift", "rpc-signatures", "e2e-shard", "e2e-invite"]) {
+      for (const job of ["db", "db-concurrency", "db-upgrade", "types-drift", "rpc-signatures", "e2e-shard", "e2e-invite"]) {
         expect(wf.jobs[job].steps.some((s) => s.run?.includes("scripts/ci/supabase-start.sh")), job).toBe(true);
       }
     });
