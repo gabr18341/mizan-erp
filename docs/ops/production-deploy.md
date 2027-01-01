@@ -9,7 +9,7 @@ Tick each line in the release log with the time and who did it.
 
 ## A. Before the apply (no production change)
 
-1. [ ] The branch is reviewed; CI fully green on its last commit (db, db-upgrade, types-drift, e2e, bundle-size, ci-ok).
+1. [ ] The branch is reviewed; CI fully green on its last commit (db, db-concurrency, db-upgrade, types-drift, e2e, bundle-size, ci-ok).
 2. [ ] **Perf workflow dispatched by hand** on that same commit (GitHub → Actions → `perf` → Run workflow; `.github/workflows/perf.yml`).
        It is manual by design and not in ci-ok. Green, and its summary kept in the release log.
 3. [ ] `docs/ops/apply-t005-migrations.md` §1 checks P1–P9 run on production (read-only), every answer as written. P3 (orphan parties)
