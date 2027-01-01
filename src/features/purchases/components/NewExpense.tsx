@@ -158,7 +158,7 @@ function NewExpenseFields({ at, m }: { at: NewExpensePlace; m: Model }) {
       <TextInput label={t("description")} value={f.description} disabled={lost} maxLength={300} hint={t("descriptionHint")} error={e.description} onChange={(x) => patch({ description: x.target.value })} />
       <FileInput messages={ui.file} label={t("image")} buttonLabel={tp("imageButton")} accept={ATTACHMENT_TYPES.join(",")} loadingHint={tp("imageLoading")} acceptHint={tp("imageHint")} statusTestId="new-expense-image" disabled={lost || upload === "uploading"}
         onFile={(file) => void attach(file)} statusText={upload === "uploading" ? tp("imageUploading") : upload !== "" ? upload.problem : f.image ? tp("imageReady", { name: f.image.name }) : ""} />
-      {f.pay === "supplier" && sums.amount !== null && (!taxed || sums.tax !== null) ? <Text testId="new-expense-totals">{t("totals", { total: money(sums.total, currency), tax: money(sums.taxText, currency), amount: money(sums.amountText, currency) })}</Text> : null}
+      {f.pay === "supplier" && sums.amount !== null && (!taxed || sums.tax !== null) ? <Text testId="new-expense-totals">{t(taxed ? "totals" : "totalsNoTax", { total: money(sums.total, currency), tax: money(sums.taxText, currency), amount: money(sums.amountText, currency) })}</Text> : null}
     </Stack>
   );
 }

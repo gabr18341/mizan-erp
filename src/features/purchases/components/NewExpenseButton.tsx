@@ -20,7 +20,7 @@ export function NewExpenseButton({ companyId, branchId, userId, may }: { company
   const [round, setRound] = useState(0);
   return (
     <>
-      <Row><Button icon="plus" pending={settling} onClick={() => { setAsked(true); setOpen(true); }}>{t("submit")}</Button></Row>
+      <Row><Button icon="plus" pending={settling} onClick={() => { setAsked(true); setOpen(true); }}>{t("open")}</Button></Row>
       <MaybeRecorded distribution closed="lostExpense" requests={requests} open={open} shown onForget={requests.forget} />
       {asked ? <NewExpense key={round} at={{ companyId, branchId, may }} requests={requests} open={open} onClose={() => setOpen(false)} onAfresh={() => { setRound(round + 1); setAsked(false); }} onDone={refresh} /> : null}
     </>

@@ -160,7 +160,7 @@ test("the answer is lost, the page reloaded, the same press: one bill, one vouch
 
   // one paid from a box, from the report
   await page.goto(`/${w.id}/purchases/unallocated`);
-  await clickHydrated(page.getByRole("button", { name: "سجّل المصروف" }));
+  await clickHydrated(page.getByRole("button", { name: "سجّل مصروفًا" }));
   const form = page.getByRole("dialog", { name: "سجّل مصروفًا جديدًا" });
   await expect(form.getByLabel("النوع", { exact: true })).toBeVisible({ timeout: 20_000 });
   await kind(w, form, "5122");
@@ -170,7 +170,7 @@ test("the answer is lost, the page reloaded, the same press: one bill, one vouch
   await expect(form.getByText(again, { exact: false }).first()).toBeVisible({ timeout: 20_000 });
   await expect.poll(async () => (await spent(w)).length, { timeout: 20_000 }).toBe(1);
   await page.reload();
-  await clickHydrated(page.getByRole("button", { name: "سجّل المصروف" }));
+  await clickHydrated(page.getByRole("button", { name: "سجّل مصروفًا" }));
   await expect(form.getByLabel("المبلغ المدفوع", { exact: false })).toHaveValue("400", { timeout: 20_000 });
   await form.getByRole("button", { name: "سجّل المصروف" }).click();
   const [v] = await spent(w);
@@ -210,7 +210,7 @@ test("the storekeeper: no button, no page, no number, no amount, and the server 
   for (const path of ["", "/purchases", `/purchases/expenses/${bill.id}`, "/purchases/unallocated", "/inventory/receipts", "/expense", "/search?q=IEX"]) {
     await keeper.goto(`/${w.id}${path}`);
     await keeper.waitForLoadState("networkidle");
-    await expect(keeper.getByRole("button", { name: "سجّل المصروف" }), path).toHaveCount(0);
+    await expect(keeper.getByRole("button", { name: "سجّل مصروفًا" }), path).toHaveCount(0);
   }
   const read = await Promise.all(answers);
   expect(read.length).toBeGreaterThan(5);

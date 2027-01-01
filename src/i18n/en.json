@@ -8337,7 +8337,9 @@
         },
         "has_settlements": "This bill, or a part of it, was paid: cancel the payment first.",
         "todayClosed": "The period of today is closed: the owner opens it first."
-      }
+      },
+      "open": "Record an expense",
+      "totalsNoTax": "Owed to the supplier {total}, all of it distributed over the goods."
     },
     "bill": {
       "title": "Expense bill {number}",

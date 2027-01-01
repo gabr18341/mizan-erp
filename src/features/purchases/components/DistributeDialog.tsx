@@ -200,7 +200,7 @@ export function DistributeDialog({ at, row, requests, fresh, open, onClose, onAf
       {ready ? (
         <>
           <Heading>{t("expenses")}</Heading>
-          {list && list.count === 0 && own.length === 0 && chosen.length === 0 ? <Alert tone="info">{t("none")}</Alert> : null}
+          {list && list.count === 0 && own.length === 0 && chosen.length === 0 && !adding ? <Alert tone="info">{t("none")}</Alert> : null}
           {!lost && offered.length > 0 ? (
             <SearchSelect label={t("pick")} value="" onChange={add} messages={ui.select} placeholder={t("pickHint")}
               options={offered.map((e) => ({ value: e.id, label: `${name(e)} · ${day(e.date)} · ${t("leftOf", { left: money(e.left) })}`, hint: e.number, keywords: `${e.code} ${e.nameAr} ${e.nameEn ?? ""}` }))} />
