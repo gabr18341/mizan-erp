@@ -1,5 +1,7 @@
 // The arithmetic and the request of «سجّل مصروفًا جديدًا» (T013 PR 4b). Pure; the server computes and stores every figure.
+import { carryBranch } from "@/lib/branch/current-branch";
 import { parseUnits, roundDiv, unitsToFixed } from "@/lib/money/decimal-text";
+import type { NewExpenseAnswer } from "@/types/import-expense";
 import { centsText, dueDatePayload, typed } from "../purchase-model";
 import type { Fields, NewExpensePlace } from "./NewExpense";
 
@@ -25,3 +27,6 @@ export function expenseBody({ companyId, branchId, requestId, f, currency, tax }
     ...(f.description.trim() ? { description: f.description.trim() } : {}), ...(f.image ? { attachmentPath: f.image.path } : {}),
   };
 }
+const PLACES: Record<string, (r: NewExpenseAnswer) => string> = { voucher: (r) => `accounting/vouchers/${r.document.id}`, purchase_expense: (r) => `purchases/expenses/${r.document.id}` };
+/** The document of an answer, for a note: its number and its page. */
+export const docOf = (companyId: string, r: NewExpenseAnswer) => ({ id: r.document.id, label: r.document.number, href: carryBranch(`/${companyId}/${PLACES[r.document.type](r)}`, window.location.search) });

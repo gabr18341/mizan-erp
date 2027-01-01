@@ -33,7 +33,7 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   const [letterhead, owed, claims, distributions] = await Promise.all([companyLetterhead(companyId, { branchId: inv.branchId }), purchasesService.invoiceOpen(companyId, inv),
     later ? purchasesService.invoiceClaims(companyId, id) : null, later ? purchasesService.distributions(companyId, id) : []]);
   const c = shell.can;
-  return <WithSlips companyId={companyId} sp={sp} sourceId={inv.id} moved={inv.status !== "draft"}><PurchaseInvoiceView companyId={companyId} branch={currentBranchId(sp, shell.branches)} inv={inv} owed={owed} claims={claims?.rows} distributions={distributions} opens={{ journals: !!c.journal, vouchers: !!(c.vouchers || c.expense) }} userId={me} usdRate={usdRate} today={todayIso(zone)} letterhead={letterhead}
+  return <WithSlips companyId={companyId} sp={sp} sourceId={inv.id} moved={inv.status !== "draft"}><PurchaseInvoiceView companyId={companyId} branch={currentBranchId(sp, shell.branches)} inv={inv} owed={owed} claims={claims?.rows} distributions={distributions} opens={{ journals: !!c.journal, vouchers: !!(c.vouchers || c.expense), bills: true }} may={{ pay: !!c.expense, rate: !!c.purchaseRate }} userId={me} usdRate={usdRate} today={todayIso(zone)} letterhead={letterhead}
     attachments={{ files, ...attachmentRights({ type: "purchase", status: inv.status, mine: !!me && inv.createdBy === me }, { write: !!(c.purchaseInvoice || c.purchaseOrder), cancel: !!c.purchaseInvoice }) }}
     can={{ post: !!c.purchaseInvoice, cancel: !!c.purchaseInvoice || (inv.status === "draft" && !!c.purchaseOrder), prices: c.pricesManage, items: c.itemsManage,
       returns: !!c.purchaseReturn, pay: !!c.purchasePayment, receive: !!c.goodsReceiptPost }} /></WithSlips>;

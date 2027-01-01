@@ -2060,7 +2060,8 @@
         "voucher": "Voucher",
         "reversal": "Reversal",
         "opening": "Opening balances",
-        "year_close": "Year close"
+        "year_close": "Year close",
+        "purchase_expense": "Expense bill"
       },
       "readOnly": "This entry is posted and cannot change; you can reverse it.",
       "automatic": "Automatic",
@@ -7259,7 +7260,7 @@
       "amount": "Amount ({currency})",
       "amountRequired": "Write the amount.",
       "useExpected": "Use {amount}",
-      "invoicesOnly": "A dollar supplier paid from a pound box: only his dollar invoices are paid, in full, at today's rate.",
+      "invoicesOnly": "A dollar supplier paid from a pound box: only their dollar invoices and expense bills are paid, in full, at today’s rate.",
       "discount": "Earned discount ({currency})",
       "discountHint": "What the supplier gave up at payment. It comes off his debt with the amount.",
       "modeLabel": "What does it pay?",
@@ -7273,7 +7274,8 @@
       "debt": {
         "invoice": "Invoice {number} {ref}",
         "opening": "Opening balance",
-        "openingRef": "Opening balance ({reference})"
+        "openingRef": "Opening balance ({reference})",
+        "bill": "Expense bill {number} {ref}"
       },
       "debtColumn": "Debt",
       "date": "Date",
@@ -7365,7 +7367,10 @@
         "reason": "Reason",
         "because": "This payment was cancelled: {reason}",
         "done": "The payment was cancelled."
-      }
+      },
+      "bill": "Expense bill",
+      "billHidden": "Expense bill (its number is not shown to you)",
+      "debtHidden": "An opening balance or an expense bill (not shown to you)"
     },
     "payables": {
       "title": "Owed to suppliers",
@@ -7419,7 +7424,8 @@
         "voucher": "Payment",
         "purchase_return": "Return or credit note",
         "reversal": "Cancellation",
-        "other": "Movement"
+        "other": "Movement",
+        "purchase_expense": "Expense bill"
       }
     },
     "reports": {
@@ -7674,7 +7680,7 @@
       "allocations": {
         "wrong_direction": "This document is not paid with a supplier payment (a return is refunded with a receipt).",
         "exceeds_open": "More than is left on this debt ({open}).",
-        "before_credit": "The payment is before the balance's date ({credit_date}).",
+        "before_credit": "The payment is before the date of this debt ({credit_date}).",
         "before_invoice": "The payment is before the invoice date ({invoice_date}).",
         "exceeds_amount": "Assigned more than the amount.",
         "currency_mismatch": "This box's currency cannot pay this debt.",
@@ -8022,7 +8028,7 @@
       "again": "Try again",
       "reading": "Reading the expenses and the goods…",
       "notRead": "We could not read the expenses and the goods.",
-      "none": "No import expense is waiting to be distributed. Record it from “I paid an expense” or by a journal on one of the import expense accounts, then come back here.",
+      "none": "No import expense is waiting to be distributed. Record it here, from “I paid an expense”, or by a journal on one of the import expense accounts.",
       "pick": "Add an expense",
       "pickHint": "Choose from the expenses not distributed",
       "leftOf": "{left} left",
@@ -8135,7 +8141,22 @@
         "notes": {
           "too_long": "The note is too long: 400 characters at most."
         }
-      }
+      },
+      "newExpense": "Record a new expense",
+      "newRecorded": "{number} is recorded. Distribute it now, or leave it: it stays in “Import expenses not distributed”.",
+      "newAtRate": "At the rate {rate}.",
+      "lostExpense": "The expense may have been recorded. Open the window and press again: it will not be recorded twice.",
+      "lostBill": "This bill may have been cancelled. Open the window and press again: it will not be cancelled twice.",
+      "andExpense": "And expense {number}?",
+      "keepExpense": "Keep it, not distributed",
+      "cancelExpense": "Cancel it too",
+      "paidStays": "It was paid: it stays.",
+      "cancelledShort": "Distribution {number} is cancelled.",
+      "expenseCancelledToo": "Expense {number} is cancelled too.",
+      "expenseStays": "The distribution is cancelled, and expense {number} stays, not distributed.",
+      "expenseUnsure": "The distribution is cancelled, but no answer came about cancelling expense {number}: open it to see whether it was.",
+      "openExpense": "Open the expense",
+      "newStands": "Recorded: if you do not distribute it now, it stays in “Import expenses not distributed”."
     },
     "import4a": {
       "title": "Import details",
@@ -8194,6 +8215,153 @@
       "netShort": "Net on these accounts",
       "previous": "Previous",
       "next": "Next"
+    },
+    "newExpense": {
+      "title": "Record a new expense",
+      "submit": "Record the expense",
+      "submitAdd": "Record the expense and add it to the distribution",
+      "dialogIntro": "It is recorded now; you distribute it later from the purchase invoice or the receipt note.",
+      "windowWaits": "The expense is recorded as soon as you press, and is not lost if you close the window. The distribution is recorded after this part is closed.",
+      "closePart": "Close this part",
+      "posting": "Recording…",
+      "back": "Back",
+      "again": "Try again",
+      "reading": "Reading the accounts, boxes and suppliers…",
+      "notRead": "The accounts, boxes and suppliers could not be read.",
+      "kind": "Kind",
+      "kindChoose": "Choose the kind",
+      "how": "How is it paid?",
+      "fromBox": "From a cash box or a bank",
+      "onSupplier": "On a supplier’s account",
+      "box": "Cash box or bank",
+      "boxChoose": "Choose the box or the bank",
+      "supplier": "Supplier",
+      "amountPaid": "Amount paid ({currency})",
+      "amountBeforeTax": "Amount before tax ({currency})",
+      "withTax": "The bill has tax",
+      "tax": "Tax amount ({currency})",
+      "taxHint": "The tax of the supplier’s own service. It is not distributed over the goods.",
+      "customsTax": "The customs’ tax is a part of the customs amount: write them together.",
+      "rate": "Dollar rate",
+      "rateOfDay": "That day’s rate",
+      "rateHint": "Empty = that day’s rate (now {rate}).",
+      "rateNone": "No dollar rate is recorded: write it here.",
+      "rateWho": "That day’s rate is used.",
+      "date": "Date",
+      "dateHint": "Leave it empty for today.",
+      "useDay": "Use {date}",
+      "paperDateHint": "Only the due date is counted from it.",
+      "description": "Description",
+      "descriptionHint": "If the amount was in another currency, write it here, such as: 2,900 euros.",
+      "image": "Picture of the receipt",
+      "totals": "Owed to the supplier {total}, of which tax {tax}. Distributed over the goods {amount}.",
+      "recordedOnly": "{number} is recorded. It stays in “Import expenses not distributed” until you distribute it.",
+      "atRate": "At the rate {rate}.",
+      "lost": "The expense may have been recorded. Press again: it will not be recorded twice.",
+      "cancelledSince": "Your earlier press was recorded as {number} and then cancelled. Nothing was recorded now.",
+      "repeated": "The same number is recorded for this supplier in {number}. Make sure that it is not the same bill.",
+      "rateStale": "The dollar rate used is older than 24 hours — update it",
+      "check": "The expense is recorded with a remark: check it.",
+      "need": {
+        "account_id": "Choose the kind.",
+        "cash_account_id": "Choose the box or the bank.",
+        "supplier_id": "Choose the supplier.",
+        "amount": "Write an amount above zero, with two decimals at most.",
+        "tax_amount": "Write the tax amount, or untick it."
+      },
+      "errors": {
+        "account_id": {
+          "not_import_account": "This account is not one of the import expense accounts, or it is stopped."
+        },
+        "currency": {
+          "mismatch": "The currency of the supplier or of the box changed. Refresh the page."
+        },
+        "amount": {
+          "invalid": "Not a valid amount."
+        },
+        "tax_amount": {
+          "invalid": "Not a valid tax amount.",
+          "supplier_only": "Tax is recorded with a supplier’s bill: choose “On a supplier’s account”, then pay it.",
+          "not_for_customs": "The customs’ tax is not set apart: write it within the customs amount.",
+          "exceeds_amount": "The tax must be less than the amount."
+        },
+        "expense_date": {
+          "invalid": "The date is not valid.",
+          "future": "After today.",
+          "period_closed": "The period is closed. The first open day: {first_open}.",
+          "period_closed_none": "The period is closed, and no day after it until today is open: the owner opens a period first."
+        },
+        "document_date": {
+          "invalid": "The date is not valid.",
+          "future": "The date of the supplier’s invoice is after today.",
+          "too_old": "The supplier’s invoice is more than ten years old.",
+          "supplier_only": "That date is for a supplier’s bill."
+        },
+        "due_date": {
+          "before_bill_date": "The due date is before the bill’s date ({bill_date}).",
+          "too_far": "The due date is more than ten years after the bill’s date.",
+          "invalid": "The due date is not a real day.",
+          "supplier_only": "A due date is for a supplier’s bill."
+        },
+        "branch_id": {
+          "inactive": "The branch of this expense is stopped: reactivate it first."
+        },
+        "cash_account_id": {
+          "inactive": "The box or the bank is stopped.",
+          "not_found": "The box or the bank does not exist."
+        },
+        "supplier_id": {
+          "inactive": "The supplier is stopped: reactivate them on their card.",
+          "not_found": "The supplier does not exist."
+        },
+        "exchange_rate": {
+          "missing": "There is no dollar rate for this date: enter the rate.",
+          "invalid": "Not a valid exchange rate.",
+          "not_allowed": "An exchange rate is only for a dollar expense."
+        },
+        "reference": {
+          "too_long": "The number is too long: 60 characters at most."
+        },
+        "description": {
+          "too_long": "The description is too long: 300 characters at most."
+        },
+        "attachment_path": {
+          "invalid": "The picture is not valid: attach it again."
+        },
+        "reason": {
+          "required": "Write the reason.",
+          "too_long": "The reason is too long: 400 characters at most."
+        },
+        "lines": {
+          "distributed": "This expense is distributed ({numbers}): cancel the distribution first."
+        },
+        "has_settlements": "This bill, or a part of it, was paid: cancel the payment first.",
+        "todayClosed": "The period of today is closed: the owner opens it first."
+      }
+    },
+    "bill": {
+      "title": "Expense bill {number}",
+      "kind": "Kind",
+      "date": "Date",
+      "amount": "Amount before tax",
+      "atRate": "At the rate {rate}",
+      "cancelledBecause": "This bill was cancelled on {date}: {reason}",
+      "settlement": "Payment",
+      "paidLeft": "Paid {paid}, left {left}.",
+      "payments": "What paid it",
+      "payment": "Payment",
+      "settled": "Amount",
+      "entry": "Open the entry",
+      "heldDistributed": "It cannot be cancelled while it is distributed: cancel the distribution on the shipment’s page first.",
+      "heldPaid": "It cannot be cancelled while it is paid: cancel the payment first.",
+      "cancel": {
+        "button": "Cancel the bill",
+        "title": "Cancel expense bill {number}",
+        "reason": "Reason",
+        "warning": "Its entry is reversed today and what we owe the supplier for it is gone. This cannot be undone.",
+        "lost": "This bill may have been cancelled. Press again: it will not be cancelled twice.",
+        "done": "Expense bill {number} is cancelled."
+      }
     }
   },
   "hr": {
@@ -9385,7 +9553,9 @@
       "purchase_claim_cancel": "Claim {doc} cancelled",
       "purchase_claim_settlement_cancel": "Settlement of claim {doc} cancelled",
       "expense_distribution_post": "Expenses distributed over a shipment {doc}",
-      "expense_distribution_cancel": "Expense distribution {doc} cancelled"
+      "expense_distribution_cancel": "Expense distribution {doc} cancelled",
+      "import_expense_post": "Expense bill {doc} recorded",
+      "import_expense_cancel": "Expense bill {doc} cancelled"
     },
     "noun": {
       "sync_issues": "a till document for review",
@@ -9507,7 +9677,8 @@
       "credit_note": "Credit note",
       "amount_before_tax": "Amount before tax",
       "expenses": "Expenses",
-      "replaces": "Replaces"
+      "replaces": "Replaces",
+      "tax": "Tax"
     },
     "status": {
       "draft": "draft",
@@ -9580,7 +9751,8 @@
       "company_role_overrides": "Role permissions",
       "import_jobs": "Imports",
       "receipt_notes": "Receipt notes",
-      "purchase_claims": "Claims on suppliers"
+      "purchase_claims": "Claims on suppliers",
+      "purchase_expenses": "Expense bills"
     }
   }
 }

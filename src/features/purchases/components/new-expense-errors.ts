@@ -12,7 +12,10 @@ const SHOWN = new Set(["account_id", "cash_account_id", "supplier_id", "amount",
 
 export function newExpenseErrorsOf(t: ErrorsTranslator, te: ErrorsTranslator, result: ActionResult<unknown>): NewExpenseErrors {
   if (result.ok) return NO_NEW_EXPENSE_ERRORS;
-  const d = (result.detail ?? {}) as { errors?: Err[] };
+  const d = (result.detail ?? {}) as { errors?: Err[]; reason?: unknown; has_settlements?: unknown };
+  // a bill's cancel: something holds it, or today is closed
+  if (result.code === "IN_USE" && (d.reason === "has_settlements" || d.has_settlements)) return { ...NO_NEW_EXPENSE_ERRORS, form: t("has_settlements"), refusal: result };
+  if (result.code === "PERIOD_CLOSED") return { ...NO_NEW_EXPENSE_ERRORS, form: t("todayClosed"), refusal: result };
   const errors = (Array.isArray(d.errors) ? d.errors : []).filter((e) => e && t.has(`${e.field}.${e.code}`));
   if (result.code !== "VALIDATION_FAILED" || errors.length === 0) return { ...NO_NEW_EXPENSE_ERRORS, form: errorMessage(te, result) ?? te("UNKNOWN"), refusal: result };
   const out: NewExpenseErrors = { form: null, fields: {}, refusal: result };

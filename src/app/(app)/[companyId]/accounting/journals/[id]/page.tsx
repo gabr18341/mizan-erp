@@ -43,7 +43,7 @@ async function Journal({ params, searchParams }: { params: Promise<{ companyId: 
   if (!entry) notFound();
   // T013 PR 4a: what became of an import expense, only for who sees costs
   const imports = new Set(accounts.filter((a) => a.importBasis).map((a) => a.id));
-  const spread = entry.status === "posted" && (entry.sourceType === "manual" || entry.sourceType === "voucher") && shell.can.costView && (shell.can.purchaseInvoice || shell.can.purchaseOrder) && entry.lines.some((l) => imports.has(l.accountId))
+  const spread = entry.status === "posted" && ["manual", "voucher", "purchase_expense"].includes(entry.sourceType) && shell.can.costView && (shell.can.purchaseInvoice || shell.can.purchaseOrder) && entry.lines.some((l) => imports.has(l.accountId))
     ? await purchasesService.entryDistributions(companyId, id) : null;
   const tone = entry.status === "posted" ? "posted" : entry.status === "draft" ? "draft" : "cancelled";
   return (

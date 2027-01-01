@@ -15,7 +15,8 @@ export async function PaymentPrint({ payment: p, letterhead }: { payment: Suppli
   const [t, ts, tp, locale] = await Promise.all([getTranslations("purchases.payments"), getTranslations("purchases.status"), getTranslations("printDoc"), getLocale()]);
   const pm = moneyOn(locale === "en");
   const words = await amountWords(p.amount, p.currency);
-  const settledDoc = (a: SupplierPaymentDetail["allocations"][number]) => (a.documentType === "purchase_invoice" ? (a.number ? <bdi dir="ltr">{a.number}</bdi> : tp("hiddenNumber")) : t("opening"));
+  const settledDoc = (a: SupplierPaymentDetail["allocations"][number]) => (a.documentType === "purchase_invoice" ? (a.number ? <bdi dir="ltr">{a.number}</bdi> : tp("hiddenNumber"))
+    : a.debt === "bill" && a.number ? <>{t("bill")} <bdi dir="ltr">{a.number}</bdi>{a.ref ? <> · <bdi dir="ltr">{a.ref}</bdi></> : null}</> : t(a.debt === "bill" ? "billHidden" : a.debt === null ? "debtHidden" : "opening"));
   const facts = [
     ...(p.discount ? [{ term: t("discount"), value: <bdi dir="ltr">{pm(p.discount, p.currency)}</bdi> }] : []),
     // the supplier and the box are in the head and the settled documents in the table below: the facts name only what is not there

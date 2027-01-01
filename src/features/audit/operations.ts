@@ -46,7 +46,7 @@ export const LABEL_COLUMN: Record<string, string> = {
   customers: "name", suppliers: "name", employees: "full_name", items: "name_ar", warehouses: "name_ar", branches: "name_ar", price_lists: "name_ar", accounts: "name_ar",
   cash_accounts: "name", units: "name_ar", taxes: "name_ar", item_categories: "name_ar", party_categories: "name_ar", departments: "name_ar", pay_components: "name_ar",
   leave_types: "name_ar", pos_terminals: "name", stock_voucher_reasons: "name_ar", batches: "batch_no", companies: "name", company_members: "invited_email",
-  sales_invoices: "number", sales_returns: "number", sales_quotes: "number", delivery_notes: "number", receipt_notes: "number", purchase_invoices: "number", purchase_orders: "number", purchase_returns: "number", purchase_claims: "number",
+  sales_invoices: "number", sales_returns: "number", sales_quotes: "number", delivery_notes: "number", receipt_notes: "number", purchase_invoices: "number", purchase_orders: "number", purchase_returns: "number", purchase_claims: "number", purchase_expenses: "number",
   vouchers: "number", journal_entries: "number", stock_transfers: "number", stock_counts: "number", stock_adjustments: "number", stock_vouchers: "number",
   payroll_runs: "number", employee_advances: "number", subscription_requests: "number",
   customer_openings: "id", supplier_openings: "id", stock_openings: "id", item_prices: "id", branch_item_prices: "id", item_barcodes: "id", employee_salary: "id",
@@ -69,7 +69,7 @@ export function recordPath(table: string, id: string, r: Row = {}): string | nul
 }
 const PAGES: Record<string, string> = {
   sales_invoices: "sales/invoices", sales_returns: "sales/returns", sales_quotes: "sales/quotes", delivery_notes: "inventory/deliveries", receipt_notes: "inventory/receipts", customers: "sales/customers",
-  purchase_invoices: "purchases/invoices", purchase_orders: "purchases/orders", purchase_returns: "purchases/returns", purchase_claims: "purchases/claims", suppliers: "purchases/suppliers",
+  purchase_invoices: "purchases/invoices", purchase_orders: "purchases/orders", purchase_returns: "purchases/returns", purchase_claims: "purchases/claims", purchase_expenses: "purchases/expenses", suppliers: "purchases/suppliers",
   journal_entries: "accounting/journals", items: "inventory/items", stock_transfers: "inventory/transfers", stock_counts: "inventory/counts", stock_adjustments: "inventory/write-offs",
   stock_openings: "inventory/opening", pos_shifts: "sales/pos-shifts", sync_issues: "sales/pos-review", employees: "hr/employees", employee_advances: "hr/advances", payroll_runs: "hr/payroll",
 };
@@ -144,6 +144,8 @@ const RULES: Record<string, EventRule> = {
   purchase_claim_settlement_cancel: { facts: [["invoice_number", "invoice_number", "ltr"], ["outcome", "outcome", "state"], ["amount_before_tax", "amount", "money"], REASON] },
   expense_distribution_post: { facts: [["invoice_number", "invoice_number", "ltr"], ["amount", "amount", "money"], ["date", "date", "date"], ["expenses", "expenses", "ltr"], ["replaces", "replaces", "ltr"], REASON] },
   expense_distribution_cancel: { facts: [["invoice_number", "invoice_number", "ltr"], ["amount", "amount", "money"], REASON] },
+  import_expense_post: { tail: ["supplier", "supplier_id"], facts: [["amount", "amount_base", "money"], ["tax", "tax_base", "money"], ["date", "date", "date"]] },
+  import_expense_cancel: { facts: [["amount", "amount_base", "money"], REASON] },
   supplier_payment_post: { tail: ["supplier", "supplier_id"], facts: [["amount", "amount", "money"], ["discount", "discount_earned", "money"]] },
   supplier_opening_set: { tail: ["supplier", "supplier_id"], facts: [["amount", "amount", "money"]] },
   supplier_opening_undo: { tail: ["supplier", "supplier_id"], facts: [REASON] },

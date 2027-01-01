@@ -19,31 +19,28 @@ import { Heading, Text } from "@/components/ui/text";
 import { uploadPaymentAttachmentAction } from "@/features/sales/actions";
 import { ATTACHMENT_TYPES, attachmentProblem } from "@/features/sales/attachment";
 import type { ActionResult } from "@/lib/actions/result";
-import { carryBranch } from "@/lib/branch/current-branch";
 import { useErrorState } from "@/lib/hooks/useErrorState";
 import { useNotify } from "@/lib/hooks/useNotify";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { ImportAccount, NewExpenseAnswer, NewExpenseForm } from "@/types/import-expense";
 import { newExpenseFormAction, postImportExpenseAction } from "../actions";
-import { AUTO_DUE, dueDateMode, dueDateProblem, dueFrom, dueHint, editDueDate, shownDueDate } from "../purchase-model";
+import { AUTO_DUE, dueDateMode, dueDateProblem, dueFrom, dueHint, editDueDate, shownDueDate, typed } from "../purchase-model";
 import type { DueDateState } from "../purchase-model";
 import { day, money } from "./format";
 import type { ClaimRequests } from "./KeptRequests";
-import { expenseBody, expenseSums, filledTax } from "./new-expense";
+import { docOf, expenseBody, expenseSums, filledTax } from "./new-expense";
 import { newExpenseErrorsOf, NO_NEW_EXPENSE_ERRORS } from "./new-expense-errors";
 import type { NewExpenseErrors } from "./new-expense-errors";
 
 export type NewExpensePlace = { companyId: string; /** the branch a supplier's bill is recorded in */ branchId: string; /** may pay an expense from a box; may type a rate */ may: { pay: boolean; rate: boolean } };
-export type Recorded = { answer: NewExpenseAnswer; account: ImportAccount };
+export type Recorded = { answer: NewExpenseAnswer; account: ImportAccount; /** the amount before tax, in its currency */ typed: string };
 export type Fields = {
   accountId: string; pay: "cash" | "supplier"; boxId: string; supplierId: string; amount: string; withTax: boolean; /** null: filled from the company's tax */ tax: string | null; rate: string; date: string; reference: string;
   paperDate: string; due: DueDateState; description: string; image: { path: string; name: string } | null;
 };
 type View = { f: Fields; form: NewExpenseForm };
 type Ask = ReturnType<typeof useNegativeCash>["ask"];
-const PLACES: Record<string, (r: NewExpenseAnswer) => string> = { voucher: (r) => `accounting/vouchers/${r.document.id}`, purchase_expense: (r) => `purchases/expenses/${r.document.id}` };
-/** The document of an answer, for a note: its number and its page. */
-export const docOf = (companyId: string, r: NewExpenseAnswer) => ({ id: r.document.id, label: r.document.number, href: carryBranch(`/${companyId}/${PLACES[r.document.type](r)}`, window.location.search) });
+
 
 /** What is on the form, its press and its answer. `onRecorded`: it stands now. */
 function useNewExpense(at: NewExpensePlace, requests: ClaimRequests, ask: Ask, onRecorded: (r: Recorded) => void) {
@@ -90,7 +87,7 @@ function useNewExpense(at: NewExpensePlace, requests: ClaimRequests, ask: Ask, o
     const answer = res.data as NewExpenseAnswer;
     if (answer.document.status === "cancelled") return setErrors({ ...NO_NEW_EXPENSE_ERRORS, form: t("cancelledSince", { number: answer.document.number }) });
     notify.warnings(res.warnings.map((w) => (w.code === "REFERENCE_REPEATED" ? t("repeated", { number: String((w as { number?: unknown }).number ?? (w.detail as { number?: unknown } | undefined)?.number ?? "") }) : w.code === "RATE_STALE" ? t("rateStale") : t("check"))), docOf(companyId, answer), { op: "expense" });
-    onRecorded({ answer, account: (was?.form ?? form).accounts.find((a) => a.id === (was?.f ?? f).accountId)! });
+    onRecorded({ answer, account: (was?.form ?? form).accounts.find((a) => a.id === (was?.f ?? f).accountId)!, typed: typed((was?.f ?? f).amount) });
   }
   return { form, failed, read, f, patch, account, supplier, box, currency, taxed, tax, errors, setErrors, press, pending: requests.pending, lost: requests.lost };
 }
