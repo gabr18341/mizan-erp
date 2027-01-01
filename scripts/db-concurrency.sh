@@ -3329,3 +3329,40 @@ for o in return reversal; do
 done
 "${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "41 setting reset"
 echo "ok - 41: claims from two sessions: two of one line (never above what is awaited), one request twice (one claim), settled twice, beside a receipt note, its own cancel, a payment, the invoice's cancel, a goods return of another purchase (one order of the sequences), a cash refund of its credit (never both), a sale of the last units; a return beside the reversal of its note; no deadlock, 1144 = the lines, 1156 = the open claims"
+# 42. (20270202000005) the first documents of a new year from two tills at one moment: the company's only year becomes the year before, so both find this year
+#     missing. The second waits for the year the first is making (the lock of ensure_fiscal_year) and finds it: both posted, one year of twelve periods.
+read -r YC YO YT1 YT2 YM YX < <("${P[@]}" -F ' ' <<'SQL'
+create temp table zz_y (c uuid, o uuid, t1 uuid, t2 uuid, m uuid, x uuid);
+do $$
+declare o uuid := gen_random_uuid(); r jsonb; c uuid; b uuid; y int := extract(year from now() at time zone 'Africa/Khartoum')::int - 1; t1 uuid; t2 uuid;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'conc-year-owner@x.test', now(), now());
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', o, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'conc year', 'branch_name', 'main'));
+  c := (r ->> 'company_id')::uuid; b := (r ->> 'branch_id')::uuid;
+  update public.fiscal_periods p set start_date = make_date(y, extract(month from p.start_date)::int, 1),
+         end_date = (make_date(y, extract(month from p.start_date)::int, 1) + interval '1 month' - interval '1 day')::date where p.company_id = c;
+  update public.fiscal_years f set start_date = make_date(y, 1, 1), end_date = make_date(y, 12, 31) where f.company_id = c;
+  insert into public.pos_terminals (company_id, branch_id, code, name, status, approved_at) values (c, b, 'YR1', 'y1', 'active', now() - interval '1 hour') returning id into t1;
+  insert into public.pos_terminals (company_id, branch_id, code, name, status, approved_at) values (c, b, 'YR2', 'y2', 'active', now() - interval '1 hour') returning id into t2;
+  insert into zz_y values (c, o, t1, t2, (select id from public.company_members where company_id = c), (select id from public.accounts where company_id = c and code = '5222'));
+end $$;
+select * from zz_y;
+SQL
+)
+[ -n "${YX:-}" ] || fail "42 fixture"
+YCL="select set_config('request.jwt.claims', '{\"sub\":\"$YO\",\"role\":\"authenticated\"}', true);"
+yr_up() { # terminal -> its upload: a shift, and money taken out of the drawer
+  local s; s=$(cat /proc/sys/kernel/random/uuid)
+  echo "public.pos_sync('$YC', '$1', jsonb_build_object('docs', jsonb_build_array(
+    jsonb_build_object('kind','shift','seq',1,'payload',jsonb_build_object('client_uuid','$s','cashier_member_id','$YM','opened_at',now(),'opening_cash',100)),
+    jsonb_build_object('kind','cash_movement','seq',2,'payload',jsonb_build_object('client_uuid',gen_random_uuid(),'shift_client_uuid','$s','kind','out','amount',10,'counter_account_id','$YX','reason','x','created_at',now())))))"
+}
+"${P[@]}" -c "begin; $YCL select $(yr_up "$YT1")::text; select pg_sleep(1.5); commit;" >"$T/c1.out" 2>"$T/c1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $YCL select $(yr_up "$YT2")::text; commit;" >"$T/c2.out" 2>"$T/c2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+for n in 1 2; do [ "$(grep -o '"status": "posted"' "$T/c$n.out" | wc -l)" = "2" ] || fail "42: till $n: both its documents are posted (exit $r1, $r2): $(cat "$T/c$n.out" "$T/c$n.err")"; done
+[ "$("${P[@]}" -c "select (select count(*) from public.fiscal_years where company_id = '$YC') || '/' || (select count(*) from public.fiscal_periods where company_id = '$YC')")" = "2/24" ] || fail "42: the year is made once"
+echo "ok - 42: the first documents of a new year from two tills at one moment: both posted, the year is made once with its twelve periods"
