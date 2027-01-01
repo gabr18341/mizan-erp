@@ -98,7 +98,11 @@ test("sold 20 from two warehouses, delivered in parts, reversed, the rest cancel
   await expect(store.getByRole("heading", { name: "صباح الخير" })).toBeVisible({ timeout: 20_000 });
   await store.goto(`/${w.id}/inventory/deliveries?warehouse=${w.main}`);
   await expect(store.getByTestId(/^undelivered-INV/)).toHaveCount(1, { timeout: 20_000 });
-  expect(await store.locator("#main").innerText()).not.toMatch(/[0-9],?000/);
+  // read once the row can be read (it is in the page before it is shown), and without what holds zeros by itself: the numbers of documents, and the item's code, made of the clock
+  await expect(store.locator("#main")).toContainText("أرز النيل", { timeout: 20_000, useInnerText: true });
+  const read = (await store.locator("#main").innerText()).replaceAll(w.code, "#").replace(/[A-Z]{2,}[-\u2011][A-Z]+[-\u2011]\d{6}/g, "#");
+  expect(read).toContain("أرز النيل");
+  expect(read).not.toMatch(/[0-9],?000/);
   await expect(store.getByRole("link", { name: /INV/ })).toHaveCount(0);
   await store.getByRole("link", { name: "سلِّم", exact: true }).click();
   await expect(store.getByText("لم تُسدَّد هذه الفاتورة بالكامل")).toBeVisible({ timeout: 20_000 });
@@ -133,6 +137,7 @@ test("sold 20 from two warehouses, delivered in parts, reversed, the rest cancel
   await clickHydrated(page.getByRole("button", { name: "اعكس الإذن" }));
   await page.getByRole("dialog").getByLabel("سبب العكس").fill("رجعت السيارة");
   await page.getByRole("dialog").getByRole("button", { name: "اعكس الإذن" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden({ timeout: 20_000 }); // recorded: until then the reason found below is the one in its own box
   await expect(page.getByText(/رجعت السيارة/)).toBeVisible({ timeout: 20_000 });
   await page.goto(`/${w.id}/inventory/deliveries`);
   await expect(waiting).toHaveCount(2, { timeout: 20_000 });

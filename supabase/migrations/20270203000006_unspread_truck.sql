@@ -1,6 +1,7 @@
--- T013 PR 4a, file 6 (fix round 1): the undo of a claim or of a distribution while some of the goods are in our own truck. What should come off stock may be more than what is in hand is worth;
--- the rest was put on the cost of sales with nothing sold (10 at 100, 1,000 distributed, 9 on the road, cancelled: 5111 -800, stock 1,800). Now it is refused (IN_USE own_transit, as when all of
--- it is on the road) until the truck is received. With nothing on the road the floor stays as it was. One block added, nothing else: no table, no grant, no document changes. Safe alone.
+-- T013 PR 4a, file 6 (fix round 1): the undo of a claim or of a distribution while some of the goods are in our own truck. It took the truck's part from what is in hand, and what that could not give from
+-- the cost of sales with nothing sold (10 at 100, 1,000 distributed, 9 on the road, cancelled: 5111 -800, stock 1,800; 5 on the road: the 5 in hand worth nothing until it arrives). Now an undo that
+-- takes anything off stock is refused (IN_USE own_transit, as when all of it is on the road) until the truck is received. With nothing on the road nothing changes. One block added, nothing else:
+-- no table, no grant, no document changes. Safe alone.
 set local lock_timeout = '5s';
 
 -- ================================================================ private.purchase_value_unspread (latest earlier body: 20270202000002_value_spread.sql)
@@ -186,7 +187,7 @@ begin
         end if;
         v_st := 0;
       end if;
-/*T13-4>*/      if v_own > 0 and v_st > greatest(coalesce(v_ic.stock_value_base, 0), 0) then
+/*T13-4>*/      if v_own > 0 and v_st > 0 then
         raise exception using errcode = 'P0001', message = 'IN_USE', detail = jsonb_build_object('reason', 'own_transit', 'item_id', s.item_id)::text;
       end if;/*<T13-4*/
       v_st := least(v_st, greatest(coalesce(v_ic.stock_value_base, 0), 0));

@@ -205,7 +205,7 @@ describe.each(langs)("the refusals (%s)", (l) => {
   });
   it("what is true of some and of all, and of any day", () => {
     const truck = distributionErrorsOf(t, te, fail("IN_USE", { reason: "own_transit", item_id: "i" }), () => "سكر").form!;
-    expect(truck).toMatch(l === "ar" ? /بعض «سكر» أو كله/ : /Some or all of “سكر”/);
+    expect(truck).toMatch(l === "ar" ? /^من «سكر» بضاعة في الطريق بين مخازننا/ : /^Some of “سكر” is on the way between our warehouses/);
     expect(truck).not.toMatch(/كل ما عندنا|All we have/);
     const low = distributionErrorsOf(t, te, fail("VALIDATION_FAILED", { errors: [{ field: "sources", code: "exceeds_balance", line: 1, account: "5121", balance: 60 }] })).lines[1];
     expect(low).toMatch(l === "ar" ? /^المتاح من الحساب 5121/ : /^Only 60.* of account 5121 is available/);

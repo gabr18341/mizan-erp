@@ -24,7 +24,7 @@ create or replace function tests.dsh_random(p_email text, p_seed double precisio
 returns jsonb language plpgsql as $$
 declare
   r jsonb; h jsonb; g jsonb; m jsonb; ops jsonb; o jsonb; e int; step int; ni int; ln jsonb; st jsonb; w text; n int; t int; a numeric[]; b numeric[]; d numeric;
-  cmp int := 0; lft int := 0; stp int := 0; trk int := 0; held int := 0; rd numeric; bad jsonb := '[]';
+  cmp int := 0; lft int := 0; stp int := 0; trk int := 0; held int := 0; rd numeric; nxt jsonb := '[]'; bad jsonb := '[]';
 begin
   perform setseed(p_seed);
   for e in 1 .. p_n loop
@@ -33,15 +33,21 @@ begin
     st := case when random() < 0.4 then jsonb_build_array((array[5, 20])[1 + tests.his_pick(2)], (array[100, 33.33])[1 + tests.his_pick(2)]) end;
     select jsonb_agg(jsonb_build_array(tests.his_pick(ni), 2 + tests.his_pick(11), round((1 + random() * case when p_truck then 60 else 250 end)::numeric, 2))) into ln from generate_series(1, (array[1, 1, 2, 3])[1 + tests.his_pick(4)]);
     h := tests.his_new(r, ln, 0, st, ni) || jsonb_build_object('k0', tests.clm_bal(r, 'supplier_claims')); ops := '[]';
+    nxt := '[]';
     for step in 1 .. 6 + tests.his_pick(12) loop
-      o := tests.dsh_next(h, ops, step, p_truck);
+      if jsonb_array_length(nxt) > 0 then o := nxt -> 0; nxt := nxt - 0; else o := tests.dsh_next(h, ops, step, p_truck); end if;
       continue when o is null;
       begin
         g := tests.dsh_do(h, o);
       exception when sqlstate 'P0001' then
         perform tests.as_postgres();
         if sqlerrm not in ('INSUFFICIENT_STOCK', 'IN_USE', 'VALIDATION_FAILED', 'DOCUMENT_NOT_DRAFT', 'INSUFFICIENT_BATCH_QTY', 'RETURN_EXCEEDS_SOLD', 'RETURN_EXCEEDS_REMAINING') or o ->> 0 = 'E' then raise exception '% % after % on %', sqlerrm, o, ops, ln; end if;
-        if p_truck and o ->> 0 = 'X' then held := held + 1; end if;
+        -- an undo our truck stops: the trucks are received, and then it goes
+        if p_truck and o ->> 0 = 'X' and sqlerrm = 'IN_USE' then
+          held := held + 1;
+          select coalesce(jsonb_agg(jsonb_build_array('I', q.n - 1) order by q.n), '[]') into nxt from jsonb_array_elements(ops) with ordinality q(x, n) where q.x ->> 0 = 'T' and not ops @> jsonb_build_array(jsonb_build_array('I', q.n - 1));
+          nxt := case when nxt = '[]' then nxt else nxt || jsonb_build_array(o) end;
+        end if;
         continue;
       end;
       h := g; ops := ops || jsonb_build_array(o); n := jsonb_array_length(ops) - 1; stp := stp + 1;
@@ -63,7 +69,7 @@ begin
       b := tests.his_figs(m);
       select max(abs(coalesce(x, 0) - coalesce(y, 0))) into d from unnest(a, b) u(x, y);
       if d > 0.05 then bad := bad || jsonb_build_object('by', d, 'lines', ln, 'stock', st, 'ops', ops, 'have', a, 'want', b); end if;
-      cmp := cmp + 1; if rd > 0 then trk := trk + 1; end if;
+      cmp := cmp + 1; if ops::text like '%"T"%' then trk := trk + 1; end if;
       exit;      -- a second run stands beside it in the same company: the next history starts afresh
     end loop;
   end loop;

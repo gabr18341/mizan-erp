@@ -31,7 +31,7 @@ returns table (n int, two boolean, stock jsonb, ops jsonb, fig text, never text,
   (25, false, null, '[["C",1,2],["R",1,10],["X",0],["S",0,5]]', '550 / 550', '550 / 550', 220),
   (26, false, null, '[["C",1,2],["R",1,5],["X",0],["R",1,7],["V",1]]', '770 / 0', '770 / 0', 550),
   (27, false, null, '[["B",0,5,110],["R",1,10],["S",0,5],["C",1,2],["S",0,2],["K",0],["X",3]]', '334 / 766', '330 / 770', 220),
-  (28, false, null, '[["R",1,10],["T",0,4],["C",1,2],["S",0,3],["X",2]]', '766 / 334', '770 / 330', 220),
+  (28, false, null, '[["R",1,10],["T",0,4],["C",1,2],["S",0,3],["I",1],["X",2]]', '766 / 334', '770 / 330', 220),
   (29, false, null, '[["R",1,5],["R",1,5],["S",0,2],["C",1,2],["V",0],["S",0,1],["X",3]]', '219.33 / 330.67', '220 / 330', 770) $$;
 create or replace function tests.clv_pin(r jsonb, p_from int, p_to int)
 returns setof text language plpgsql as $$
