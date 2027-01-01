@@ -106,3 +106,7 @@ begin
 end $$;
 create or replace function tests.dst_tax(r jsonb) returns uuid language plpgsql as $$
 declare v uuid; begin perform tests.as_user(tests.tr_k(r, 'user')); v := (public.tax_upsert(tests.tr_k(r, 'company'), '{"name_ar": "ضريبة 17", "rate": 0.17, "is_inclusive": false}') ->> 'id')::uuid; perform tests.as_postgres(); return v; end $$;
+-- a shipment of 10 at 100 dated p_days back, p_q of it arrived that day
+create or replace function tests.dsr_ship(r jsonb, p_days int default 0, p_q numeric default 10) returns uuid language plpgsql as $$
+declare v uuid := tests.lat_buy(r, jsonb_build_array(tests.pin_l(tests.tr_k(r, 'x'), 10, 100)), jsonb_build_object('invoice_date', tests.dd_today() - p_days));
+begin if p_q > 0 then perform tests.lat_note(r, v, jsonb_build_array(jsonb_build_array(1, p_q)), jsonb_build_object('note_date', tests.dd_today() - p_days)); end if; return v; end $$;
