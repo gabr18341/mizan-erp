@@ -32,6 +32,7 @@
 --      claim_purchase_20, standing_claim).
 --   3g. Import expenses (T013 PR 4a): 1,000 over the last 60 days, and two purchases of 200 lines received in half, one untouched and one with a distribution of five expenses that
 --      stands, for its cancel (perf.k import_purchase, standing_distribution; the five free expenses are perf.import_expense).
+--      And 300 suppliers' bills for such expenses, unpaid, one of them named by a payment (T013 PR 4b; perf.k import_account, bill_supplier, bill_line).
 --   3d. The log's moments (T014-5): the template documents are written in a few long transactions, so thousands of them share one now(). In production every
 --      call is a transaction of its own; here every 12 rows become one, 25 seconds apart, going back from the day's moment.
 --   4. VACUUM ANALYZE.
@@ -671,6 +672,13 @@ begin
       insert into perf.k values ('standing_distribution', (r ->> 'id')::uuid);
     end if;
   end loop;
+  insert into perf.k select 'import_account', a.id from public.accounts a where a.company_id = c and a.code = '5123';
+  insert into perf.k values ('bill_supplier', s), ('main_branch', b);
+  for i in 1 .. 300 loop
+    r := public.import_expense_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'account_id', perf.k('import_account'), 'currency', 'SDG', 'amount', 1000 + i, 'tax_amount', 170, 'expense_date', today - i % 30,
+      'payee', jsonb_build_object('type', 'supplier', 'supplier_id', s, 'branch_id', b)));
+  end loop;
+  insert into perf.k select 'bill_line', l.id from public.journal_lines l where l.company_id = c and l.entry_id = (r ->> 'entry_id')::uuid and l.party_type = 'supplier';
   perform set_config('request.jwt.claims', '', false);
   insert into perf.log (step, took) values ('import expenses', clock_timestamp() - t0);
 end $$;
