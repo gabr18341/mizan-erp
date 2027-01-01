@@ -40,6 +40,9 @@ create or replace function tests.exp_named(v jsonb) returns text language sql im
 create or replace function tests.exp_vcancel(r jsonb, p_id uuid) returns void language plpgsql as $$ begin perform tests.as_user(tests.tr_k(r, 'user')); perform public.voucher_cancel(tests.tr_k(r, 'company'), p_id, 'خطأ'); perform tests.as_postgres(); end $$;
 create or replace function tests.exp_opening(r jsonb, p_sup uuid, p_amount numeric) returns void language plpgsql as $$ begin perform tests.as_user(tests.tr_k(r, 'user'));
   perform public.supplier_opening_set(tests.tr_k(r, 'company'), jsonb_build_object('request_id', gen_random_uuid(), 'supplier_id', p_sup, 'branch_id', r ->> 'main', 'lines', jsonb_build_array(jsonb_build_object('amount', p_amount)))); perform tests.as_postgres(); end $$;
+-- a debt of today that is no bill and no invoice, as an opening balance is; the opening of the function above stands on the first day of the fiscal year, which is today on one day a year
+create or replace function tests.exp_debt(r jsonb, p_sup uuid, p_amount numeric) returns void language plpgsql as $$ begin perform tests.as_postgres(); perform private.post_journal(tests.tr_k(r, 'company'), tests.tr_k(r, 'main'), tests.dd_today(), 'supplier_opening', gen_random_uuid(), 'دين سابق',
+  jsonb_build_array(jsonb_build_object('account_key', 'opening_balance', 'debit', p_amount), jsonb_build_object('account_key', 'ap', 'party_type', 'supplier', 'party_id', p_sup, 'credit', p_amount))); end $$;
 -- a purchase received at once, all of it owed
 create or replace function tests.exp_inv(r jsonb, p_sup uuid, p_amount numeric, p_back int, p_extra jsonb default '{}') returns uuid language plpgsql as $$
 begin return (tests.pin_posted(r || jsonb_build_object('q', p_sup), tests.pin_pl(r || jsonb_build_object('q', p_sup), 'q', jsonb_build_array(tests.pin_l(tests.tr_k(r, 'x'), 1, p_amount)), jsonb_build_object('invoice_date', tests.dd_today() - p_back) || p_extra)) ->> 'id')::uuid; end $$;

@@ -27,7 +27,7 @@ returns setof text language plpgsql as $$
 declare r jsonb := tests.dst_co('exd10@x.test'); s uuid := tests.exp_sup(r, 'مورد', 'SDG', 15); t date := tests.dd_today(); i uuid; b jsonb; p jsonb; num text;
 begin
   i := tests.exp_inv(r, s, 1000, 10); select number into num from public.purchase_invoices where id = i;
-  b := tests.exp_new(r, '5126', 1000, tests.exp_to(r, s), jsonb_build_object('tax_amount', 170, 'expense_date', t - 5, 'due_date', t + 2)); perform tests.exp_opening(r, s, 300);
+  b := tests.exp_new(r, '5126', 1000, tests.exp_to(r, s), jsonb_build_object('tax_amount', 170, 'expense_date', t - 5, 'due_date', t + 2)); perform tests.exp_debt(r, s, 300);
   return next is(tests.exd_says(r, s), '{"items": [[-2, 1170], [-5, 1000], [-15, 300]], "late": 0, "d7": 2170}'::jsonb, 'the bill of five days ago is due before the invoice of ten');
   p := tests.exp_pay(r, s, 1900);
   return next is((tests.exp_named(p), tests.exd_says(r, s)), (num || ':730 ' || (b #>> '{document,number}') || ':1170 on account:0', '{"items": [[-5, 270], [-15, 300]], "late": 0, "d7": 270}'::jsonb), 'the bill whole, the invoice in part');
@@ -45,7 +45,7 @@ returns setof text language plpgsql as $$
 declare r jsonb := tests.dst_co('exd11@x.test'); s uuid; i uuid; b1 jsonb; b2 jsonb; p jsonb; p2 jsonb; n int; o text[] := '{}';
 begin
   for n in 1 .. 12 loop
-    s := tests.exp_sup(r, 'مورد ' || n); i := tests.exp_inv(r, s, 1000, 0); b1 := tests.exp_new(r, '5126', 500, tests.exp_to(r, s)); b2 := tests.exp_new(r, '5126', 250, tests.exp_to(r, s)); perform tests.exp_opening(r, s, 300);
+    s := tests.exp_sup(r, 'مورد ' || n); i := tests.exp_inv(r, s, 1000, 0); b1 := tests.exp_new(r, '5126', 500, tests.exp_to(r, s)); b2 := tests.exp_new(r, '5126', 250, tests.exp_to(r, s)); perform tests.exp_debt(r, s, 300);
     o := o || concat_ws(' | ', tests.exp_list(r, s));
     p := tests.exp_pay(r, s, 400); p2 := tests.exp_pay(r, s, 500);
     o[n] := concat_ws(' | ', o[n], replace(tests.exp_named(p), b1 #>> '{document,number}', 'first'), replace(replace(tests.exp_named(p2), b1 #>> '{document,number}', 'first'), b2 #>> '{document,number}', 'second'), tests.exp_list(r, s));
@@ -66,7 +66,7 @@ begin
     perform tests.exp_inv(r, a[n], 100, back, jsonb_strip_nulls(jsonb_build_object('supplier_invoice_date', paper, 'due_date', due)));
     perform tests.exp_new(r, '5126', 100, tests.exp_to(r, b[n]), jsonb_build_object('expense_date', t - back, 'document_date', paper, 'due_date', due));
   end loop;
-  for round in 1 .. 2 loop
+  for round in 1 .. 2 loop late := 0;
     for n in 1 .. 30 loop
       x := tests.exp_age(r, a[n]); y := tests.exp_age(r, b[n]);
       select late + case when (x ->> 'overdue')::numeric > 0 then 1 else 0 end into late;
@@ -74,10 +74,10 @@ begin
       y := (y - array['supplier_id', 'code', 'name', 'items']) || jsonb_build_object('i', (y #> '{items,0}') - array['kind', 'invoice_id', 'credit_id', 'number', 'source_type', 'entry_number']);
       if x is distinct from y then v_off := v_off + 1; seen := x::text || E'\n' || y::text; end if;
     end loop;
+    return next is(tests.exp_bell(r), 2 * late, 'the bell counts both');
     if round = 1 then
       return next is((v_off, seen), (0, ''::text), 'due date, the day it counts from, days late, every age, due in seven days: the same');
       return next ok(late between 8 and 27, 'some late and some not: ' || late);
-      return next is(tests.exp_bell(r), 2 * late, 'the bell counts both');
       update public.suppliers set payment_terms_days = (array[null, 3, 25])[1 + (right(code, 2)::int + 1) / 2 % 3] where id = any (a || b);
     end if;
   end loop;

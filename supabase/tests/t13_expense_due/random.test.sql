@@ -14,7 +14,7 @@ begin
     s := tests.exp_sup(r, 'مورد ' || n, 'SDG', case when random() < 0.5 then 5 end);
     for k in 1 .. 6 loop back := floor(random() * 2)::int; due := case when random() < 0.6 then t + floor(random() * 2)::int end;
       if random() < 0.35 then perform tests.exp_inv(r, s, 10 * (1 + floor(random() * 30))::int, back, jsonb_strip_nulls(jsonb_build_object('due_date', due))); else perform tests.exp_new(r, '5126', 10 * (1 + floor(random() * 30))::int, tests.exp_to(r, s), jsonb_build_object('expense_date', t - back, 'due_date', due)); end if; end loop;
-    perform tests.exp_opening(r, s, 10 * (1 + floor(random() * 30))::int);
+    perform tests.exp_debt(r, s, 10 * (1 + floor(random() * 30))::int);
     loop select coalesce(sum(o.owed), 0) into owed from private.supplier_open_items(tests.tr_k(r, 'company'), s) o; exit when owed = 0;
       perform tests.exp_pay(r, s, least(owed, 10 * (1 + floor(random() * 50))::int)); pays := pays + 1; bad := coalesce(bad, tests.exh_off(r)); end loop;
   end loop;

@@ -109,7 +109,7 @@ returns setof text language plpgsql as $$
 declare r jsonb := tests.dst_co('exa06@x.test'); s uuid := tests.exp_sup(r, 'مورد وناقل'); i uuid; b jsonb; p jsonb; num text;
 begin
   i := tests.exp_inv(r, s, 1000, 10); select number into num from public.purchase_invoices where id = i;
-  b := tests.exp_new(r, '5126', 1000, tests.exp_to(r, s), jsonb_build_object('tax_amount', 170, 'expense_date', tests.dd_today() - 5)); perform tests.exp_opening(r, s, 300);
+  b := tests.exp_new(r, '5126', 1000, tests.exp_to(r, s), jsonb_build_object('tax_amount', 170, 'expense_date', tests.dd_today() - 5)); perform tests.exp_debt(r, s, 300);
   p := tests.exp_pay(r, s, 1900);
   return next is((tests.exp_named(p), tests.exp_list(r, s)), (num || ':1000 ' || (b #>> '{document,number}') || ':900 on account:0', '270 300'::text), 'the invoice, then the bill');
   perform tests.exp_vcancel(r, (p ->> 'id')::uuid);
@@ -137,7 +137,7 @@ returns setof text language plpgsql as $$
 declare r jsonb := tests.exp_who(tests.exp_boxb(tests.dst_co('exa08@x.test')), 'accm', 'accountant', 'main'); s uuid := tests.exp_sup(r, 'مورد فرعين'); i uuid; b jsonb; p jsonb; num text;
 begin
   i := tests.exp_inv(r, s, 1000, 10); select number into num from public.purchase_invoices where id = i;
-  b := tests.exp_new(r, '5126', 1000, tests.exp_to(r, s), jsonb_build_object('tax_amount', 170, 'expense_date', tests.dd_today() - 5)); perform tests.exp_opening(r, s, 300);
+  b := tests.exp_new(r, '5126', 1000, tests.exp_to(r, s), jsonb_build_object('tax_amount', 170, 'expense_date', tests.dd_today() - 5)); perform tests.exp_debt(r, s, 300);
   perform tests.exp_pay(r, s, 1000, 'boxb', jsonb_build_array(jsonb_build_array('supplier_credit', tests.exp_ap(b), 1000)));
   p := tests.exp_pay(r, s, 1470, 'box', null, '{}', 'accm');
   return next is((tests.exp_named(p), tests.exp_list(r, s), tests.exp_ledger(r, s)), (num || ':1000 ' || (b #>> '{document,number}') || ':170 on account:300', ''::text, '0 USD, 0 SDG'::text), 'branch B had paid 1,000 of it: he names the 170 that are left');
