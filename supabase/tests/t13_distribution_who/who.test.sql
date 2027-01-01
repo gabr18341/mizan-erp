@@ -1,5 +1,5 @@
 -- T013 PR 4a: who may, what he sees, the log, the report.
---   dsw_01 rights and branches of every call      dsw_02 the storekeeper      dsw_03 what is hidden of another branch      dsw_04 the log      dsw_07 a subscription that ended      dsw_09 the cost view alone      (dsw_05, 06, 08: t13_distribution_days)
+--   dsw_01 rights and branches of every call      dsw_02 the storekeeper      dsw_03 what is hidden of another branch      dsw_04 the log      dsw_07 a subscription that ended      dsw_09 the cost view alone      dsw_10 what a search for a figure leaves out      (dsw_05, 06, 08: t13_distribution_days)
 -- a member: its user under the key p_k
 create or replace function tests.dsw_add(r jsonb, p_k text, p_role text, p_branch text default null) returns jsonb language plpgsql as $$
 declare u uuid; begin perform tests.as_postgres(); u := tests.create_user(p_k || '.' || (r ->> 'company') || '@x.test');
@@ -44,9 +44,9 @@ begin
   for t in select tablename from pg_tables where schemaname = 'public' order by 1 loop
     begin execute format('select coalesce(string_agg(x::text, '' ''), '''') from public.%I x', t.tablename) into w; o := o || w; exception when insufficient_privilege then null; end;
   end loop;
-  perform tests.as_postgres();
-  return next ok(length(o) > 2000 and strpos(o, 'GRN-') > 0, 'he reads his papers');
-  return next is((select string_agg(p, ', ') from unnest(array['7919', '3167.83', '4751.74', 'EXD-', 'سر المصروف', 'expense_distribution', d::text]) p where strpos(o, p) > 0), null, 'nothing he can read holds an amount, a number or a word of it');
+  perform tests.as_postgres(); w := tests.leak_text(o);
+  return next ok(length(w) > 2000 and strpos(w, 'GRN-') > 0, 'he reads his papers');
+  return next is((select string_agg(p, ', ') from unnest(array['7919', '3167.83', '4751.74', 'EXD-', 'سر المصروف', 'expense_distribution', d::text]) p where strpos(case when p = d::text then o else w end, p) > 0), null, 'nothing he can read holds an amount, a number or a word of it');
   -- an old page: what he is refused names a number and no amount
   return next is(tests.lat_nerr(r, 'km_u', tests.lat_np(r, v, '[[1, 1]]', jsonb_build_object('note_date', tests.dd_today() - 1))) #> '{detail,errors,0}' ->> 'field', 'note_date', 'a receipt he dates back is refused') ;
   return next ok(strpos(tests.lat_nerr(r, 'km_u', tests.lat_np(r, v, '[[1, 1]]', jsonb_build_object('note_date', tests.dd_today() - 1)))::text, 'EXD') = 0, '... without a word of why');
@@ -84,7 +84,7 @@ begin
   return next is((select count(*)::int from audit.log where table_name like 'expense_distribution%'), 0, 'the three tables leave no row of their own');
   rd := tests.aud_reader(c, 'dsw04r@x.test', array['inventory.cost.view']);
   foreach w in array array['operations', 'details'] loop
-    select string_agg(x::text, ' ') into own from tests.aud_walk(o, c, case w when 'operations' then '{"view": "operations"}'::jsonb else '{}'::jsonb end) x; select string_agg(x::text, ' ') into his from tests.aud_walk(rd, c, case w when 'operations' then '{"view": "operations"}'::jsonb else '{}'::jsonb end) x;
+    select tests.leak_text(string_agg(x::text, ' ')) into own from tests.aud_walk(o, c, case w when 'operations' then '{"view": "operations"}'::jsonb else '{}'::jsonb end) x; select tests.leak_text(string_agg(x::text, ' ')) into his from tests.aud_walk(rd, c, case w when 'operations' then '{"view": "operations"}'::jsonb else '{}'::jsonb end) x;
     foreach p in array array[a ->> 'number', b ->> 'number', '7919.5', '6841', 'سبب التعديل', 'سبب الإلغاء'] loop
       return next is((strpos(own, p) > 0, strpos(coalesce(his, ''), p)), (true, 0), w || ', ' || p || ': the owner finds it, who does not see costs does not');
     end loop;
@@ -101,6 +101,14 @@ begin
   for q in select * from tests.dsw_all(r, v, d, (select entry_id from public.journal_lines where id = e), e) loop
     return next is((tests.dst_call(r, 'cv', q.sql) ->> 'code', tests.dst_call(r, 'cv', q.sql) #>> '{detail,permission}' = 'inventory.cost.view'), ('INSUFFICIENT_PERMISSION'::text, false), q.what || ': who sees costs but neither buys nor closes the year');
   end loop;
+end $$;
+
+create or replace function tests.test_dsw_10_the_search()
+returns setof text language plpgsql as $$
+begin
+  return next is(tests.leak_text('{"id": "79197919-7919-4919-8919-791979197919", "at": "2027-01-01T05:07:19.791957+03:00", "on": "2027-01-01 05:07:19.7919+03", "code": "H7919a7919b79", "hash": "79197919791979197919791979197919"}'),
+    '{"id": "#", "at": "@", "on": "@", "code": "%", "hash": "%"}', 'ids, moments, hashes and made-up codes go');
+  return next is(tests.leak_text('{"day": "2027-01-01", "amount": 7919.57, "t": "7919", "number": "EXD-MAIN-007919"}'), '{"day": "2027-01-01", "amount": 7919.57, "t": "7919", "number": "EXD-MAIN-007919"}', 'figures, days and numbers stay');
 end $$;
 
 create or replace function tests.test_dsw_07_read_only()

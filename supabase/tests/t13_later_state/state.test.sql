@@ -100,7 +100,7 @@ begin
 end $t$;
 
 -- an answer without its ids, so that a figure is looked for in what a person reads
-create or replace function tests.lat_plain(p jsonb) returns text language sql immutable as $$ select regexp_replace(regexp_replace(p::text, '"cost_visible": false|"totals": \{"lines": \d+, "invoices": \d+\}', '', 'g'), '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '#', 'g') $$;
+create or replace function tests.lat_plain(p jsonb) returns text language sql immutable as $$ select tests.leak_text(regexp_replace(p::text, '"cost_visible": false|"totals": \{"lines": \d+, "invoices": \d+\}', '', 'g')) $$;
 create or replace function tests.test_lat_22_storekeeper()
 returns setof text language plpgsql as $$
 declare

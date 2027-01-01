@@ -92,7 +92,8 @@ begin
                    and action in ('pin_set', 'pin_cleared', 'pin_change_refused', 'pin_cleared_by_admin')),
                  'pin_change_refused,pin_cleared,pin_cleared_by_admin,pin_set', 'every step is audited');
   return next ok(not exists (select 1 from audit.log l where l.company_id = c
-                  and (coalesce(l.old_data::text, '') || coalesce(l.new_data::text, '')) ~ '(pin_hash|\$2[abxy]?\$|1357|246810)'),
+                  and ((coalesce(l.old_data::text, '') || coalesce(l.new_data::text, '')) ~ '(pin_hash|\$2[abxy]?\$)'
+                       or tests.leak_text(coalesce(l.old_data::text, '') || ' ' || coalesce(l.new_data::text, '')) ~ '(1357|246810)')),
                  '... without any PIN or hash');
   return next is((select max_hits || '/' || window_seconds || '/' || key_type from private.rate_limit_rules where scope = 'rpc:member_change_pin'), '5/3600/user',
                  'member_change_pin: 5 per user per hour');
