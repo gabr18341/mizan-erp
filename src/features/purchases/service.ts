@@ -11,7 +11,7 @@ import type { ApItem } from "./purchase-model";
 import { countryCode } from "@/lib/text/countries";
 import type { ClaimList } from "@/types/claims";
 import { purchasesRepo } from "./repository";
-import type { ClaimInput, ClaimSettleInput, DistributionInput, OrderInput, PaymentInput, PurchaseInvoiceInput, ReturnInput, SupplierInput } from "./schemas";
+import type { ClaimInput, ClaimSettleInput, DistributionInput, ImportExpenseInput, OrderInput, PaymentInput, PurchaseInvoiceInput, ReturnInput, SupplierInput } from "./schemas";
 
 type Res<T = Json> = Promise<ActionResult<T>>;
 /** T009: the suppliers a report covers, by their kind, country and category. */
@@ -137,6 +137,16 @@ export function distributionPayload(i: Omit<DistributionInput, "companyId">): Js
     sources: i.sources.map((s) => compact({ journal_line_id: s.journalLineId, amount_base: Number(s.amount), basis: s.basis, shares: s.shares?.map((h) => ({ invoice_line_id: h.invoiceLineId, amount: Number(h.amount) })) })),
     weights: i.weights?.length ? i.weights.map((w) => ({ invoice_line_id: w.invoiceLineId, weight_kg: Number(w.weightKg) })) : undefined,
     replaces: i.replaces ? { distribution_id: i.replaces.distributionId, reason: i.replaces.reason } : undefined,
+  });
+}
+/** The p_expense of import_expense_post (T013 PR 4b): a box takes no tax and none of the days of a supplier's paper. */
+export function importExpensePayload(i: Omit<ImportExpenseInput, "companyId" | "cashConfirm">): Json {
+  const bill = i.payee.type === "supplier";
+  return compact({
+    request_id: i.requestId, account_id: i.accountId, currency: i.currency, amount: Number(i.amount),
+    payee: i.payee.type === "supplier" ? { type: "supplier", supplier_id: i.payee.supplierId, branch_id: i.payee.branchId } : { type: "cash", cash_account_id: i.payee.cashAccountId },
+    tax_amount: bill && i.taxAmount !== undefined ? Number(i.taxAmount) : undefined, exchange_rate: i.exchangeRate === undefined ? undefined : Number(i.exchangeRate),
+    expense_date: i.date, document_date: bill ? i.documentDate : undefined, due_date: bill ? i.dueDate : undefined, reference: i.reference, description: i.description, attachment_path: i.attachmentPath,
   });
 }
 /** The p_settle of purchase_claim_settle. */
@@ -292,6 +302,19 @@ export const purchasesService = {
   postDistribution: (companyId: string, i: Omit<DistributionInput, "companyId">) => repo.postDistribution(companyId, distributionPayload(i)),
   cancelDistribution: repo.cancelDistribution,
   cancelSettlement: repo.cancelSettlement,
+  // T013 PR 4b
+  newExpenseForm: repo.newExpenseForm,
+  postImportExpense: async (companyId: string, i: Omit<ImportExpenseInput, "companyId">) =>
+    nameRecorded(await repo.postImportExpense(companyId, importExpensePayload(i), i.payee.type === "cash", i.cashConfirm),
+      async () => (await repo.recordedUnder("purchase_expenses", companyId, i.requestId)) ?? repo.recordedUnder("vouchers", companyId, i.requestId)),
+  cancelImportExpense: repo.cancelImportExpense,
+  expenseDocs: repo.expenseDocs,
+  expenseBill: repo.expenseBill,
+  billAttachmentPath: repo.billAttachmentPath,
+  /** What is still owed on a bill, in its currency, by the rule of an invoice (invoiceOpen). */
+  async billOpen(companyId: string, b: { number: string; status: string; supplierId: string }): Promise<InvoiceOpen> {
+    return purchasesService.openOf(companyId, b, (x) => x.source_type === "purchase_expense" && x.number === b.number);
+  },
   postPayment: async (companyId: string, i: Omit<PaymentInput, "companyId">) =>
     nameRecorded(await repo.postPayment(companyId, paymentPayload(i), i.cashConfirm), () => repo.recordedUnder("vouchers", companyId, i.requestId)),
   paymentAttachmentPath: repo.paymentAttachmentPath,
@@ -315,7 +338,9 @@ export const purchasesService = {
    * `unknown` = the read failed or was refused for now (the reports are limited to 30 calls a minute, shared with the payables screen and the
    * payment form): the page stands and says so, never a figure.
    */
-  async invoiceOpen(companyId: string, inv: { id: string; status: string; supplierId: string }): Promise<InvoiceOpen> {
+  invoiceOpen: (companyId: string, inv: { id: string; status: string; supplierId: string }): Promise<InvoiceOpen> =>
+    purchasesService.openOf(companyId, inv, (x) => x.kind === "invoice" && x.invoice_id === inv.id),
+  async openOf(companyId: string, inv: { status: string; supplierId: string }, isIt: (x: ApItem) => boolean): Promise<InvoiceOpen> {
     if (inv.status !== "posted") return { state: "none" };
     let res: ActionResult<unknown>;
     try { res = await repo.apAging(companyId, { supplier_id: inv.supplierId }); } catch { return { state: "unknown" }; }
@@ -324,7 +349,7 @@ export const purchasesService = {
     if (!aging || !Array.isArray(aging.rows)) return { state: "unknown" };
     if (aging.branch_scoped !== false) return { state: "none" };
     // an invoice with nothing left is not among the items (and a supplier owed nothing has no row)
-    const item = aging.rows[0]?.items?.find((x) => x.kind === "invoice" && x.invoice_id === inv.id);
+    const item = aging.rows[0]?.items?.find(isIt);
     return { state: "known", open: item ? centsText(apItemCap(item)) : "0.00" };
   },
   /** One supplier's open debts (the payment form): his row of the aging, with its items. */

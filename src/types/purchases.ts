@@ -164,7 +164,8 @@ export type SupplierPaymentDetail = SupplierPaymentRow & {
   sellerSnapshot?: unknown;
   branchId: string; cancelReason: string | null;
   boxName: string; notes: string | null; exchangeRate: number | null;
-  allocations: { documentType: string; documentId: string; number: string | null; amount: number }[];
+  /** `debt` of a credit line: a supplier's bill (T013 PR 4b), another debt, or null: this member may not read which. `ref`: the bill's number on his paper; `billId`: its page */
+  allocations: { documentType: string; documentId: string; number: string | null; amount: number; debt?: "bill" | "other" | null; ref?: string | null; billId?: string }[];
 };
 
 /** report_ap_aging (20270120000006 E). */

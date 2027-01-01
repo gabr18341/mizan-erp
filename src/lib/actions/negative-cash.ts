@@ -31,7 +31,7 @@ export function negativeCash(res: ActionResult<unknown> | undefined): NegativeCa
 export const confirmOf = (shown: readonly NegativeCash[]): CashConfirm => shown.map((a) => ({ cashAccountId: a.cashAccountId, ...(a.figures ? { balanceAfter: a.figures.after } : {}) }));
 
 /** The functions cash_checked_post calls. */
-export type CashAction = "voucher_post" | "voucher_cancel" | "supplier_payment_post" | "advance_create" | "payroll_run_pay" | "purchase_invoice_post" | "sales_invoice_post" | "sales_return_post" | "sales_invoice_cancel" | "journal_post" | "journal_reverse";
+export type CashAction = "voucher_post" | "voucher_cancel" | "supplier_payment_post" | "advance_create" | "payroll_run_pay" | "purchase_invoice_post" | "sales_invoice_post" | "sales_return_post" | "sales_invoice_cancel" | "journal_post" | "journal_reverse" | "import_expense_post";
 
 /** The arguments of cash_checked_post for one of them; a key that is undefined is not sent. */
 export const checkedPost = (companyId: string, action: CashAction, args: Record<string, Json | undefined>, confirm?: CashConfirm) => ({

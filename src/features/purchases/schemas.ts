@@ -195,6 +195,26 @@ export const distributionCancelSchema = z.object({ ...undo, distributionId: z.uu
 export const distributionFormSchema = z.object({ companyId: z.uuid(), invoiceId: z.uuid(), replacing: z.uuid().optional() });
 export const expensePickSchema = z.object({ companyId: z.uuid(), search: z.string().trim().max(100) });
 
+// ---------------------------------------------------------------- an expense of an import, from the window or the report (T013 PR 4b)
+export const importExpenseSchema = z.object({
+  companyId: z.uuid(), requestId: z.uuid(), accountId: z.uuid(), currency: z.enum(["SDG", "USD"]), amount: decimalText(2),
+  payee: z.discriminatedUnion("type", [z.object({ type: z.literal("cash"), cashAccountId: z.uuid() }), z.object({ type: z.literal("supplier"), supplierId: z.uuid(), branchId: z.uuid() })]),
+  taxAmount: decimalText(2).optional(),
+  /** typed by who may; absent = the rate of its day */
+  exchangeRate: decimalText(8).optional(),
+  /** absent = the day the server posts it */
+  date: date.optional(),
+  /** of a bill: the day on the supplier's paper; the due date a person chose (absent = by his terms) */
+  documentDate: date.optional(), dueDate: date.optional(),
+  reference: text(60), description: text(300), attachmentPath: z.string().max(300).optional(),
+  cashConfirm: cashConfirmSchema,
+});
+export type ImportExpenseInput = z.infer<typeof importExpenseSchema>;
+export const importExpenseCancelSchema = z.object({ ...undo, expenseId: z.uuid() });
+export const expenseDocsSchema = z.object({ companyId: z.uuid(), docs: z.array(z.object({ type: z.enum(["voucher", "purchase_expense"]), id: z.uuid() })).min(1).max(50) });
+export const companySchema = z.object({ companyId: z.uuid() });
+export const billSchema = z.object({ companyId: z.uuid(), expenseId: z.uuid() });
+
 // ---------------------------------------------------------------- supplier payments
 export const paymentSchema = z.object({
   companyId: z.uuid(),

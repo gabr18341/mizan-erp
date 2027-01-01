@@ -14,6 +14,7 @@ import { partyShown } from "@/types/party";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import type { ClaimDetail, ClaimLine, ClaimList, ClaimRow, ClaimSettlement } from "@/types/claims";
 import { carried } from "@/lib/purchases/distribute";
+import type { ExpenseBill, ExpenseDoc, NewExpenseForm } from "@/types/import-expense";
 import type { Basis, DistributionRow, DistributionSource, EntryDistributions, OpenExpense, ShareLine, SourceBasis, UnallocatedReport } from "@/types/distributions";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, ReceivedBatch, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReceiptMode, ReceiptState, ReturnDetail,
@@ -179,6 +180,40 @@ const distributionOf = (d: DistributionData): DistributionRow => ({
       nameEn: s.name_en, description: s.description, basis: s.basis as SourceBasis, debit: n(s.debit), tax: n(s.tax), remaining: n(s.remaining) };
   }),
 });
+
+/** T013 PR 4b: what a payment's credit lines are: a supplier's bill with its number, when he reads it, or another debt (an opening balance). A line he may not read is not in the map. */
+async function debtsOf(db: Db, companyId: string, lineIds: string[]): Promise<Map<string, { debt: "bill" | "other"; number: string | null; ref?: string | null; billId?: string }>> {
+  if (lineIds.length === 0) return new Map();
+  const lines = await db.from("journal_lines").select("id,entry_id").eq("company_id", companyId).in("id", lineIds);
+  if (lines.error) readFailed("supplier payment debts", lines.error);
+  const entries = uniq((lines.data ?? []).map((l) => l.entry_id));
+  if (entries.length === 0) return new Map();
+  const [kinds, bills] = await Promise.all([
+    db.from("journal_entries").select("id,source_type").eq("company_id", companyId).in("id", entries),
+    db.from("purchase_expenses").select("id,number,reference,journal_entry_id").eq("company_id", companyId).in("journal_entry_id", entries),
+  ]);
+  if (kinds.error) readFailed("supplier payment debts", kinds.error);
+  if (bills.error) readFailed("supplier payment bills", bills.error);
+  const kindOf = new Map((kinds.data ?? []).map((e) => [e.id, e.source_type])), billOf = new Map((bills.data ?? []).map((b) => [b.journal_entry_id, b]));
+  return new Map((lines.data ?? []).filter((l) => kindOf.has(l.entry_id)).map((l) => {
+    const b = billOf.get(l.entry_id);
+    return [l.id, kindOf.get(l.entry_id) === "purchase_expense" ? { debt: "bill" as const, number: b?.number ?? null, ref: b?.reference ?? null, billId: b?.id } : { debt: "other" as const, number: null }];
+  }));
+}
+/** The standing payments that name the supplier's line of each entry; an entry whose line this member may not read is not in the map. */
+async function paymentsOf(db: Db, companyId: string, entryIds: string[]): Promise<Map<string, { id: string; number: string; date: string; amount: number }[]>> {
+  if (entryIds.length === 0) return new Map();
+  const lines = await db.from("journal_lines").select("id,entry_id").eq("company_id", companyId).in("entry_id", entryIds).eq("party_type", "supplier");
+  if (lines.error) readFailed("bill lines", lines.error);
+  const ids = (lines.data ?? []).map((l) => l.id);
+  if (ids.length === 0) return new Map();
+  const al = await db.from("voucher_allocations").select("voucher_id,document_id,amount").eq("company_id", companyId).eq("document_type", "supplier_credit").in("document_id", ids);
+  if (al.error) readFailed("bill payments", al.error);
+  const vs = uniq((al.data ?? []).map((a) => a.voucher_id));
+  const v = vs.length ? await db.from("vouchers").select("id,number,voucher_date").eq("company_id", companyId).eq("status", "posted").in("id", vs).order("voucher_date") : { data: [], error: null };
+  if (v.error) readFailed("bill payment vouchers", v.error);
+  return new Map((lines.data ?? []).map((l) => [l.entry_id, (v.data ?? []).flatMap((x) => (al.data ?? []).filter((a) => a.voucher_id === x.id && a.document_id === l.id).map((a) => ({ id: x.id, number: x.number ?? "", date: x.voucher_date, amount: n(a.amount) })))]));
+}
 
 /** the claims one page shows */
 const CLAIMS_SHOWN = 200;
@@ -594,6 +629,67 @@ export const purchasesRepo = {
       rows: d.rows.map((r): OpenExpense => ({ journalLineId: r.journal_line_id, entryId: r.entry_id, number: r.number, date: r.date, sourceType: r.source_type, sourceId: r.source_id, code: r.code, nameAr: r.name_ar, nameEn: r.name_en, basis: r.basis as Basis,
         branch: r.branch, description: r.description, currency: r.currency, amountCurrency: n(r.amount_currency), amount: n(r.amount), distributed: n(r.distributed), remaining: n(r.remaining), available: n(r.available), tax: n(r.tax) })) });
   },
+  // ------------------------------------------------------------ an expense of an import, from the window or the report (T013 PR 4b)
+  /** Paid from a box: through the question of a box below zero. Owed to a supplier: no money moves. */
+  postImportExpense: (companyId: string, expense: Json, paid: boolean, confirm?: CashConfirm) => call((db) => (paid
+    ? db.rpc("cash_checked_post", checkedPost(companyId, "import_expense_post", { expense }, confirm)) : db.rpc("import_expense_post", { p_company_id: companyId, p_expense: expense }))),
+  cancelImportExpense: (companyId: string, id: string, reason: string, requestId: string) =>
+    call((db) => db.rpc("import_expense_cancel", { p_company_id: companyId, p_expense_id: id, p_reason: reason, p_request_id: requestId })),
+
+  async newExpenseForm(companyId: string): Promise<NewExpenseForm> {
+    const db = await createServerClient();
+    const [acc, box, sup, tax, rate, zone] = await Promise.all([
+      db.from("accounts").select("id,code,name_ar,name_en,import_basis,import_customs").eq("company_id", companyId).eq("is_active", true).not("import_basis", "is", null).order("code"),
+      db.from("cash_accounts").select("id,name,currency,branch_id").eq("company_id", companyId).eq("is_active", true).order("name"),
+      db.from("suppliers").select("id,name,currency,payment_terms_days").eq("company_id", companyId).eq("is_active", true).order("name").limit(1000),
+      db.from("taxes").select("rate").eq("company_id", companyId).eq("is_active", true).eq("kind", "standard").gt("rate", 0).order("created_at").limit(1),
+      db.from("exchange_rates").select("rate").eq("company_id", companyId).eq("currency", "USD").lte("effective_at", new Date().toISOString()).order("effective_at", { ascending: false }).limit(1).maybeSingle(),
+      purchasesRepo.companyZone(companyId),
+    ]);
+    for (const r of [acc, box, sup, tax, rate]) if (r.error) readFailed("new import expense", r.error);
+    return {
+      accounts: (acc.data ?? []).map((a) => ({ id: a.id, code: a.code, nameAr: a.name_ar, nameEn: a.name_en, basis: a.import_basis as Basis, customs: a.import_customs })),
+      boxes: (box.data ?? []).map((b) => ({ id: b.id, name: b.name, currency: b.currency as Currency, branchId: b.branch_id })),
+      suppliers: (sup.data ?? []).map((s) => ({ id: s.id, name: s.name, currency: s.currency as Currency, termsDays: s.payment_terms_days })),
+      taxPercent: tax.data?.[0] ? String(tax.data[0].rate) : null, usdRate: rate.data ? String(rate.data.rate) : null, today: new Date().toLocaleDateString("en-CA", { timeZone: zone }),
+    };
+  },
+  /** The documents of a distribution's expenses, as far as this member reads them. */
+  async expenseDocs(companyId: string, docs: { type: ExpenseDoc["type"]; id: string }[]): Promise<ExpenseDoc[]> {
+    const db = await createServerClient();
+    const of = (type: ExpenseDoc["type"]) => docs.filter((d) => d.type === type).map((d) => d.id);
+    const [v, b] = await Promise.all([
+      of("voucher").length ? db.from("vouchers").select("id,number,status").eq("company_id", companyId).in("id", of("voucher")) : null,
+      of("purchase_expense").length ? db.from("purchase_expenses").select("id,number,status,journal_entry_id").eq("company_id", companyId).in("id", of("purchase_expense")) : null,
+    ]);
+    if (v?.error) readFailed("expense vouchers", v.error);
+    if (b?.error) readFailed("expense bills", b.error);
+    const paid = await paymentsOf(db, companyId, (b?.data ?? []).map((x) => x.journal_entry_id));
+    return [...(v?.data ?? []).map((x): ExpenseDoc => ({ type: "voucher", id: x.id, number: x.number ?? "", status: x.status, paid: false })),
+      ...(b?.data ?? []).map((x): ExpenseDoc => ({ type: "purchase_expense", id: x.id, number: x.number, status: x.status, paid: paid.has(x.journal_entry_id) ? paid.get(x.journal_entry_id)!.length > 0 : null }))];
+  },
+  async expenseBill(companyId: string, id: string): Promise<ExpenseBill | null> {
+    const db = await createServerClient();
+    const { data: b, error } = await db.from("purchase_expenses").select("*").eq("company_id", companyId).eq("id", id).maybeSingle();
+    if (error) readFailed("expense bill", error);
+    if (!b) return null;
+    const [sup, acc, paid] = await Promise.all([suppliersOf(db, companyId, [b.supplier_id]), db.from("accounts").select("code,name_ar,name_en").eq("company_id", companyId).eq("id", b.account_id).maybeSingle(),
+      paymentsOf(db, companyId, [b.journal_entry_id])]);
+    if (acc.error) readFailed("expense bill account", acc.error);
+    const s = sup.get(b.supplier_id);
+    return {
+      id: b.id, number: b.number, status: b.status as ExpenseBill["status"], branchId: b.branch_id, supplierId: b.supplier_id, supplierName: s?.name ?? "", supplierTermsDays: s?.termsDays ?? null,
+      account: { code: acc.data?.code ?? "", nameAr: acc.data?.name_ar ?? "", nameEn: acc.data?.name_en ?? null }, currency: b.currency as Currency, amount: n(b.amount), tax: n(b.tax_amount), exchangeRate: n(b.exchange_rate),
+      amountBase: n(b.amount_base), taxBase: n(b.tax_base), date: b.expense_date, documentDate: b.document_date, dueDate: b.due_date, knownDueDate: b.known_due_date, reference: b.reference, description: b.description,
+      hasAttachment: !!b.attachment_path, entryId: b.journal_entry_id, cancelDate: b.cancel_date, cancelReason: b.cancel_reason, cancelRequestId: b.cancel_request_id, payments: paid.get(b.journal_entry_id) ?? null,
+    };
+  },
+  async billAttachmentPath(companyId: string, id: string): Promise<string | null> {
+    const db = await createServerClient();
+    const { data } = await db.from("purchase_expenses").select("attachment_path").eq("company_id", companyId).eq("id", id).maybeSingle();
+    return data?.attachment_path ?? null;
+  },
+
   /** The goods a distribution is shared over. `replacing`: the one under edit, whose part is taken out of the cost as its undo will take it. */
   async shareLines(companyId: string, invoiceId: string, replacing?: string): Promise<ShareLine[]> {
     const db = await createServerClient();
@@ -770,11 +866,12 @@ export const purchasesRepo = {
     if (nums.error) readFailed("supplier payment invoices", nums.error);
     if (box.error) readFailed("supplier payment box", box.error);
     const numOf = new Map((nums.data ?? []).map((x) => [x.id, x.number]));
+    const debts = await debtsOf(db, companyId, rows.filter((a) => a.document_type === "supplier_credit").map((a) => a.document_id));
     return {
       id: v.id, number: v.number, status: v.status, supplierId: v.party_id ?? "", ...docSupplier(v.party_snapshot, v.party_id ? sup.get(v.party_id) : null), date: v.voucher_date,
       currency: v.currency as Currency, amount: n(v.amount), discount: n(v.discount_amount), reference: v.reference, hasAttachment: !!v.attachment_path,
       boxName: box.data?.name ?? "", notes: v.notes, exchangeRate: v.exchange_rate === null ? null : n(v.exchange_rate), branchId: v.branch_id, cancelReason: v.cancel_reason, sellerSnapshot: v.seller_snapshot,
-      allocations: rows.map((a) => ({ documentType: a.document_type, documentId: a.document_id, number: numOf.get(a.document_id) ?? null, amount: n(a.amount) })),
+      allocations: rows.map((a) => ({ documentType: a.document_type, documentId: a.document_id, number: numOf.get(a.document_id) ?? null, amount: n(a.amount), ...(a.document_type === "supplier_credit" ? { debt: null, ...debts.get(a.document_id) } : {}) })),
     };
   },
 

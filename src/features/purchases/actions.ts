@@ -8,7 +8,7 @@ import {
   invoiceCancelSchema, invoiceConfirmSchema, invoicePostSchema, invoiceSaveSchema, orderCloseSchema, orderSchema, partyImportApplySchema, partyImportValidateSchema,
   paymentAttachmentSchema, paymentSchema, priceSetSchema, returnSchema, shortagesSchema, supplierDebtsSchema, supplierIdSchema, supplierOpeningSchema,
   supplierOpeningUndoSchema, supplierSchema, claimCancelSchema, claimSchema, claimSettleSchema, settlementCancelSchema, itemFlagsSchema, orderReadSchema, itemBatchesSchema,
-  distributionCancelSchema, distributionFormSchema, distributionSchema, expensePickSchema, importSchema,
+  distributionCancelSchema, distributionFormSchema, distributionSchema, expensePickSchema, importSchema, billSchema, companySchema, expenseDocsSchema, importExpenseCancelSchema, importExpenseSchema,
 } from "./schemas";
 
 // Order per TRD 08 §2: zod first, then the session, then exactly one service call. Not exported (a "use server" module may only export
@@ -117,6 +117,28 @@ export async function cancelClaimAction(input: z.input<typeof claimCancelSchema>
 /** «ألغِ التسوية» (purchase_claim_settlement_cancel): the last one of a claim. */
 export async function cancelSettlementAction(input: z.input<typeof settlementCancelSchema>) {
   return run(settlementCancelSchema, input, (d) => purchasesService.cancelSettlement(d.companyId, d.settlementId, d.reason, d.requestId));
+}
+
+/** «سجّل مصروفًا جديدًا» (T013 PR 4b): what its form chooses from; the expense; a bill's cancel. */
+export async function newExpenseFormAction(input: z.input<typeof companySchema>) {
+  return run(companySchema, input, async (d) => ok(await purchasesService.newExpenseForm(d.companyId)));
+}
+export async function postImportExpenseAction(input: z.input<typeof importExpenseSchema>) {
+  return run(importExpenseSchema, input, ({ companyId, ...rest }) => purchasesService.postImportExpense(companyId, rest));
+}
+export async function cancelImportExpenseAction(input: z.input<typeof importExpenseCancelSchema>) {
+  return run(importExpenseCancelSchema, input, (d) => purchasesService.cancelImportExpense(d.companyId, d.expenseId, d.reason, d.requestId));
+}
+/** The documents of a distribution's expenses: their numbers, and whether a bill was paid. */
+export async function expenseDocsAction(input: z.input<typeof expenseDocsSchema>) {
+  return run(expenseDocsSchema, input, async (d) => ok(await purchasesService.expenseDocs(d.companyId, d.docs)));
+}
+/** «افتح صورة الإيصال» of a supplier's bill: a 60-second link, only when the caller reads the bill (RLS). */
+export async function openBillAttachmentAction(input: z.input<typeof billSchema>) {
+  return run(billSchema, input, async (d) => {
+    const path = await purchasesService.billAttachmentPath(d.companyId, d.expenseId);
+    return path ? purchasesService.signAttachment(path) : fail("NOT_FOUND");
+  });
 }
 
 /** «سدّد المورد» (supplier_payment_post). */
