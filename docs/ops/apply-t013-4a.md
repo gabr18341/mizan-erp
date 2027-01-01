@@ -12,8 +12,7 @@ Owner/controller runbook for the six migrations of branch `t013/pr4a-distributio
 | `20270203000005_distribution_reads.sql` | `dba1832be2b1b8664b953f7b4cc98431` | `20270203000004` | `20270203000005` |
 | `20270203000006_unspread_truck.sql` | `efd3e3f89de5e3343fa3859394d560dc` | `20270203000005` | `20270203000006` |
 
-**Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: 163 before, 169 after all six. This page supposes `20270202000005` (the tills at the turn of the year) is applied. Without it: 162 and 168,
-`--prev 20270202000004`, and the «before» fingerprint of functions is «after all four» of `apply-t013-3.md`.
+**Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: 163 before, 169 after all six. The last one is `20270202000005` (the tills at the turn of the year), applied on 1 January 2027; the «before» fingerprints of P7 are production's own, read after it.
 
 What they do:
 

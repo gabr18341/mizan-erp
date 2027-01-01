@@ -23,7 +23,7 @@ const PRS = [
       "public.report_stock_slips", "public.report_stock_valuation", "public.unit_upsert", "public.warehouse_upsert"],
     created: ["private.order_line_refresh", "private.purchase_last_value_event", "private.purchase_receipt_refresh", "private.receipt_note_json", "private.receipt_reader",
       "public.receipt_load", "public.receipt_note_post", "public.receipt_note_reverse", "public.report_unreceived_purchases"] },
-  { n: 3, files: /^20270202\d{6}_/,
+  { n: 3, files: /^2027020200000[1-4]_/,   // 20270202000005 is not of T013 (pos-year-bodies.test.mjs)
     copied: ["private.purchase_last_value_event", "public.account_mapping_set", "public.branch_upsert", "public.opening_stock_undo", "public.purchase_invoice_cancel", "public.purchase_return_post",
       "public.receipt_note_reverse", "public.report_purchases_summary", "public.report_tax"],
     created: ["private.purchase_claim_settlement_issue", "private.purchase_currency_share", "private.purchase_value_spread", "private.purchase_value_unspread", "public.purchase_claim_cancel",

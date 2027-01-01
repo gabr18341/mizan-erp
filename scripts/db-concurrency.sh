@@ -151,7 +151,8 @@
 #      the cancel of the invoice, and beside a goods return of ANOTHER invoice of the branch, both orders, four times: the sequences PRT, journal, CLM are taken in one order;
 #      (f) the cancel of a settlement beside a cash refund of its credit note, both orders: never both; (g) a claim beside a sale of the last units that arrived, both orders;
 #      (h) goods returned beside the reversal of their receipt note, both orders. Every case: 1144 = the lines, 1156 = the open claims, stock = ledger, no deadlock.
-#  42. (T013 PR 4a) import expenses distributed over a shipment: (a) one expense on two shipments at once, whole and in parts, one request id twice, two expenses of one account; (b) a
+#  42. (20270202000005) the first documents of a new year from two tills at one moment: the year is made once, both are posted.
+#  43. (T013 PR 4a) import expenses distributed over a shipment: (a) one expense on two shipments at once, whole and in parts, one request id twice, two expenses of one account; (b) a
 #      distribution beside the reversal of its expense, both orders; (c) beside a receipt note, a claim, the cancel of the invoice, a sale; (d) one cancelled twice, an edit beside a
 #      cancel, two edits of one; (e) beside the close of the period; (f) eight sessions of every document at once. Every case: an expense never beyond its amount, 1144 and 1156 = the
 #      lines and claims, each import account = what is left of its expenses, no gap in EXD, no deadlock.
@@ -3345,13 +3346,50 @@ for o in return reversal; do
 done
 "${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" >/dev/null || fail "41 setting reset"
 echo "ok - 41: claims from two sessions: two of one line (never above what is awaited), one request twice (one claim), settled twice, beside a receipt note, its own cancel, a payment, the invoice's cancel, a goods return of another purchase (one order of the sequences), a cash refund of its credit (never both), a sale of the last units; a return beside the reversal of its note; no deadlock, 1144 = the lines, 1156 = the open claims"
+# 42. (20270202000005) the first documents of a new year from two tills at one moment: the company's only year becomes the year before, so both find this year
+#     missing. The second waits for the year the first is making (the lock of ensure_fiscal_year) and finds it: both posted, one year of twelve periods.
+read -r YC YO YT1 YT2 YM YX < <("${P[@]}" -F ' ' <<'SQL'
+create temp table zz_y (c uuid, o uuid, t1 uuid, t2 uuid, m uuid, x uuid);
+do $$
+declare o uuid := gen_random_uuid(); r jsonb; c uuid; b uuid; y int := extract(year from now() at time zone 'Africa/Khartoum')::int - 1; t1 uuid; t2 uuid;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+  values (o, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'conc-year-owner@x.test', now(), now());
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', o, 'role', 'authenticated')::text, true);
+  r := public.onboarding_create_company(jsonb_build_object('request_id', gen_random_uuid(), 'name', 'conc year', 'branch_name', 'main'));
+  c := (r ->> 'company_id')::uuid; b := (r ->> 'branch_id')::uuid;
+  update public.fiscal_periods p set start_date = make_date(y, extract(month from p.start_date)::int, 1),
+         end_date = (make_date(y, extract(month from p.start_date)::int, 1) + interval '1 month' - interval '1 day')::date where p.company_id = c;
+  update public.fiscal_years f set start_date = make_date(y, 1, 1), end_date = make_date(y, 12, 31) where f.company_id = c;
+  insert into public.pos_terminals (company_id, branch_id, code, name, status, approved_at) values (c, b, 'YR1', 'y1', 'active', now() - interval '1 hour') returning id into t1;
+  insert into public.pos_terminals (company_id, branch_id, code, name, status, approved_at) values (c, b, 'YR2', 'y2', 'active', now() - interval '1 hour') returning id into t2;
+  insert into zz_y values (c, o, t1, t2, (select id from public.company_members where company_id = c), (select id from public.accounts where company_id = c and code = '5222'));
+end $$;
+select * from zz_y;
+SQL
+)
+[ -n "${YX:-}" ] || fail "42 fixture"
+YCL="select set_config('request.jwt.claims', '{\"sub\":\"$YO\",\"role\":\"authenticated\"}', true);"
+yr_up() { # terminal -> its upload: a shift, and money taken out of the drawer
+  local s; s=$(cat /proc/sys/kernel/random/uuid)
+  echo "public.pos_sync('$YC', '$1', jsonb_build_object('docs', jsonb_build_array(
+    jsonb_build_object('kind','shift','seq',1,'payload',jsonb_build_object('client_uuid','$s','cashier_member_id','$YM','opened_at',now(),'opening_cash',100)),
+    jsonb_build_object('kind','cash_movement','seq',2,'payload',jsonb_build_object('client_uuid',gen_random_uuid(),'shift_client_uuid','$s','kind','out','amount',10,'counter_account_id','$YX','reason','x','created_at',now())))))"
+}
+"${P[@]}" -c "begin; $YCL select $(yr_up "$YT1")::text; select pg_sleep(1.5); commit;" >"$T/c1.out" 2>"$T/c1.err" & p1=$!
+sleep 0.4
+"${P[@]}" -c "begin; $YCL select $(yr_up "$YT2")::text; commit;" >"$T/c2.out" 2>"$T/c2.err" & p2=$!
+wait $p1; r1=$?; wait $p2; r2=$?
+for n in 1 2; do [ "$(grep -o '"status": "posted"' "$T/c$n.out" | wc -l)" = "2" ] || fail "42: till $n: both its documents are posted (exit $r1, $r2): $(cat "$T/c$n.out" "$T/c$n.err")"; done
+[ "$("${P[@]}" -c "select (select count(*) from public.fiscal_years where company_id = '$YC') || '/' || (select count(*) from public.fiscal_periods where company_id = '$YC')")" = "2/24" ] || fail "42: the year is made once"
+echo "ok - 42: the first documents of a new year from two tills at one moment: both posted, the year is made once with its twelve periods"
 
-# ---------------------------------------------------------------- 42. (T013 PR 4a) import expenses distributed over a shipment, from two sessions and from eight
-"${P[@]}" -c "insert into public.items (id, company_id, code, name_ar, base_unit_id) select gen_random_uuid(), company, 'LT' || i, 'LT' || i, u from public.zz_tr, generate_series(20, 29) i" >/dev/null || fail "42 fixture"
-"${P[@]}" -c "insert into public.item_units (company_id, item_id, unit_id, factor) select i.company_id, i.id, i.base_unit_id, 1 from public.items i where i.company_id = '$TC' and i.code ~ '^LT2[0-9]\$'" >/dev/null || fail "42 fixture units"
-"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "42 setting"
+# ---------------------------------------------------------------- 43. (T013 PR 4a) import expenses distributed over a shipment, from two sessions and from eight
+"${P[@]}" -c "insert into public.items (id, company_id, code, name_ar, base_unit_id) select gen_random_uuid(), company, 'LT' || i, 'LT' || i, u from public.zz_tr, generate_series(20, 29) i" >/dev/null || fail "43 fixture"
+"${P[@]}" -c "insert into public.item_units (company_id, item_id, unit_id, factor) select i.company_id, i.id, i.base_unit_id, 1 from public.items i where i.company_id = '$TC' and i.code ~ '^LT2[0-9]\$'" >/dev/null || fail "43 fixture units"
+"${P[@]}" -c "update public.companies set settings = settings || '{\"allow_negative_stock\": false}'::jsonb where id = '$TC'" >/dev/null || fail "43 setting"
 TGAP5=$(tr_gap)
-"${P[@]}" <<'SQL' >/dev/null || fail "42 helpers"
+"${P[@]}" <<'SQL' >/dev/null || fail "43 helpers"
 -- an expense by hand of one line, today; the id of its line
 create or replace function public.zz_exp(p_code text, p_amount numeric) returns uuid language plpgsql as $$
 declare t public.zz_tr%rowtype; i uuid := gen_random_uuid(); d date := (now() at time zone 'Africa/Khartoum')::date; b uuid; e uuid;
@@ -3392,71 +3430,71 @@ ed_ties() {
   bad=$("${P[@]}" -c "select count(*) from (select branch_id from private.expense_distributions where company_id = '$TC' group by branch_id having max(right(number, 6)::int) <> count(*)) x")
   [ "$bad" = "0" ] || fail "$1: the numbers of the distributions have a gap"
 }
-# 42a. one expense on two shipments at once: whole and whole, half and half; one request id twice; two expenses of one account
-V=$(lt_buy 20 10) || fail "42a purchase"; V2=$(lt_buy 21 10) || fail "42a purchase 2"; E=$(ed_exp 5121 100) || fail "42a expense"
-aj_two "$TO" "$(ed_e $V $E:60)" "$TO" "$(ed_e $V2 $E:60)"; tr_one_wins exceeds_remaining "42a"; [ $r1 -eq 0 ] || fail "42a: the first wins"
-aj_two "$TO" "$(ed_e $V $E:20)" "$TO" "$(ed_e $V2 $E:20)"; both_go "42a, room for both"; [ "$(ed_state $V)/$(ed_state $V2)" = "posted 60,posted 20/posted 20" ] || fail "42a ($(ed_state $V)/$(ed_state $V2))"
-E=$(ed_exp 5121 50) || fail "42a expense 2"; Q42=$(uuid)
-aj_two "$TO" "$(RQ42=$Q42 ed_e $V $E)" "$TO" "$(RQ42=$Q42 ed_e $V $E)"; both_go "42a twice"
-[ "$(ed_state $V)" = "posted 60,posted 20,posted 50" ] && grep -q '"replayed": true' "$T/t2.out" && ! grep -q '"replayed": true' "$T/t1.out" || fail "42a: one request, one distribution ($(ed_state $V))"
-E=$(ed_exp 5122 30) || fail "42a expense 3"; E2=$(ed_exp 5122 40) || fail "42a expense 4"
-aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(ed_e $V2 $E2)"; both_go "42a two expenses of one account"; ed_ties "42a"
-# 42b. a distribution beside the reversal of its expense, both orders: never both
+# 43a. one expense on two shipments at once: whole and whole, half and half; one request id twice; two expenses of one account
+V=$(lt_buy 20 10) || fail "43a purchase"; V2=$(lt_buy 21 10) || fail "43a purchase 2"; E=$(ed_exp 5121 100) || fail "43a expense"
+aj_two "$TO" "$(ed_e $V $E:60)" "$TO" "$(ed_e $V2 $E:60)"; tr_one_wins exceeds_remaining "43a"; [ $r1 -eq 0 ] || fail "43a: the first wins"
+aj_two "$TO" "$(ed_e $V $E:20)" "$TO" "$(ed_e $V2 $E:20)"; both_go "43a, room for both"; [ "$(ed_state $V)/$(ed_state $V2)" = "posted 60,posted 20/posted 20" ] || fail "43a ($(ed_state $V)/$(ed_state $V2))"
+E=$(ed_exp 5121 50) || fail "43a expense 2"; Q42=$(uuid)
+aj_two "$TO" "$(RQ42=$Q42 ed_e $V $E)" "$TO" "$(RQ42=$Q42 ed_e $V $E)"; both_go "43a twice"
+[ "$(ed_state $V)" = "posted 60,posted 20,posted 50" ] && grep -q '"replayed": true' "$T/t2.out" && ! grep -q '"replayed": true' "$T/t1.out" || fail "43a: one request, one distribution ($(ed_state $V))"
+E=$(ed_exp 5122 30) || fail "43a expense 3"; E2=$(ed_exp 5122 40) || fail "43a expense 4"
+aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(ed_e $V2 $E2)"; both_go "43a two expenses of one account"; ed_ties "43a"
+# 43b. a distribution beside the reversal of its expense, both orders: never both
 for o in distribution reversal; do
-  V=$(lt_buy 22 10) || fail "42b purchase"; E=$(ed_exp 5123 70) || fail "42b expense"
-  if [ $o = distribution ]; then aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(ed_rev_e $E)"; tr_one_wins distributed "42b distribution first"
-  else aj_two "$TO" "$(ed_rev_e $E)" "$TO" "$(ed_e $V $E)"; tr_one_wins not_posted "42b reversal first"; fi
-  [ $r1 -eq 0 ] || fail "42b: the first wins"; ed_ties "42b $o"
+  V=$(lt_buy 22 10) || fail "43b purchase"; E=$(ed_exp 5123 70) || fail "43b expense"
+  if [ $o = distribution ]; then aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(ed_rev_e $E)"; tr_one_wins distributed "43b distribution first"
+  else aj_two "$TO" "$(ed_rev_e $E)" "$TO" "$(ed_e $V $E)"; tr_one_wins not_posted "43b reversal first"; fi
+  [ $r1 -eq 0 ] || fail "43b: the first wins"; ed_ties "43b $o"
 done
-# 42c. beside a receipt note (the expense follows the goods), a claim, the cancel of the invoice, a sale of what arrived
+# 43c. beside a receipt note (the expense follows the goods), a claim, the cancel of the invoice, a sale of what arrived
 for o in distribution note; do
-  V=$(lt_buy 23 10) || fail "42c purchase"; E=$(ed_exp 5124 90) || fail "42c expense"
+  V=$(lt_buy 23 10) || fail "43c purchase"; E=$(ed_exp 5124 90) || fail "43c expense"
   if [ $o = distribution ]; then aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(lt_note_e $V 10)"; else aj_two "$TO" "$(lt_note_e $V 10)" "$TO" "$(ed_e $V $E)"; fi
-  both_go "42c $o beside a note"; [ "$("${P[@]}" -c "select goods_transit + expense_transit from public.purchase_line_costs where line_id = (select id from public.purchase_invoice_lines where invoice_id = '$V')")" = "0.00" ] || fail "42c $o: nothing stays on the way"; ed_ties "42c $o"
+  both_go "43c $o beside a note"; [ "$("${P[@]}" -c "select goods_transit + expense_transit from public.purchase_line_costs where line_id = (select id from public.purchase_invoice_lines where invoice_id = '$V')")" = "0.00" ] || fail "43c $o: nothing stays on the way"; ed_ties "43c $o"
 done
 for o in distribution claim; do
-  V=$(lt_buy 24 10) || fail "42c purchase 2"; E=$(ed_exp 5124 90) || fail "42c expense 2"
+  V=$(lt_buy 24 10) || fail "43c purchase 2"; E=$(ed_exp 5124 90) || fail "43c expense 2"
   if [ $o = distribution ]; then aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(cl_e $V 4)"; else aj_two "$TO" "$(cl_e $V 4)" "$TO" "$(ed_e $V $E)"; fi
-  both_go "42c $o beside a claim"; ed_ties "42c claim, $o first"
+  both_go "43c $o beside a claim"; ed_ties "43c claim, $o first"
 done
-V=$(lt_buy 24 10) || fail "42c purchase 3"; E=$(ed_exp 5124 90) || fail "42c expense 3"
-aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(lt_cancel_e $V)"; tr_one_wins has_expenses "42c beside the cancel"; [ $r1 -eq 0 ] || fail "42c: distributed first, the invoice stands"
-V=$(lt_buy 24 10) || fail "42c purchase 4"; E=$(ed_exp 5124 90) || fail "42c expense 4"
-aj_two "$TO" "$(lt_cancel_e $V)" "$TO" "$(ed_e $V $E)"; tr_one_wins not_posted "42c cancel first"; [ $r1 -eq 0 ] || fail "42c: cancelled first"
+V=$(lt_buy 24 10) || fail "43c purchase 3"; E=$(ed_exp 5124 90) || fail "43c expense 3"
+aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(lt_cancel_e $V)"; tr_one_wins has_expenses "43c beside the cancel"; [ $r1 -eq 0 ] || fail "43c: distributed first, the invoice stands"
+V=$(lt_buy 24 10) || fail "43c purchase 4"; E=$(ed_exp 5124 90) || fail "43c expense 4"
+aj_two "$TO" "$(lt_cancel_e $V)" "$TO" "$(ed_e $V $E)"; tr_one_wins not_posted "43c cancel first"; [ $r1 -eq 0 ] || fail "43c: cancelled first"
 for o in distribution sale; do
-  V=$(lt_buy 25 10) || fail "42c purchase 5"; lt_note $V 10 >/dev/null || fail "42c note"; S=$(lt_sale 25 10) || fail "42c sale"; E=$(ed_exp 5124 90) || fail "42c expense 5"
+  V=$(lt_buy 25 10) || fail "43c purchase 5"; lt_note $V 10 >/dev/null || fail "43c note"; S=$(lt_sale 25 10) || fail "43c sale"; E=$(ed_exp 5124 90) || fail "43c expense 5"
   if [ $o = distribution ]; then aj_two "$TO" "$(ed_e $V $E)" "$TO" "$(si_post_e $S)"; else aj_two "$TO" "$(si_post_e $S)" "$TO" "$(ed_e $V $E)"; fi
-  both_go "42c $o beside a sale"; [ "$("${P[@]}" -c "select cogs_amount from private.expense_distributions where invoice_id = '$V'")" = "$([ $o = sale ] && echo 90.00 || echo 0.00)" ] || fail "42c $o: sold first, the expense is a cost of goods sold"; ed_ties "42c sale, $o first"
+  both_go "43c $o beside a sale"; [ "$("${P[@]}" -c "select cogs_amount from private.expense_distributions where invoice_id = '$V'")" = "$([ $o = sale ] && echo 90.00 || echo 0.00)" ] || fail "43c $o: sold first, the expense is a cost of goods sold"; ed_ties "43c sale, $o first"
 done
-# 42d. one cancelled twice, by two requests and by one; an edit beside the cancel, both orders; two edits of one
-V=$(lt_buy 26 10) || fail "42d purchase"; E=$(ed_exp 5125 80) || fail "42d expense"; D=$(ed_new $V $E) || fail "42d distribution"
-aj_two "$TO" "$(ed_cancel_e $D)" "$TO" "$(ed_cancel_e $D)"; tr_one_wins DOCUMENT_NOT_DRAFT "42d twice"
-D=$(ed_new $V $E) || fail "42d distribution 2"; Q42=$(uuid); aj_two "$TO" "$(ed_cancel_e $D $Q42)" "$TO" "$(ed_cancel_e $D $Q42)"; both_go "42d one request"; grep -q '"replayed": true' "$T/t2.out" || fail "42d: the second answer is the first's"
+# 43d. one cancelled twice, by two requests and by one; an edit beside the cancel, both orders; two edits of one
+V=$(lt_buy 26 10) || fail "43d purchase"; E=$(ed_exp 5125 80) || fail "43d expense"; D=$(ed_new $V $E) || fail "43d distribution"
+aj_two "$TO" "$(ed_cancel_e $D)" "$TO" "$(ed_cancel_e $D)"; tr_one_wins DOCUMENT_NOT_DRAFT "43d twice"
+D=$(ed_new $V $E) || fail "43d distribution 2"; Q42=$(uuid); aj_two "$TO" "$(ed_cancel_e $D $Q42)" "$TO" "$(ed_cancel_e $D $Q42)"; both_go "43d one request"; grep -q '"replayed": true' "$T/t2.out" || fail "43d: the second answer is the first's"
 for o in edit cancel edits; do
-  D=$(ed_new $V $E) || fail "42d distribution 3"; X="$(OLD42=$D ed_e $V $E:50)"
+  D=$(ed_new $V $E) || fail "43d distribution 3"; X="$(OLD42=$D ed_e $V $E:50)"
   case $o in edit) aj_two "$TO" "$X" "$TO" "$(ed_cancel_e $D)" ;; cancel) aj_two "$TO" "$(ed_cancel_e $D)" "$TO" "$X" ;; *) aj_two "$TO" "$X" "$TO" "$(OLD42=$D ed_e $V $E:40)" ;; esac
-  tr_one_wins DOCUMENT_NOT_DRAFT "42d $o"; [ $r1 -eq 0 ] || fail "42d $o: the first wins"
-  for D in $("${P[@]}" -c "select id from private.expense_distributions where invoice_id = '$V' and status = 'posted'"); do rn_run "$(ed_cancel_e $D)" >/dev/null || fail "42d undo"; done
+  tr_one_wins DOCUMENT_NOT_DRAFT "43d $o"; [ $r1 -eq 0 ] || fail "43d $o: the first wins"
+  for D in $("${P[@]}" -c "select id from private.expense_distributions where invoice_id = '$V' and status = 'posted'"); do rn_run "$(ed_cancel_e $D)" >/dev/null || fail "43d undo"; done
 done
-ed_ties "42d"
-# 42e. beside the close of the day's period: what was posted first is in it, what comes after is refused
+ed_ties "43d"
+# 43e. beside the close of the day's period: what was posted first is in it, what comes after is refused
 FP=$("${P[@]}" -c "select id from public.fiscal_periods where company_id = '$TC' and (now() at time zone 'Africa/Khartoum')::date between start_date and end_date")
-V=$(lt_buy 27 10) || fail "42e purchase"; E=$(ed_exp 5126 60) || fail "42e expense"
-aj_two "$TO" "$(ed_e $V $E:30)" "$TO" "public.fiscal_period_close('$TC', '$FP')"; both_go "42e distribution first"
-rn_run "public.fiscal_period_reopen('$TC', '$FP', 'سبب')" >/dev/null || fail "42e reopen"
-aj_two "$TO" "public.fiscal_period_close('$TC', '$FP')" "$TO" "$(ed_e $V $E)"; tr_one_wins "period_closed\|PERIOD_CLOSED" "42e close first"; [ $r1 -eq 0 ] || fail "42e: the close goes"
-rn_run "public.fiscal_period_reopen('$TC', '$FP', 'سبب')" >/dev/null || fail "42e reopen 2"; ed_ties "42e"
-# 42f. eight sessions at once on three shipments of two items and twelve expenses: distributions of one to three expenses, edits, cancels, reversals, notes and their reversals, claims and their
+V=$(lt_buy 27 10) || fail "43e purchase"; E=$(ed_exp 5126 60) || fail "43e expense"
+aj_two "$TO" "$(ed_e $V $E:30)" "$TO" "public.fiscal_period_close('$TC', '$FP')"; both_go "43e distribution first"
+rn_run "public.fiscal_period_reopen('$TC', '$FP', 'سبب')" >/dev/null || fail "43e reopen"
+aj_two "$TO" "public.fiscal_period_close('$TC', '$FP')" "$TO" "$(ed_e $V $E)"; tr_one_wins "period_closed\|PERIOD_CLOSED" "43e close first"; [ $r1 -eq 0 ] || fail "43e: the close goes"
+rn_run "public.fiscal_period_reopen('$TC', '$FP', 'سبب')" >/dev/null || fail "43e reopen 2"; ed_ties "43e"
+# 43f. eight sessions at once on three shipments of two items and twelve expenses: distributions of one to three expenses, edits, cancels, reversals, notes and their reversals, claims and their
 # cancels, goods returns, price credits, sales. A refusal is right; a deadlock, a waiting too long or any other error is not.
-V=$(lt_buy 28 400) || fail "42f purchase"; V2=$(lt_buy 29 400) || fail "42f purchase 2"; V3=$(lt_buy 28 300) || fail "42f purchase 3"
-for x in $V $V2 $V3; do lt_note $x 40 >/dev/null || fail "42f note"; done
-"${P[@]}" <<SQL >/dev/null || fail "42f fixture"
+V=$(lt_buy 28 400) || fail "43f purchase"; V2=$(lt_buy 29 400) || fail "43f purchase 2"; V3=$(lt_buy 28 300) || fail "43f purchase 3"
+for x in $V $V2 $V3; do lt_note $x 40 >/dev/null || fail "43f note"; done
+"${P[@]}" <<SQL >/dev/null || fail "43f fixture"
 drop table if exists public.zz_e42, public.zz_v42, public.zz_l42;
 create table public.zz_v42 as select unnest(array['$V', '$V2', '$V3']::uuid[]) as id;
 create table public.zz_e42 as select public.zz_exp('512' || (i % 4 + 1), 500) as id from generate_series(1, 12) i;
 create table public.zz_l42 (op text, state text, said text);
 SQL
-"${P[@]}" <<'SQL' >/dev/null || fail "42f helper"
+"${P[@]}" <<'SQL' >/dev/null || fail "43f helper"
 create or replace function public.zz_op42() returns void language plpgsql as $$
 declare
   c uuid := (select company from public.zz_tr); w uuid := (select z.w from public.zz_tr z); u uuid := (select z.u from public.zz_tr z); inv uuid; l record; d uuid; op text; s jsonb; q uuid := gen_random_uuid(); m text;
@@ -3498,11 +3536,11 @@ S42="${TCLAIMS/, true)/, false)}"
 p42=(); for i in 1 2 3 4 5 6 7 8; do
   { echo "$S42"; for n in $(seq "${OPS42:-50}"); do echo "select public.zz_op42();"; done; } | "${P[@]}" >/dev/null 2>"$T/f$i.err" & p42+=($!)
 done
-for x in "${p42[@]}"; do wait $x || fail "42f: a session stopped: $(cat "$T"/f?.err)"; done
-bad=$("${P[@]}" -c "select string_agg(distinct op || ' ' || state || ' ' || said, '; ') from public.zz_l42 where state not in ('ok', 'P0001')"); [ -z "$bad" ] || fail "42f: $bad"
+for x in "${p42[@]}"; do wait $x || fail "43f: a session stopped: $(cat "$T"/f?.err)"; done
+bad=$("${P[@]}" -c "select string_agg(distinct op || ' ' || state || ' ' || said, '; ') from public.zz_l42 where state not in ('ok', 'P0001')"); [ -z "$bad" ] || fail "43f: $bad"
 SAID42=$("${P[@]}" -c "select string_agg(op || ' ' || n || '/' || a, ', ' order by op) from (select op, count(*) filter (where state = 'ok') as n, count(*) as a from public.zz_l42 group by op) x")
-[ "$("${P[@]}" -c "select count(distinct op) from public.zz_l42 where state = 'ok' and op in ('post', 'edit', 'cancel', 'note', 'sale')")" = "5" ] || fail "42f: the mix did too little ($SAID42)"
-ed_ties "42f"
-"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" -c "drop table public.zz_e42, public.zz_v42, public.zz_l42; drop function public.zz_op42(), public.zz_exp(text, numeric)" >/dev/null || fail "42 cleanup"
-echo "ok - 42: import expenses from two sessions: one expense on two shipments (never beyond its amount), one request twice (one distribution), beside the reversal of the expense, a receipt note, a claim, the invoice's cancel, a sale, its own cancel and edit, the close of the period; and eight sessions at once ($SAID42): no deadlock, 1144, 1156, the stock and each import account are what they should be, no gap in the numbers"
+[ "$("${P[@]}" -c "select count(distinct op) from public.zz_l42 where state = 'ok' and op in ('post', 'edit', 'cancel', 'note', 'sale')")" = "5" ] || fail "43f: the mix did too little ($SAID42)"
+ed_ties "43f"
+"${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" -c "drop table public.zz_e42, public.zz_v42, public.zz_l42; drop function public.zz_op42(), public.zz_exp(text, numeric)" >/dev/null || fail "43 cleanup"
+echo "ok - 43: import expenses from two sessions: one expense on two shipments (never beyond its amount), one request twice (one distribution), beside the reversal of the expense, a receipt note, a claim, the invoice's cancel, a sale, its own cancel and edit, the close of the period; and eight sessions at once ($SAID42): no deadlock, 1144, 1156, the stock and each import account are what they should be, no gap in the numbers"
 echo "ok - pairs: $AJ_PAIRS by aj_two, in $AJ_WAITED of them the second session waited for the first"
