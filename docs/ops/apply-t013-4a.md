@@ -1,17 +1,18 @@
 # Applying the T013-4a migrations to production (import invoices, accounts of import expenses, expenses distributed over a shipment)
 
-Owner/controller runbook for the five migrations of branch `t013/pr4a-distribution`. Modelled on `docs/ops/apply-t013-3.md`. Nothing here is run by CI and every check is read-only. The release order
+Owner/controller runbook for the six migrations of branch `t013/pr4a-distribution`. Modelled on `docs/ops/apply-t013-3.md`. Nothing here is run by CI and every check is read-only. The release order
 (CI, apply, merge, deploy, smoke) is `docs/ops/production-deploy.md`. **Applying is the owner's decision, at release time.**
 
 | file | md5 of the migration | production before | production after |
 |---|---|---|---|
 | `20270203000001_import_fields.sql` | `4ed0681bb3dfd58252e70af137f110f8` | `20270202000005` | `20270203000001` |
-| `20270203000002_import_accounts.sql` | `09be3e39c8888cc8390480b89f4e83f5` | `20270203000001` | `20270203000002` |
+| `20270203000002_import_accounts.sql` | `e25227168bb7e0552c0402cf2e7d5655` | `20270203000001` | `20270203000002` |
 | `20270203000003_distribution_tables.sql` | `b18a5c21d15c6fb5cbf8a99db5c59028` | `20270203000002` | `20270203000003` |
-| `20270203000004_distribution_post.sql` | `cb2535b239b3fa6cf13ec8b7740e8358` | `20270203000003` | `20270203000004` |
-| `20270203000005_distribution_reads.sql` | `63544f8987ec3fd69480a42cdb1bcdf5` | `20270203000004` | `20270203000005` |
+| `20270203000004_distribution_post.sql` | `7004ad8e48a39648b8ebcda3032cd24c` | `20270203000003` | `20270203000004` |
+| `20270203000005_distribution_reads.sql` | `dba1832be2b1b8664b953f7b4cc98431` | `20270203000004` | `20270203000005` |
+| `20270203000006_unspread_truck.sql` | `efd3e3f89de5e3343fa3859394d560dc` | `20270203000005` | `20270203000006` |
 
-**Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: 163 before, 168 after all five. This page supposes `20270202000005` (the tills at the turn of the year) is applied. Without it: 162 and 167,
+**Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: 163 before, 169 after all six. This page supposes `20270202000005` (the tills at the turn of the year) is applied. Without it: 162 and 168,
 `--prev 20270202000004`, and the «before» fingerprint of functions is «after all four» of `apply-t013-3.md`.
 
 What they do:
@@ -20,9 +21,11 @@ What they do:
   `purchase_import_set`. Safe alone.
 - File 2: `accounts.import_basis` (empty on every existing account), the group **«مصاريف الاستيراد»** with its ten accounts in the chart templates and in every company that has a chart, and `import_account_set`. No entry, no
   existing account changes. Safe alone.
-- File 3: three tables in the schema `private` (RLS forced, no grant to anyone), and the guards: an expense, an invoice and a claim under a standing distribution. **The one body replaced**, `private.purchase_last_value_event`, learns
+- File 3: three tables in the schema `private` (RLS forced, no grant to anyone), and the guards: an expense, an invoice and a claim under a standing distribution. **One of the two bodies replaced**, `private.purchase_last_value_event`, learns
   that a distribution and its cancel change a cost. Safe alone: nothing writes the tables yet.
 - File 4: `expense_distribution_post` and `expense_distribution_cancel`. File 5: what the pages read, and the report.
+- File 6: **the other body replaced**, `private.purchase_value_unspread`, on production since T013-3. The undo of a claim (and now of a distribution) while some of the goods are in our own truck took from stock what was in hand and
+  put the rest on the cost of sales with nothing sold. Now it is refused until the truck is received. It can be applied alone, and it is right for the claims of today whether or not the app is deployed.
 - No existing signature, document, move or entry changes. An immediate purchase posts what it posted: `scripts/db-purchase-compare.sql`, in CI.
 
 ### The eleven accounts in existing companies
@@ -34,18 +37,20 @@ What they do:
 | function | md5(prosrc) before | after |
 |---|---|---|
 | `private.purchase_last_value_event(uuid,uuid[])` | `39fc5277535abc76cdf8d3ad100f0d6d` | `badcd4b19e36aa9892ab68f31e5edf53` |
+| `private.purchase_value_unspread(uuid,text,uuid,date)` | `12f75e4f26e18a0e435f5c9931829357` | `e815335fdd0eaf8b77265007939be86a` |
 
-What was added stands between `/*T13-4>*/` and `/*<T13-4*/`: `scripts/__tests__/t13-bodies.test.mjs` proves that taking it away gives back the body of `20270202000002` to the letter.
+What was added stands between `/*T13-4>*/` and `/*<T13-4*/`: `scripts/__tests__/t13-bodies.test.mjs` proves that taking it away gives back both bodies of `20270202000002` to the letter.
 
 ## 0. Order, and when: THE DATABASE FIRST
 
 1. CI green on the final commit. Then a dump (`docs/ops/backup-restore.md` §1).
-2. §1 on production, §2 (files 1 to 5, in order), §3, then the Vercel deploy.
-3. **Lock times.** Rehearsed on three companies and a log of 1,000,000 rows (968 MB): 124, 105, 102, 109 and 50 ms for the five files, the connection included. No file rewrites a table or touches `audit.log` beyond the rows of the new
+2. §1 on production, §2 (files 1 to 6, in order), §3, then the Vercel deploy.
+3. **Lock times.** Rehearsed on three companies and a log of 1,000,000 rows (970 MB): 43, 47, 46, 41, 39 and 38 ms for the six files, the connection included. No file rewrites a table or touches `audit.log` beyond the rows of the new
    accounts; files 1 to 3 take short exclusive locks on `purchase_invoices`, `accounts`, `journal_entries` and `purchase_claims`. Outside working hours all the same.
 4. **The app of today on the new database goes on working.** The accounts appear in its chart and in the choice of an account of a journal or a voucher; its «دفعت مصروف» does not offer them. What it can meet only after somebody has
    distributed from the new app is refused with nothing written: cancelling the voucher or the journal of a distributed expense (its general sentence, «راجع الحقول المعلّمة», though no field is marked), and cancelling the invoice, or a
-   claim made before a distribution (it asks to refresh the page). After the deploy each says what holds it.
+   claim made before a distribution (it asks to refresh the page). After the deploy each says what holds it. From file 6 on, cancelling a claim while some of the goods are in our truck may be refused with its old sentence, «كل ما عندنا من …
+   في سيارة», though only a part is: what it asks for (receive the transfer first) is right.
 5. **The new app on a database without these files:** the page of a purchase, the chart of accounts and «دفعت مصروف» cannot be read (the columns are missing). So never deploy first.
 
 ## 1. Before the apply (read-only)
@@ -56,14 +61,15 @@ Stop on any answer that differs from the one written after `--`.
 -- P1 ledger
 select count(*), max(version) from supabase_migrations.schema_migrations;   -- 163, '20270202000005'
 
--- P2 THE REDEFINITION PRE-CHECK: 39fc5277535abc76cdf8d3ad100f0d6d. Another value = the function is not the one file 3 was copied from. STOP: applying would undo that change.
-select md5(prosrc) from pg_proc where oid = to_regprocedure('private.purchase_last_value_event(uuid,uuid[])');
+-- P2 THE REDEFINITION PRE-CHECK: 0 rows. A row = the function is not the one these files were copied from. STOP: applying would undo that change.
+select x.fn, md5(p.prosrc) as found from (values ('private.purchase_last_value_event(uuid,uuid[])', '39fc5277535abc76cdf8d3ad100f0d6d'), ('private.purchase_value_unspread(uuid,text,uuid,date)', '12f75e4f26e18a0e435f5c9931829357')) as x(fn, expected)
+  left join pg_proc p on p.oid = to_regprocedure(x.fn) where md5(p.prosrc) is distinct from x.expected;
 
 -- P3 no name collision: 0 rows
 select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('public', 'private') and c.relname in ('expense_distributions', 'expense_distribution_sources', 'expense_distribution_shares')
 union all
 select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'private') and p.proname in ('purchase_import_guard', 'purchase_import_set', 'import_account_guard', 'import_account_set',
-  'distribution_guard', 'expense_distribution_undo', 'purchase_goods_lock', 'expense_distribution_post', 'expense_distribution_cancel', 'expense_distributions_read', 'report_unallocated_import_expenses')
+  'distribution_guard', 'expense_distribution_undo', 'purchase_goods_lock', 'expense_distribution_post', 'expense_distribution_cancel', 'expense_distributions_read', 'report_unallocated_import_expenses', 'expense_entry_tax')
 union all
 select table_name || '.' || column_name from information_schema.columns where table_schema in ('public', 'private')
    and ((table_name = 'purchase_invoices' and column_name in ('is_import', 'incoterm', 'bill_of_lading', 'customs_declaration_no')) or (table_name in ('accounts', 'coa_templates') and column_name = 'import_basis'));
@@ -90,10 +96,11 @@ select company_id, code, name_ar from public.accounts where code = '512';
 |---|---|---|---|
 | before | 398 `21b0b678796b5bffbfc6ffbeeb1528ce` | 2056 `36c77fe3b93a2834fc81e0b979ba3105` | 430 `4274884e22fdfd023fef31bb79ebea95` |
 | after file 1 | 400 `5dd29311d30378609af48b376d5aa872` | 2060 `5ee9178aaffae02b0e3a35aa09ae94ce` | 434 `fb6189e2019f60954f427c990e6a76c0` |
-| after file 2 | 402 `e9a3283d959bf212a6287802d059dc79` | 2062 `88f942e87688776bd01cafce05a1ba3b` | 437 `7320433202b41b30e4a5298e7a10740a` |
-| after file 3 | 403 `7cfeb89c823321bcf2b94dbf44a85a22` | 2102 `637c4e5e39fe1bbbc7e05a084bfe516c` | 443 `67a0bcf988a59bfe9c9df7f3efe76bae` |
-| after file 4 | 407 `4b9557893840f8af7a5b2020dd67554f` | the same | the same |
-| after all five | 409 `3d4849307599406a2c685292f93b0fad` | the same | the same |
+| after file 2 | 402 `bba10440d8a9ccc1dac11f8d48bff60c` | 2062 `88f942e87688776bd01cafce05a1ba3b` | 438 `8b17fe4502eb75eb48e84e59d7fcc661` |
+| after file 3 | 403 `ae57bdffbdbda842af976fc1f1a22fda` | 2102 `637c4e5e39fe1bbbc7e05a084bfe516c` | 444 `d5b706f7c3603fe4a48591b6ef6e0f6f` |
+| after file 4 | 407 `a91135c4d3b2359bcc0a56c0624f73a9` | the same | the same |
+| after file 5 | 410 `28e94bf004814c3b526a9d6476e59766` | the same | the same |
+| after all six | 410 `3a4da7a8377ec5e95786e92898295be5` | the same | the same |
 
 ## 2. The apply (self-checking apply files)
 
@@ -101,20 +108,21 @@ select company_id, code, name_ar from public.accounts where code = '512';
 node scripts/ops/build-apply-files.mjs --glob 'supabase/migrations/20270203*' --prev 20270202000005 --out /path/outside/the/repo/t013-4a-apply --label T013-4a
 ```
 
-Expect exactly 5 lines with the md5 of the first table (about 8, 11, 12, 37 and 15 KB). Run each WHOLE, in order, each in its own Run: `Success. No rows returned`. They set `lock_timeout = '5s'`:
+Expect exactly 6 lines with the md5 of the first table (about 8, 12, 12, 37, 16 and 21 KB). Run each WHOLE, in order, each in its own Run: `Success. No rows returned`. They set `lock_timeout = '5s'`:
 if one fails on a lock, nothing of it was applied; run it again.
 
-Rehearsed on the local harness with these very files, on three companies with purchases received later, claims, returns and sales, one of them with a group 512 of its own: file 2 first is refused, an altered text is refused, all five are
+Rehearsed on the local harness with these very files, on three companies with purchases received later, claims, returns and sales, one of them with a group 512 of its own: file 2 first is refused, an altered text is refused, all six are
 applied, a second Run of each is refused, each company has its ten accounts, and no invoice, entry, account or cost that was there differs, but for the new empty columns.
 
 ## 3. After the apply (read-only)
 
 ```sql
 -- A1 ledger
-select count(*), max(version) from supabase_migrations.schema_migrations;   -- 168, '20270203000005'
+select count(*), max(version) from supabase_migrations.schema_migrations;   -- 169, '20270203000006'
 
--- A2 the body: badcd4b19e36aa9892ab68f31e5edf53
-select md5(prosrc) from pg_proc where oid = to_regprocedure('private.purchase_last_value_event(uuid,uuid[])');
+-- A2 the two bodies: 0 rows
+select x.fn, md5(p.prosrc) as found from (values ('private.purchase_last_value_event(uuid,uuid[])', 'badcd4b19e36aa9892ab68f31e5edf53'), ('private.purchase_value_unspread(uuid,text,uuid,date)', 'e815335fdd0eaf8b77265007939be86a')) as x(fn, expected)
+  left join pg_proc p on p.oid = to_regprocedure(x.fn) where md5(p.prosrc) is distinct from x.expected;
 
 -- A3 every company with a chart has the ten, each a cost account, open, in one group, and nothing on them: 0 rows
 select c.id from public.companies c where exists (select 1 from public.accounts a where a.company_id = c.id) and (
@@ -137,8 +145,8 @@ select (select md5(string_agg((to_jsonb(i) - 'is_import' - 'incoterm' - 'bill_of
 select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
  where (n.nspname = 'public' and p.proname in ('purchase_import_set', 'import_account_set', 'expense_distribution_post', 'expense_distribution_cancel', 'expense_distributions_read', 'report_unallocated_import_expenses')
         and has_function_privilege('anon', p.oid, 'EXECUTE'))
-    or (n.nspname = 'private' and p.proname in ('purchase_import_guard', 'import_account_guard', 'distribution_guard', 'expense_distribution_undo', 'purchase_goods_lock') and has_function_privilege('authenticated', p.oid, 'EXECUTE'));
--- A7 = the row «after all five» of P7
+    or (n.nspname = 'private' and p.proname in ('purchase_import_guard', 'import_account_guard', 'distribution_guard', 'expense_distribution_undo', 'purchase_goods_lock', 'expense_entry_tax', 'purchase_value_unspread') and has_function_privilege('authenticated', p.oid, 'EXECUTE'));
+-- A7 = the row «after all six» of P7
 ```
 
 If an RPC answers PGRST202 run `notify pgrst, 'reload schema';` (harmless).
@@ -156,6 +164,7 @@ If an RPC answers PGRST202 run `notify pgrst, 'reload schema';` (harmless).
 
 ## 5. Known limits and rollback
 
+- While some of the goods are in our own truck, a distribution or a claim may not be cancelled or edited when what is in the warehouses is worth less than what should come off it: receive the transfer first.
 - A distribution dated back splits by the stock of today: the cost of what was sold since stands on the cost of sales from the distribution's day.
 - A credit by hand on an import account (a refund, a transfer by journal) is not a distribution: the report shows it apart («حركات أخرى») and gives the net.
 - An expense distributed after its year was closed is debit in the old year and credit in the new; the page of the financial year says so before the close.

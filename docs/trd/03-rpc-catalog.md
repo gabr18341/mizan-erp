@@ -506,6 +506,8 @@
 | `report_unallocated_import_expenses(p_company_id uuid, p_filters jsonb)` | المتبقي من كل مصروف، و`remaining + other = net`، من الخادم لكل الصفوف |
 
 - `sources` ترفض بـ`exceeds_remaining {remaining}` و`exceeds_balance {account, balance}` و`sum_mismatch {sum, amount}` وغيرها، و`distribution_date` بـ`before_invoice` و`before_expense` و`before_cancel` و`before_receipt` و`before_cost_change` و`period_closed {first_open}`.
+- `own_transit` في الإلغاء والتعديل (وفي `purchase_claim_cancel`، `20270203000006`): بعض البضاعة أو كلها في سيارتنا، وما في المخازن أقل قيمة مما يجب أن ينزل منه. لا يُقصّ بصمت إلى تكلفة المبيعات.
+- `available` في التقرير بلا `date_to`: أقل رصيد من اليوم وما بعده، كما يحكم التسجيل. ومعرّف طلب سبق لإلغاء يُرفض `request_id / conflict`. و`pay_component_upsert` يرفض حساب استيراد: `expense_account_id / import_account`.
 - `voucher_cancel` و`journal_reverse` على مصروف موزّع: `VALIDATION_FAILED {lines, code: distributed, numbers}`. `purchase_invoice_cancel`: `{stale, reason: has_expenses}`. `purchase_claim_cancel` لمطالبة وُزّع بعدها: `{stale, reason: later_distribution}`.
 - `report_stock_slips`: المصدر `receipt_note`، وللسطر `remaining`. `report_stock_valuation`: `totals.purchases_in_transit_value` للشركة كلها.
 - ترتيب الأقفال: الفاتورة، ثم الفرع، ثم المورد، ثم المخازن، ثم الأصناف، ثم أوامر الشراء، ثم سطور الاستلام، ثم الفترة، ثم القيد، ثم الرقم.
