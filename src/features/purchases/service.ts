@@ -276,8 +276,9 @@ export const purchasesService = {
     nameRecorded(await repo.settleClaim(companyId, claimSettlePayload(i)), () => repo.recordedUnder("purchase_claim_settlements", companyId, i.requestId)),
   cancelClaim: repo.cancelClaim,
   // T013 PR 4a
-  distributions: repo.distributions,
-  entryDistributions: repo.entryDistributions,
+  /** null: it could not be read now (the calls of a minute are limited, and these are counted): the page stands and says so, and never «none» */
+  distributions: (companyId: string, invoiceId: string) => repo.distributions(companyId, invoiceId).catch(() => null),
+  entryDistributions: (companyId: string, entryId: string) => repo.entryDistributions(companyId, entryId).catch(() => "unread" as const),
   unallocated: repo.unallocated,
   noteLineIds: repo.noteLineIds,
   setImport: (companyId: string, i: { invoiceId: string; isImport: boolean; incoterm?: string; billOfLading?: string; customsNo?: string }) =>

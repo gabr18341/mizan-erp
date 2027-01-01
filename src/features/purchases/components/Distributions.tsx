@@ -1,5 +1,6 @@
 // The expenses distributed over a shipment (T013 PR 4a), drawn by the server on the purchase's page and, for who sees costs, on a receipt note's.
 import { getLocale, getTranslations } from "next-intl/server";
+import { Alert } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { FactGrid } from "@/components/ui/FactGrid";
@@ -25,12 +26,20 @@ const cents = (v: number) => parseUnits(String(v), 2) ?? BigInt(0);
 const sum = (xs: number[]) => money(unitsToFixed(xs.reduce((s, v) => s + cents(v), BigInt(0)), 2));
 
 export async function DistributionsSection({ companyId, branch, rows, invoiceId, userId, canAct, isImport, opens, note }: {
-  companyId: string; branch: string | null; rows: DistributionRow[]; invoiceId: string; userId: string | null;
+  companyId: string; branch: string | null; /** null: not read now */ rows: DistributionRow[] | null; invoiceId: string; userId: string | null;
   /** may post purchases, and the purchase is posted and received later */ canAct: boolean; isImport: boolean; opens: OpensExpense;
   /** on a receipt note's page: the note, and its lines of the purchase with their names */ note?: { id: string; lines: { id: string; name: string }[] };
 }) {
   const [t, locale] = await Promise.all([getTranslations("purchases.distributions"), getLocale()]);
   const en = locale === "en";
+  // the window reads what it needs itself, and its button goes on saying that a request may have been recorded
+  if (rows === null) return (
+    <Stack>
+      <Heading>{t("section")}</Heading>
+      <Alert tone="warning">{t("unread")}</Alert>
+      {canAct ? <Actions><DistributeButton at={{ companyId, userId, invoiceId, ...(note ? { noteId: note.id } : {}), known: {} }} shown /></Actions> : null}
+    </Stack>
+  );
   const standing = rows.filter((r) => r.status === "posted");
   if (rows.length === 0 && !canAct && !isImport) return null;
   const at = { companyId, userId, invoiceId, ...(note ? { noteId: note.id } : {}), known: requestsOf(rows) };

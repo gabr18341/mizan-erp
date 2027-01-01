@@ -40,7 +40,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
   /** T013: what was claimed of it from the supplier */
   claims?: ClaimRow[];
   /** T013 PR 4a: the expenses distributed over it, and which of their pages he may open */
-  distributions?: DistributionRow[]; opens?: OpensExpense;
+  distributions?: DistributionRow[] | null; opens?: OpensExpense;
   /** who is signed in: whose unanswered requests are kept */
   userId?: string | null;
   companyId: string; inv: PurchaseInvoiceDetail; usdRate: string | null;
@@ -169,7 +169,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
         {/* paid from a box of the invoice's own branch; the shell stays where the person is */}
         {inv.status === "posted" && can.pay && Number(open ?? inv.balanceDue) > 0 ? <Button icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new?supplier=${inv.supplierId}&${AT_PARAM}=${inv.branchId}`, branch)}>{t("pay")}</Button> : null}
       </Actions>
-      <InvoiceDocActions companyId={companyId} number={inv.number} invoiceId={inv.id} status={inv.status} later={later} distributed={distributions.filter((d) => d.status === "posted").map((d) => d.number)} supplierId={inv.supplierId} canPost={can.post} canCancel={can.cancel}
+      <InvoiceDocActions companyId={companyId} number={inv.number} invoiceId={inv.id} status={inv.status} later={later} distributed={(distributions ?? []).filter((d) => d.status === "posted").map((d) => d.number)} supplierId={inv.supplierId} canPost={can.post} canCancel={can.cancel}
         canPrices={can.prices} canItems={can.items} names={inv.lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.unitName}`])} usdRate={usdRate} />
     </Stack>
       </NoPrint>

@@ -8010,6 +8010,7 @@
       "otherShipment": "A shipment of a branch you cannot see",
       "noteShares": "Share of the item’s whole quantity on the invoice",
       "shipment": "All expenses of the shipment",
+      "unread": "What was distributed here could not be read. Refresh the page in a moment.",
       "ofExpense": "{distributed} of it is distributed, {remaining} is left.",
       "title": "Distribute expenses over the shipment",
       "intro": "Choose expenses already recorded, and how each is shared over the goods. Amounts are in pounds.",

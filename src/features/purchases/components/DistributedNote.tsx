@@ -8,8 +8,9 @@ import type { EntryDistributions } from "@/types/distributions";
 import { money } from "./format";
 
 /** On the page of a voucher or a journal: how much of it was distributed, and over which shipments. Text alone. */
-export async function DistributedNote({ companyId, branch, of }: { companyId: string; /** the shell's, kept by the links */ branch: string | null; of: EntryDistributions }) {
+export async function DistributedNote({ companyId, branch, of }: { companyId: string; /** the shell's, kept by the links */ branch: string | null; /** "unread": not read now */ of: EntryDistributions | "unread" }) {
   const t = await getTranslations("purchases.distributions");
+  if (of === "unread") return <Alert tone="warning">{t("unread")}</Alert>;
   return (
     <Alert tone="info">
       <span data-testid="distributed-note">{t("ofExpense", { distributed: money(of.distributed), remaining: money(of.remaining) })}</span>
