@@ -45,20 +45,20 @@ export async function DistributionsSection({ companyId, branch, rows, invoiceId,
   const at = { companyId, userId, invoiceId, ...(note ? { noteId: note.id } : {}), known: requestsOf(rows) };
   const source = (s: DistributionSource) => {
     if (s.hidden) return <>{t("otherBranch")} · <bdi dir="ltr">{money(s.amount)}</bdi></>;
-    const href = expenseHref(companyId, s, opens), number = <bdi dir="ltr">{s.number}</bdi>;
-    return <>{en && s.nameEn ? s.nameEn : s.nameAr} · {href ? <Link href={hrefWithBranch(href, branch)}>{number}</Link> : number} · {t(`by.${s.basis}`)} · <bdi dir="ltr">{money(s.amount)}</bdi></>;
+    const href = expenseHref(companyId, s, opens), number = <Text variant="code">{s.number}</Text>;
+    return <>{en && s.nameEn ? s.nameEn : s.nameAr} · {t(`by.${s.basis}`)}<br />{href ? <Link href={hrefWithBranch(href, branch)}>{number}</Link> : number} · <bdi dir="ltr">{money(s.amount)}</bdi></>;
   };
   return (
     <Stack>
       <Heading>{t("section")}</Heading>
       {rows.length === 0 ? <Text variant="meta">{t(isImport ? "noneYetImport" : "noneYet")}</Text> : (
         <DataTable label={t("section")} rows={rows} rowKey={(r) => r.id} rowState={(r) => (r.status === "cancelled" ? "inactive" : undefined)} rowAttrs={(r) => ({ "data-testid": `distribution-${r.number}` })} columns={[
-          { key: "number", header: t("number"), kind: "name", cell: (r) => <><bdi dir="ltr">{r.number}</bdi> · <bdi dir="ltr">{day(r.date)}</bdi>{r.status === "cancelled" ? <> <StatusBadge tone="cancelled">{t("cancelled")}</StatusBadge></> : null}
+          { key: "number", header: t("number"), kind: "name", cell: (r) => <div><Text variant="code">{r.number}</Text> · <bdi dir="ltr">{day(r.date)}</bdi>{r.status === "cancelled" ? <> <StatusBadge tone="cancelled">{t("cancelled")}</StatusBadge></> : null}
             {r.createdBy ? <Text variant="meta">{t("by_", { name: r.createdBy })}</Text> : null}
             {r.replaces ? <Text variant="meta">{t("replaces", { number: r.replaces })}</Text> : null}
             {r.status === "cancelled" ? <Text variant="meta">{r.replacedBy ? t("replacedBy", { number: r.replacedBy, date: day(r.cancelDate) }) : t("cancelledOn", { date: day(r.cancelDate) })} <bdi>{r.cancelReason}</bdi></Text> : null}
-            {r.notes ? <Text variant="meta"><bdi>{r.notes}</bdi></Text> : null}</> },
-          { key: "expenses", header: t("expenses"), cell: (r) => r.sources.map((s) => <Text key={s.lineNo}>{source(s)}</Text>) },
+            {r.notes ? <Text variant="meta"><bdi>{r.notes}</bdi></Text> : null}</div> },
+          { key: "expenses", header: t("expenses"), cell: (r) => <div>{r.sources.map((s) => <Text key={s.lineNo}>{source(s)}</Text>)}</div> },
           { key: "amount", header: t("total"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.amount)}</bdi> },
           { key: "transit", header: t("transit"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.transit)}</bdi> },
           { key: "inventory", header: t("inventory"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.inventory)}</bdi> },

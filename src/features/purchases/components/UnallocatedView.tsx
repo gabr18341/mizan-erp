@@ -49,13 +49,13 @@ export async function UnallocatedView({ companyId, branch, report, problem, sear
             {part ? <Text>{part}</Text> : null}
             {report.rows.length === 0 ? <Text>{t(search ? "emptySearch" : "empty")}</Text> : (
               <DataTable label={t("title")} rows={report.rows} rowKey={(e) => e.journalLineId} rowAttrs={(e) => ({ "data-testid": `open-${e.number}` })} columns={[
-                { key: "kind", header: t("kind"), kind: "name", cell: (e) => <><bdi>{name(e)}</bdi>{e.description ? <Text variant="meta"><bdi>{e.description}</bdi></Text> : null}</> },
+                { key: "kind", header: t("kind"), kind: "name", cell: (e) => <div><bdi>{name(e)}</bdi>{e.description ? <Text variant="meta"><bdi>{e.description}</bdi></Text> : null}{e.tax > 0 ? <Text variant="meta">{t("taxApart", { tax: money(e.tax) })}</Text> : null}{e.available < e.remaining ? <Text variant="meta">{t("availableLess", { available: money(e.available) })}</Text> : null}</div> },
                 { key: "date", header: t("date"), cell: (e) => <bdi dir="ltr">{day(e.date)}</bdi> },
-                { key: "number", header: t("number"), cell: (e) => { const href = expenseHref(companyId, e, opens); return href ? <Link href={hrefWithBranch(href, branch)}><bdi dir="ltr">{e.number}</bdi></Link> : <bdi dir="ltr">{e.number}</bdi>; } },
+                { key: "number", header: t("number"), cell: (e) => { const href = expenseHref(companyId, e, opens); return href ? <Link href={hrefWithBranch(href, branch)}><Text variant="code">{e.number}</Text></Link> : <Text variant="code">{e.number}</Text>; } },
                 { key: "branch", header: t("branch"), cell: (e) => <bdi>{e.branch}</bdi> },
-                { key: "amount", header: t("onAccount"), kind: "num", cell: (e) => <><bdi dir="ltr">{money(e.amount)}</bdi>{e.currency === "USD" ? <Text variant="meta"><bdi dir="ltr">{money(e.amountCurrency, "USD")}</bdi></Text> : null}{e.tax > 0 ? <Text variant="meta">{t("taxApart", { tax: money(e.tax) })}</Text> : null}</> },
+                { key: "amount", header: t("onAccount"), kind: "num", cell: (e) => <div><bdi dir="ltr">{money(e.amount)}</bdi>{e.currency === "USD" ? <Text variant="meta"><bdi dir="ltr">{money(e.amountCurrency, "USD")}</bdi></Text> : null}</div> },
                 { key: "distributed", header: t("distributed"), kind: "num", cell: (e) => <bdi dir="ltr">{money(e.distributed)}</bdi> },
-                { key: "remaining", header: t("remaining"), kind: "num", cell: (e) => <><bdi dir="ltr">{money(e.remaining)}</bdi>{e.available < e.remaining ? <Text variant="meta">{t("availableLess", { available: money(e.available) })}</Text> : null}</> },
+                { key: "remaining", header: t("remaining"), kind: "num", cell: (e) => <bdi dir="ltr">{money(e.remaining)}</bdi> },
               ]} />
             )}
             <Text testId="unallocated-remaining">{t("remainingLine", { count: report.count, remaining: money(report.remaining) })}</Text>
