@@ -29,7 +29,7 @@ const PRS = [
     created: ["private.purchase_claim_settlement_issue", "private.purchase_currency_share", "private.purchase_value_spread", "private.purchase_value_unspread", "public.purchase_claim_cancel",
       "public.purchase_claim_post", "public.purchase_claim_settle", "public.purchase_claim_settlement_cancel"] },
   { n: 4, files: /^20270203\d{6}_/,
-    copied: ["private.purchase_last_value_event"],
+    copied: ["private.purchase_last_value_event", "private.purchase_value_unspread"],
     created: ["private.distribution_guard", "private.expense_distribution_undo", "private.import_account_guard", "private.purchase_goods_lock", "private.purchase_import_guard",
       "public.expense_distribution_cancel", "public.expense_distribution_post", "public.expense_distributions_read", "public.import_account_set", "public.purchase_import_set",
       "public.report_unallocated_import_expenses"] },
