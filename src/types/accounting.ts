@@ -330,7 +330,7 @@ export type MappingRow = { key: string; branchId: string | null; accountId: stri
 
 /** A voucher no longer a draft, as far as the form decides it (repository.storedVoucher). */
 /** One voucher without a party, for its page and paper (T009). */
-export type VoucherDetail = VoucherRow & { reference: string | null; exchangeRate: number | null; cancelReason: string | null; boxName: string | null; toBoxName: string | null; sellerSnapshot: unknown };
+export type VoucherDetail = VoucherRow & { reference: string | null; exchangeRate: number | null; cancelReason: string | null; boxName: string | null; toBoxName: string | null; sellerSnapshot: unknown; /** its journal entry; null: a draft */ entryId: string | null };
 export type StoredVoucher = {
   status: string; number: string | null; mine: boolean; type: string; voucherDate: string; cashAccountId: string; toCashAccountId: string | null; counterAccountId: string | null;
   amount: number; reference: string | null; notes: string | null;

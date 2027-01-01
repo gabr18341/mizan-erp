@@ -38,7 +38,7 @@ async function Voucher({ params }: { params: Promise<{ companyId: string; id: st
   const letterhead = await companyLetterhead(companyId, { seller: v.sellerSnapshot, branchId: v.branchId });
   const acc = accounts.find((a) => a.id === v.counterAccountId);
   // T013 PR 4a: what became of an import expense, only for who sees costs
-  const spread = v.status === "posted" && v.journalEntryId && acc?.importBasis && shell.can.costView && (shell.can.purchaseInvoice || shell.can.purchaseOrder) ? await purchasesService.entryDistributions(companyId, v.journalEntryId) : null;
+  const spread = v.status === "posted" && v.entryId && acc?.importBasis && shell.can.costView && (shell.can.purchaseInvoice || shell.can.purchaseOrder) ? await purchasesService.entryDistributions(companyId, v.entryId) : null;
   const account = v.type === "expense" ? expenseLabel(acc, te, locale) : acc ? (locale === "en" && acc.nameEn ? acc.nameEn : acc.nameAr) : "";
   const state = t(`status.${v.status}`);
   return (

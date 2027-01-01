@@ -46,7 +46,7 @@ export function ImportButton({ companyId, invoiceId, now }: { companyId: string;
   const [asked, setAsked] = useState(false);
   return (
     <>
-      <Button icon="edit" pending={settling} onClick={() => { setAsked(true); setOpen(true); }}>{t("edit")}</Button>
+      <Button icon="settings" pending={settling} onClick={() => { setAsked(true); setOpen(true); }}>{t("edit")}</Button>
       {asked ? <Import companyId={companyId} invoiceId={invoiceId} now={now} open={open} onClose={() => setOpen(false)} onDone={() => { setAsked(false); setOpen(false); refresh(); }} /> : null}
     </>
   );

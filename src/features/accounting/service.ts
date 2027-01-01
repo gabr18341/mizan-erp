@@ -27,6 +27,7 @@ import type {
   CloseYearInput,
   CreateAccountInput,
   DeactivateAccountInput,
+  ImportAccountInput,
   ExpenseInput,
   JournalInput,
   OpeningInput,
@@ -193,6 +194,8 @@ export function makeAccountingService(repo: AccountingRepo) {
       }), (id) => repo.recordedAs("accounts", i.companyId, id), i.code, { unique: true }),
     renameAccount: (i: RenameAccountInput): Res =>
       repo.accountUpsert(i.companyId, { id: i.id, name_ar: i.nameAr, name_en: i.nameEn ?? null }),
+    /** T013 PR 4a: an account of import expenses, by its usual way of sharing; null: no longer one */
+    setImportAccount: (i: ImportAccountInput): Res => repo.importAccountSet(i.companyId, i.accountId, i.basis),
     deactivateAccount: (i: DeactivateAccountInput): Res => repo.accountDeactivate(i.companyId, i.accountId),
 
     // ---------------------------------------------------------------- rates

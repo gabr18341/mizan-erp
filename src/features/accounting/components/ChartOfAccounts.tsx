@@ -22,7 +22,7 @@ import type { AccountRow } from "@/types/accounting";
 import { byName, useNotify } from "@/lib/hooks/useNotify";
 import { Form } from "@/components/ui/Form";
 import { ErrorAlert } from "@/components/ui/Alert";
-import { createAccountAction, deactivateAccountAction, renameAccountAction } from "../actions";
+import { createAccountAction, deactivateAccountAction, renameAccountAction, setImportAccountAction } from "../actions";
 import { accountOptions } from "./account-options";
 import { codeFitsParent, suggestCode } from "./chart-codes";
 
@@ -36,11 +36,14 @@ export function ChartOfAccounts({
   companyId,
   accounts,
   canManage,
+  canImport = false,
   initialAdd,
 }: {
   companyId: string;
   accounts: AccountRow[];
   canManage: boolean;
+  /** T013: may say that an account holds import expenses (it takes the cost view too) */
+  canImport?: boolean;
   /** Design preview only: open the add dialog under this parent code. */
   initialAdd?: { parentCode: string };
 }) {
@@ -57,6 +60,7 @@ export function ChartOfAccounts({
   const [addSeq, setAddSeq] = useState(0);
   const [renaming, setRenaming] = useState<AccountRow | null>(null);
   const [deactivating, setDeactivating] = useState<AccountRow | null>(null);
+  const [importing, setImporting] = useState<AccountRow | null>(null);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -115,6 +119,7 @@ export function ChartOfAccounts({
                         {x.isControl ? (
                           <span className="mz-lock" title={t("controlHint")} data-testid={`control-tag-${x.code}`}>{t("control")}</span>
                         ) : null}
+                        {x.importBasis ? <StatusBadge tone="neutral">{t(`import.tag.${x.importBasis}`)}</StatusBadge> : null}
                         {!x.isActive ? <StatusBadge tone="cancelled">{t("inactive")}</StatusBadge> : null}
                       </span>
                     </td>
@@ -127,7 +132,10 @@ export function ChartOfAccounts({
                             {t("rename")}
                             <span className="mz-sr"> {x.code}</span>
                           </Button>
-                          {x.isActive && !x.systemKey && !x.isControl ? (
+                          {canImport && x.isActive && x.type === "expense" && !x.isGroup && !x.systemKey && !x.isControl ? (
+                            <Button variant="ghost" onClick={() => { setImporting(x); }}>{t("import.button")}<span className="mz-sr"> {x.code}</span></Button>
+                          ) : null}
+                          {x.isActive && !x.systemKey && !x.isControl && !x.importBasis ? (
                             <Button variant="ghost" onClick={() => { setDeactivating(x); }}>
                               {t("deactivate")}
                               <span className="mz-sr"> {x.code}</span>
@@ -158,6 +166,8 @@ export function ChartOfAccounts({
           />
           <RenameDialog key={`r-${renaming?.id ?? ""}`} companyId={companyId} account={renaming} onClose={() => setRenaming(null)}
             onSaved={() => { setRenaming(null); notify.success(t("saved")); }} />
+          <ImportAccountDialog key={`i-${importing?.id ?? ""}`} companyId={companyId} account={importing} onClose={() => setImporting(null)}
+            onDone={() => { setImporting(null); notify.success(t("saved")); }} />
           <DeactivateDialog key={`d-${deactivating?.id ?? ""}`} companyId={companyId} account={deactivating} onClose={() => setDeactivating(null)}
             onDone={() => { setDeactivating(null); notify.success(t("deactivated")); }} />
         </>
@@ -347,6 +357,37 @@ function RenameDialog({ companyId, account, onClose, onSaved }: {
           <div className="mz-row">
             <Button variant="primary" type="submit" disabled={form.pending}>{c("save")}</Button>
           </div>
+        </Form>
+      ) : null}
+    </Dialog>
+  );
+}
+
+/** «مصروف استيراد يُوزَّع»: the account holds import expenses, shared by default one way; or it does not. */
+function ImportAccountDialog({ companyId, account, onClose, onDone }: { companyId: string; account: AccountRow | null; onClose: () => void; onDone: () => void }) {
+  const t = useTranslations("accounting.accounts");
+  const c = useTranslations("common");
+  const locale = useLocale();
+  const router = useRouter();
+  const form = useActionForm(setImportAccountAction);
+  const code = form.result && !form.result.ok ? (form.result.detail as { errors?: { code: string }[] } | undefined)?.errors?.[0]?.code : undefined;
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!account) return;
+    const basis = String(new FormData(e.currentTarget).get("basis") ?? "");
+    const res = await form.submit({ companyId, accountId: account.id, basis: basis === "" ? null : (basis as "value") });
+    if (res?.ok) { router.refresh(); onDone(); }
+  }
+  return (
+    <Dialog open={!!account} onClose={onClose} title={account ? t("import.title", { code: account.code, name: nameOf(account, locale) }) : ""} closeLabel={c("cancel")}>
+      {account ? (
+        <Form onSubmit={onSubmit} native>
+          <ErrorAlert error={code && t.has(`import.errors.${code}`) ? t(`import.errors.${code}`) : form.error} />
+          <Field as="select" label={t("import.basis")} name="basis" defaultValue={account.importBasis ?? ""} hint={t("import.hint")}>
+            {(["", "value", "quantity", "weight"] as const).map((b) => <option key={b} value={b}>{t(`import.by.${b || "none"}`)}</option>)}
+          </Field>
+          {account.importBasis ? <Banner tone="info">{t("import.notStopped")}</Banner> : null}
+          <div className="mz-row"><Button variant="primary" type="submit" disabled={form.pending}>{c("save")}</Button></div>
         </Form>
       ) : null}
     </Dialog>

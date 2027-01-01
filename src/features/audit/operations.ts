@@ -142,6 +142,8 @@ const RULES: Record<string, EventRule> = {
   purchase_claim_settle: { facts: [["invoice_number", "invoice_number", "ltr"], ["outcome", "outcome", "state"], ["amount_before_tax", "amount", "money"], ["credit_note", "credit_note", "ltr"]] },
   purchase_claim_cancel: { facts: [["invoice_number", "invoice_number", "ltr"], REASON] },
   purchase_claim_settlement_cancel: { facts: [["invoice_number", "invoice_number", "ltr"], ["outcome", "outcome", "state"], ["amount_before_tax", "amount", "money"], REASON] },
+  expense_distribution_post: { facts: [["invoice_number", "invoice_number", "ltr"], ["amount", "amount", "money"], ["date", "date", "date"], ["expenses", "expenses", "ltr"], ["replaces", "replaces", "ltr"], REASON] },
+  expense_distribution_cancel: { facts: [["invoice_number", "invoice_number", "ltr"], ["amount", "amount", "money"], REASON] },
   supplier_payment_post: { tail: ["supplier", "supplier_id"], facts: [["amount", "amount", "money"], ["discount", "discount_earned", "money"]] },
   supplier_opening_set: { tail: ["supplier", "supplier_id"], facts: [["amount", "amount", "money"]] },
   supplier_opening_undo: { tail: ["supplier", "supplier_id"], facts: [REASON] },
