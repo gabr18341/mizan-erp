@@ -76,7 +76,7 @@ export function DistributeDialog({ at, row, requests, open, onClose, onAfresh, o
   const [finding, setFinding] = useState(false);
   const { press, pending, lost, errors, setErrors, earlier, still } = usePress(requests);
   /** the expenses of the distribution under edit: its own part of each is given back first */
-  const [own] = useState<Chosen[]>(() => (row?.sources ?? []).flatMap((s) => (s.hidden ? [] : [{ id: s.journalLineId, code: s.code, nameAr: s.nameAr, nameEn: s.nameEn, number: s.number, date: s.date, amount: s.debit, tax: 0, available: null, currency: "SDG", amountCurrency: s.debit,
+  const [own] = useState<Chosen[]>(() => (row?.sources ?? []).flatMap((s) => (s.hidden ? [] : [{ id: s.journalLineId, code: s.code, nameAr: s.nameAr, nameEn: s.nameEn, number: s.number, date: s.date, amount: s.debit, tax: s.tax, available: null, currency: "SDG", amountCurrency: s.debit,
     left: Number((s.remaining + s.amount).toFixed(2)), basis: s.basis, typed: s.amount.toFixed(2), shares: s.basis === "manual" ? Object.fromEntries(s.shares.map((h) => [h.invoiceLineId, h.amount.toFixed(2)])) : {} }])));
   const [chosen, setChosen] = useState<Chosen[]>(was?.chosen ?? own);
   const [weights, setWeights] = useState<Record<string, string>>(was?.weights ?? {});

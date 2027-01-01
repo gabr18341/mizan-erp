@@ -1176,13 +1176,25 @@ aj_token() { # draft [version] -> a bound post token issued by M for S, for the 
   local v="${2:-$(aj_ver $1)}"
   "${P[@]}" -c "$(aj_call "$SU" "(public.approval_request_v2('$TC', '$MM', '4321', 'inventory.adjust', jsonb_build_object('type','stock_write_off','id','$1','reason','post-v$v')) ->> 'approval_token')")" | grep -E '^[A-Za-z0-9_-]{43}$'
 }
-aj_two() { # session 1 (sleeps 1.5 s holding its locks), then session 2 0.4 s later: $1 = user1, $2 = expr1, $3 = user2, $4 = expr2
-  rm -f "$T"/t*.err "$T"/t*.out
-  "${P[@]}" -c "$(aj_call "$1" "$2" 1.5)" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
-  sleep 0.4
-  "${P[@]}" -c "$(aj_call "$3" "$4")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+aj_two() { # session 1 holds its locks until session 2 waits for it, or has ended without waiting: $1 = user1, $2 = expr1, $3 = user2, $4 = expr2
+  local n=0
+  rm -f "$T"/t*.err "$T"/t*.out "$T/aj_in" "$T/aj_held"; mkfifo "$T/aj_in"
+  "${P[@]}" <"$T/aj_in" >"$T/t1.out" 2>"$T/t1.err" & p1=$!
+  exec 7>"$T/aj_in"
+  printf '%s\n' "begin; select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\"}', true); select $2::text;" "\\! touch '$T/aj_held'" >&7
+  while [ ! -e "$T/aj_held" ] && kill -0 $p1 2>/dev/null; do sleep 0.02; done          # refused: it has ended, and session 2 finds nothing in its way
+  PGAPPNAME=zz_aj_second "${P[@]}" -c "$(aj_call "$3" "$4")" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
+  while kill -0 $p2 2>/dev/null && [ -e "$T/aj_held" ]; do
+    [ -n "$("${P[@]}" -c "select 1 from pg_stat_activity a where a.application_name = 'zz_aj_second' and exists (select 1 from pg_locks l where l.pid = a.pid and not l.granted) and cardinality(pg_blocking_pids(a.pid)) > 0")" ] && { AJ_WAITED=$((AJ_WAITED + 1)); break; }
+    n=$((n + 1)); [ $n -lt 1500 ] || fail "aj_two: session 2 neither waits nor ends"
+    sleep 0.02
+  done
+  [ -e "$T/aj_held" ] && echo 'commit;' >&7
+  exec 7>&-
   wait $p1; r1=$?; wait $p2; r2=$?
+  AJ_PAIRS=$((AJ_PAIRS + 1))
 }
+AJ_PAIRS=0; AJ_WAITED=0
 B6=$(aj_bal 6)
 # 12h-A: M posts version 1 (holds the row lock), S's edit waits and is refused: the post made exactly the content M named
 D=$(aj_sdraft 6 1) || fail "12h draft A"
@@ -3493,3 +3505,4 @@ SAID42=$("${P[@]}" -c "select string_agg(op || ' ' || n || '/' || a, ', ' order 
 ed_ties "42f"
 "${P[@]}" -c "update public.companies set settings = settings - 'allow_negative_stock' where id = '$TC'" -c "drop table public.zz_e42, public.zz_v42, public.zz_l42; drop function public.zz_op42(), public.zz_exp(text, numeric)" >/dev/null || fail "42 cleanup"
 echo "ok - 42: import expenses from two sessions: one expense on two shipments (never beyond its amount), one request twice (one distribution), beside the reversal of the expense, a receipt note, a claim, the invoice's cancel, a sale, its own cancel and edit, the close of the period; and eight sessions at once ($SAID42): no deadlock, 1144, 1156, the stock and each import account are what they should be, no gap in the numbers"
+echo "ok - pairs: $AJ_PAIRS by aj_two, in $AJ_WAITED of them the second session waited for the first"

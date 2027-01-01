@@ -46,7 +46,7 @@ const line = (id: string, over: Partial<ShareLine> = {}): ShareLine => ({ id, it
 const exp = (id: string, over: Partial<OpenExpense> = {}): OpenExpense => ({ journalLineId: id, entryId: "e", number: `JV-${id}`, date: "2026-12-20", sourceType: "manual", sourceId: "e", code: "5121", nameAr: "جمارك", nameEn: null, basis: "value", branch: "م", description: null, currency: "SDG", amountCurrency: 100, amount: 100, distributed: 0, remaining: 100, available: 100, tax: 0, ...over });
 const opens = (lines: ShareLine[], rows: OpenExpense[]) => ok({ lines, expenses: { rows, count: rows.length, found: rows.length, remaining: 0, other: 0, net: 0, dateFrom: null, dateTo: "2026-12-31", allBranches: true } });
 const row: DistributionRow = { id: "d1", number: "EXD-1", status: "posted", date: "2026-12-21", amount: 60, transit: 0, inventory: 60, cogs: 0, loss: 0, notes: null, invoiceId: "inv", invoiceNumber: "PUR-1", createdAt: "", createdBy: null, cancelDate: null, cancelReason: null, cancelledBy: null, replaces: null, replacedBy: null, requests: [],
-  sources: [{ lineNo: 1, amount: 60, shares: [{ invoiceLineId: "a", amount: 60 }], hidden: false, journalLineId: "x", entryId: "e", number: "JV-x", date: "2026-12-20", sourceType: "manual", sourceId: "e", code: "5121", nameAr: "جمارك", nameEn: null, description: null, basis: "value", debit: 100, remaining: 40 }] };
+  sources: [{ lineNo: 1, amount: 60, shares: [{ invoiceLineId: "a", amount: 60 }], hidden: false, journalLineId: "x", entryId: "e", number: "JV-x", date: "2026-12-20", sourceType: "manual", sourceId: "e", code: "5121", nameAr: "جمارك", nameEn: null, description: null, basis: "value", debit: 100, tax: 17, remaining: 40 }] };
 const nothing = () => {};
 const common = { at, open: true, onClose: nothing, onAfresh: nothing, onDone: nothing };
 const settle = () => new Promise((r) => setTimeout(r));
@@ -123,6 +123,7 @@ describe("the window", () => {
     act.form.mockResolvedValue(opens([line("a")], [exp("x", { remaining: 40, available: 40 })]));
     const f = driveForm(<Edit {...common} row={row} />);
     await settle();
+    expect(cell(f, 0, 0, "kind")).toContain("والضريبة 17 ج.س على حساب الضريبة، ولا تُوزَّع");
     expect(act.form.mock.calls[0][0]).toMatchObject({ replacing: "d1" });
     expect(cell(f, 0, 0, "left")).toBe("100 ج.س");
     await f.submit();
@@ -201,6 +202,14 @@ describe.each(langs)("the refusals (%s)", (l) => {
     expect(new Set(texts).size).toBe(5);
     for (const x of texts.slice(0, 3)) expect(x).toContain("CLM-1");
     expect(distributionErrorsOf(t, te, fail("DOCUMENT_NOT_DRAFT", { status: "cancelled" })).form).toBe(t("changed"));
+  });
+  it("what is true of some and of all, and of any day", () => {
+    const truck = distributionErrorsOf(t, te, fail("IN_USE", { reason: "own_transit", item_id: "i" }), () => "سكر").form!;
+    expect(truck).toMatch(l === "ar" ? /بعض «سكر» أو كله/ : /Some or all of “سكر”/);
+    expect(truck).not.toMatch(/كل ما عندنا|All we have/);
+    const low = distributionErrorsOf(t, te, fail("VALIDATION_FAILED", { errors: [{ field: "sources", code: "exceeds_balance", line: 1, account: "5121", balance: 60 }] })).lines[1];
+    expect(low).toMatch(l === "ar" ? /^المتاح من الحساب 5121/ : /^Only 60.* of account 5121 is available/);
+    expect(low).not.toMatch(/رصيد|اليوم:|to today/);
   });
   it("the first open day is offered", () => {
     expect(distributionErrorsOf(t, te, fail("VALIDATION_FAILED", { errors: [{ field: "distribution_date", code: "period_closed", first_open: "2027-01-01" }] })).firstOpen).toBe("2027-01-01");

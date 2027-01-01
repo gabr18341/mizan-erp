@@ -164,7 +164,7 @@ type DistributionData = {
   id: string; number: string; status: string; distribution_date: string; amount: number; transit: number; inventory: number; cogs: number; loss: number; notes: string | null; invoice_id: string; invoice_number: string; created_at: string;
   created_by: string | null; cancel_date: string | null; cancel_reason: string | null; cancelled_by: string | null; replaces: { number: string } | null; replaced_by: { number: string } | null; requests: (string | null)[];
   sources: { line_no: number; amount: number; shares: { invoice_line_id: string; amount: number }[]; hidden?: true; journal_line_id: string; entry_id: string; number: string; date: string; source_type: string; source_id: string; code: string;
-    name_ar: string; name_en: string | null; description: string | null; basis: string; debit: number; remaining: number }[];
+    name_ar: string; name_en: string | null; description: string | null; basis: string; debit: number; tax: number; remaining: number }[];
 };
 type UnallocatedData = { count: number; found: number; remaining: number; other: number; net: number; date_from: string | null; date_to: string; all_branches: boolean;
   rows: { journal_line_id: string; entry_id: string; number: string; date: string; source_type: string; source_id: string; code: string; name_ar: string; name_en: string | null; basis: string; branch: string; description: string | null;
@@ -176,7 +176,7 @@ const distributionOf = (d: DistributionData): DistributionRow => ({
   sources: d.sources.map((s): DistributionSource => {
     const common = { lineNo: s.line_no, amount: n(s.amount), shares: s.shares.map((h) => ({ invoiceLineId: h.invoice_line_id, amount: n(h.amount) })) };
     return s.hidden ? { ...common, hidden: true } : { ...common, hidden: false, journalLineId: s.journal_line_id, entryId: s.entry_id, number: s.number, date: s.date, sourceType: s.source_type, sourceId: s.source_id, code: s.code, nameAr: s.name_ar,
-      nameEn: s.name_en, description: s.description, basis: s.basis as SourceBasis, debit: n(s.debit), remaining: n(s.remaining) };
+      nameEn: s.name_en, description: s.description, basis: s.basis as SourceBasis, debit: n(s.debit), tax: n(s.tax), remaining: n(s.remaining) };
   }),
 });
 

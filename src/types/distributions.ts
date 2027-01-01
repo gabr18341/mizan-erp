@@ -4,7 +4,7 @@ export type SourceBasis = Basis | "manual";
 export type DistributionShare = { invoiceLineId: string; amount: number };
 export type DistributionSource = { lineNo: number; amount: number; shares: DistributionShare[] } & (
   | { /** of a branch this member cannot reach: nothing else of it is told */ hidden: true }
-  | { hidden: false; journalLineId: string; entryId: string; number: string; date: string; sourceType: string; sourceId: string; code: string; nameAr: string; nameEn: string | null; description: string | null; basis: SourceBasis; debit: number; /** now, this distribution's own part not in it */ remaining: number });
+  | { hidden: false; journalLineId: string; entryId: string; number: string; date: string; sourceType: string; sourceId: string; code: string; nameAr: string; nameEn: string | null; description: string | null; basis: SourceBasis; debit: number; /** of the same entry, on the input tax */ tax: number; /** now, this distribution's own part not in it */ remaining: number });
 export type DistributionRow = {
   id: string; number: string; status: "posted" | "cancelled"; date: string; amount: number; transit: number; inventory: number; cogs: number; loss: number; notes: string | null;
   invoiceId: string; invoiceNumber: string; createdAt: string; createdBy: string | null; cancelDate: string | null; cancelReason: string | null; cancelledBy: string | null;

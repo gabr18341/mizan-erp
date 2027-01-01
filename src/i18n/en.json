@@ -7911,7 +7911,7 @@
           "later_event_claim": "Claim {number} was recorded after it: cancel that one first.",
           "later_event_return": "Return or credit note {number} was recorded after it, so the claim cannot be cancelled.",
           "later_event_price_credit": "Return or credit note {number} was recorded after it, so the claim cannot be cancelled.",
-          "own_transit": "All we have of “{item}” is on the road between our warehouses: receive the transfer first, then cancel again.",
+          "own_transit": "Some or all of “{item}” is in our truck between warehouses, and what is in the warehouses is not enough to give the cost back: receive the transfer first, then try again.",
           "warehouse_inactive": "The warehouse of these goods is stopped: turn it on again first.",
           "item_changed": "The base unit of “{item}” changed after the claim, so it cannot be cancelled.",
           "branch_inactive": "The branch of this invoice is stopped: turn it on again first.",
@@ -8005,7 +8005,7 @@
       "inventory": "In stock",
       "cogs": "On cost of sales",
       "loss": "Loss",
-      "partsWhen": "These parts are as they were on the day of the distribution, in pounds.",
+      "partsWhen": "These parts follow the stock at the time the distribution was recorded, in pounds.",
       "otherBranch": "An expense of a branch you cannot see",
       "otherShipment": "A shipment of a branch you cannot see",
       "noteShares": "Share of the item’s whole quantity on the invoice",
@@ -8088,11 +8088,11 @@
           "has_claims_settled": "Claim {number} was recorded after it and settled: cancel the settlement, then the claim, first.",
           "has_claims_fixed": "Claim {number} was recorded after it, then a return or a credit note, so this distribution cannot be cancelled.",
           "branch_inactive": "This invoice’s branch is stopped: reactivate it first.",
-          "own_transit": "All we have of “{item}” is in a truck between our warehouses: receive the transfer first, then cancel again."
+          "own_transit": "Some or all of “{item}” is in our truck between warehouses, and what is in the warehouses is not enough to give the cost back: receive the transfer first, then try again."
         },
         "sources": {
           "exceeds_remaining": "Only {remaining} of this expense is left.",
-          "exceeds_balance": "Account {account} holds only {balance} in this branch, from the date of the distribution to today: a credit was recorded on it. Distribute no more than that.",
+          "exceeds_balance": "Only {balance} of account {account} is available in this branch, from the day of the distribution on: a credit was recorded on it. Distribute no more than what is available.",
           "invalid_amount": "Write an amount above zero, with two decimals at most.",
           "not_import_account": "This line is not an expense on an import expense account.",
           "not_posted": "This entry was cancelled.",
