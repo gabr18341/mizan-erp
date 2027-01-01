@@ -322,7 +322,7 @@ begin
   v_like := '%' || replace(replace(replace(btrim(f ->> 'search'), '\', '\\'), '%', '\%'), '_', '\_') || '%';
   select coalesce(array_agg(b.id) filter (where private.can_access_branch(p_company_id, b.id)), '{}'), bool_and(private.can_access_branch(p_company_id, b.id)) into v_branches, v_all from public.branches b where b.company_id = p_company_id;
   with l as materialized (
-    select l.id, l.debit, l.credit, l.entry_date, l.entry_id, l.account_id, l.branch_id, l.currency, l.amount_currency, e.number, e.description, e.source_type, e.source_id, a.code, a.name_ar, a.name_en, a.import_basis
+    select l.id, l.debit, l.credit, l.entry_date, l.entry_id, l.account_id, l.branch_id, l.currency, l.amount_currency, e.number, /*T13-4b was "e.description"*/case when e.source_type = 'purchase_expense' then concat_ws(' - ', e.description, l.memo) else e.description end as description/*<T13-4b*/, e.source_type, e.source_id, a.code, a.name_ar, a.name_en, a.import_basis
       from public.accounts a join public.journal_lines l on l.company_id = a.company_id and l.account_id = a.id join public.journal_entries e on e.company_id = l.company_id and e.id = l.entry_id
      where a.company_id = p_company_id and a.import_basis is not null and (f ->> 'account_id' is null or a.id = (f ->> 'account_id')::uuid)
        and l.entry_date <= v_to and l.branch_id = any (v_branches) and e.source_type <> 'year_close'),

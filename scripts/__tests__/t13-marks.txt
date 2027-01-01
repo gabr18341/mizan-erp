@@ -195,6 +195,12 @@ if v_inv.receipt_mode is distinct from 'later' and v_prior.q + v_base > v_ol.bas
 +++ is
 'batch_id', case when v_inv.receipt_mode = 'later' then (v_line ->> 'batch_id')::uuid else v_ol.batch_id end,
 
+=== T13-4b public.report_unallocated_import_expenses
+--- was
+e.description
++++ is
+case when e.source_type = 'purchase_expense' then concat_ws(' - ', e.description, l.memo) else e.description end as description
+
 === T13-4b private.supplier_open_items
 --- was
 null::timestamptz, null::text

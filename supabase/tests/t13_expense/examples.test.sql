@@ -32,7 +32,7 @@ begin
   b := tests.exp_new(r, '5123', 1000, tests.exp_to(r, s), jsonb_build_object('tax_amount', 170, 'expense_date', o, 'description', 'تخليص الحاوية', 'reference', 'AG-77'));
   return next is(tests.exp_e(b), '5123:1000.00:0.00,1154:170.00:0.00,2111:0.00:1170.00', 'the service, its tax, the agent');
   return next is(b - 'document' - 'entry_id' - 'journal_line_id', jsonb_build_object('date', o, 'currency', 'SDG', 'exchange_rate', 1, 'amount', 1000.00, 'tax', 170.00, 'owed', 1170.00, 'due_date', null, 'warnings', '[]'::jsonb), 'the answer');
-  return next is((select description from public.journal_entries where id = (b ->> 'entry_id')::uuid), 'فاتورة مصروف ' || (b #>> '{document,number}') || ' - تخليص - تخليص الحاوية', 'the text of its entry');
+  return next is((select (e.description, l.memo) from public.journal_entries e join public.journal_lines l on l.entry_id = e.id and l.debit = 1000 where e.id = (b ->> 'entry_id')::uuid), ('فاتورة مصروف ' || (b #>> '{document,number}') || ' - AG-77', 'تخليص الحاوية'::text), 'the text of its entry, as an invoice''s; its words on its own line');
   x := tests.dst_rep(r) #> '{rows,0}';
   return next is((x ->> 'remaining', x ->> 'tax', x ->> 'source_type', x ->> 'source_id', tests.dst_tot(tests.dst_rep(r))), ('1000'::text, '170'::text, 'purchase_expense'::text, b #>> '{document,id}', '1000 0 1000'::text), 'the picker offers it without its tax');
   return next is(tests.exp_tax(r, o, o), '170 1000', 'the tax report of its day');

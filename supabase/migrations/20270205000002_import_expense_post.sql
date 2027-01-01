@@ -185,8 +185,8 @@ begin
       perform 1 from public.document_sequences s where s.company_id = p_company_id and s.branch_id = v_branch and s.doc_type = 'journal' for update;
       v_number := private.next_number(p_company_id, v_branch, 'iex');
       v_entry := private.post_journal(p_company_id, v_branch, v_date, 'purchase_expense', v_id,
-        left('فاتورة مصروف ' || v_number || ' - ' || v_acc.name_ar || case when v_cur = 'USD' then ' - ' || trim_scale(v_amount) || ' USD' else '' end || coalesce(' - ' || v_desc, ''), 500),
-        jsonb_build_array(jsonb_build_object('account_id', v_acc.id, 'currency', 'SDG', 'debit', v_total - v_taxb))
+        'فاتورة مصروف ' || v_number || coalesce(' - ' || v_ref, ''),       -- as an invoice's: the supplier's statement shows it, to who reads no bill and on his paper. The dollars and the words are on the line of the expense
+        jsonb_build_array(jsonb_build_object('account_id', v_acc.id, 'currency', 'SDG', 'debit', v_total - v_taxb, 'memo', nullif(concat_ws(' - ', case when v_cur = 'USD' then trim_scale(v_amount) || ' USD' end, v_desc), '')))
         || case when v_taxb > 0 then jsonb_build_array(jsonb_build_object('account_key', 'tax_input', 'currency', 'SDG', 'debit', v_taxb)) else '[]'::jsonb end
         || jsonb_build_array(jsonb_build_object('account_key', 'ap', 'party_type', 'supplier', 'party_id', v_sup.id, 'currency', v_cur, 'exchange_rate', v_rate, 'credit', v_amount + v_tax)));
       insert into public.purchase_expenses (id, company_id, branch_id, number, account_id, supplier_id, currency, amount, tax_amount, exchange_rate, amount_base, tax_base, expense_date, document_date, due_date,
