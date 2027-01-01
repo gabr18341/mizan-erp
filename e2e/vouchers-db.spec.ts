@@ -262,8 +262,17 @@ test.describe("stock vouchers with the database", () => {
         await pg.end();
       }
     }
+    // an item without an opening balance: the opening of the world's item is dated 1 January, and nothing of an item is dated before its opening
+    const unit = await w.db.from("units").select("id").eq("company_id", w.companyId).eq("name_ar", "حبة").single();
+    const code = `NEW${stamp().slice(-6)}`;
+    const made = await w.db.rpc("item_upsert", { p_company_id: w.companyId, p_item: {
+      code, name_ar: "سكر الأمل 5 كيلو", kind: "stock", base_unit_id: unit.data?.id, price_currency: "SDG", track_batches: false, is_weighed: false,
+      units: [{ unit_id: unit.data?.id, factor: 1, barcodes: [] }],
+    } });
+    if (made.error) throw new Error(`item_upsert: ${made.error.message}`);
     await page.goto(`${w.url}/inventory/receipt-vouchers/new?branch=${w.main.branch}`);
-    await addLine(page, w.code, "10");
+    await addLine(page, code, "10");
+    await page.getByLabel(/^تكلفة الوحدة — سكر الأمل/).fill("7350.25");   // it has no average yet
     const field = page.getByLabel("تاريخ الإذن", { exact: true });
     await expect(field).toHaveValue(today, { timeout: 15_000 });
     await field.fill(yesterday);
@@ -285,10 +294,10 @@ test.describe("stock vouchers with the database", () => {
     const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: /^RCT-|^ADD-/ }) }).first();
     await expect(row).toContainText(yesterday, { timeout: 20_000 });
     await expect(row).toContainText(today);
-    // the stock moved by the posting (60), on today's position
+    // the stock moved by the posting (10), on today's position
     await page.goto(`${w.url}/inventory/reports/balances`);
-    const balance = page.getByRole("row").filter({ has: page.getByText(w.code, { exact: true }) });
-    await expect(balance.getByRole("cell", { name: "60 حبة", exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    const balance = page.getByRole("row").filter({ has: page.getByText(code, { exact: true }) });
+    await expect(balance.getByRole("cell", { name: "10 حبة", exact: true }).first()).toBeVisible({ timeout: 20_000 });
   });
 
   test("negative stock off: a voucher for more than the balance is refused at posting with the stock sentence on its line, stays a draft, and moves nothing", async ({ page }) => {

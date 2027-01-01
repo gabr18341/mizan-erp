@@ -157,7 +157,7 @@ begin
                     from jsonb_array_elements(rc -> 'debit_allocations') x),
                  (select string_agg(k, ' ' order by d, k) from (values (l[2] || ':500:customer_opening', od), (v_ref || ':200:voucher', td)) v(k, d)),
                  '... its debit_allocations');
-  return next is(tests.n6r_items(c, n), (select string_agg(k, ' ' order by d, k collate "C") from (values ('debit:' || (od + 29) || ':1000:1000', od + 29, od),
+  return next is(tests.n6r_items(c, n), (select string_agg(k, ' ' order by d, dt, k collate "C") from (values ('debit:' || (od + 29) || ':1000:1000', od + 29, od),
                    ('invoice:' || (v_idate + 30) || ':300:300', v_idate + 30, v_idate), ('debit:' || (td + 30) || ':250:50', td + 30, td)) v(k, d, dt)),
                  'THAT line is settled (gone), the refund owes 50, the older line and the invoice untouched');
   return next is(tests.rcp_eq(r, 'user', n), array[1350, 1350, 1350]::numeric[], 'aging = statement = balance');
@@ -178,8 +178,8 @@ begin
   -- cancelling the receipt restores the named debts
   perform tests.as_user(tests.tr_k(r, 'user'));
   perform public.voucher_cancel(c, (rc ->> 'id')::uuid, 'خطأ');
-  return next is(tests.n6r_items(c, n), (select string_agg(k, ' ' order by d, k collate "C") from (values ('debit:' || (od + 29) || ':1000:650', od + 29), ('debit:' || (od + 60) || ':500:500', od + 60),
-                   ('invoice:' || (v_idate + 30) || ':300:300', v_idate + 30), ('debit:' || (td + 30) || ':250:200', td + 30)) v(k, d)),
+  return next is(tests.n6r_items(c, n), (select string_agg(k, ' ' order by d, dt, k collate "C") from (values ('debit:' || (od + 29) || ':1000:650', od + 29, od), ('debit:' || (od + 60) || ':500:500', od + 60, od),
+                   ('invoice:' || (v_idate + 30) || ':300:300', v_idate + 30, v_idate), ('debit:' || (td + 30) || ':250:200', td + 30, td)) v(k, d, dt)),
                  'the cancelled receipt gives the opening line and the refund back (the second receipt stays: 50 named on the refund, 350 on the oldest)');
   return next is(tests.rcp_eq(r, 'user', n), array[1650, 1650, 1650]::numeric[], 'aging = statement = balance');
   -- refusals
