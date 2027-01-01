@@ -14,7 +14,9 @@ create or replace function tests.test_rca_01_the_list_is_whole()
 returns setof text language plpgsql as $$
 declare
   -- tables that hang on a purchase document and are still not hidden with it, each with its reason
-  c_but constant text[] := '{}';
+  c_but constant text[] := array['expense_distributions',            -- in `private`, without the log's trigger: its event is on the invoice, which is hidden
+                                 'expense_distribution_sources',     -- likewise
+                                 'expense_distribution_shares'];     -- likewise
   hid text[]; miss text;
 begin
   perform tests.as_postgres();
@@ -25,6 +27,7 @@ begin
     union select k.conrelid from pg_constraint k join t on k.confrelid = t.id where k.contype = 'f')
   select string_agg(x.relname, ', ' order by x.relname) into miss from t join pg_class x on x.oid = t.id where x.relname <> all (hid || c_but);
   return next is(miss, null, 'every table that hangs on a purchase document is hidden with it: add a new one to c_hidden, its two copies and the index, or say here why not');
+  return next is((select count(*)::int from audit.log where table_name = any (c_but)), 0, '... and those that are not in it have no row in the log');
   return next ok('item_value_shifts' = any (hid), '... and so is the change of an item''s value without a move');
   return next is((select array_agg(x) from unnest(hid) x where x = any (array['item_costs', 'stock_moves', 'stock_move_costs', 'stock_balances', 'stock_transfer_line_costs', 'stock_adjustment_line_costs', 'stock_voucher_line_costs',
                     'sales_line_reservation_costs', 'stock_reservation_move_costs', 'batches', 'items', 'suppliers', 'journal_entries', 'vouchers', 'delivery_notes', 'sales_invoices'])), null,

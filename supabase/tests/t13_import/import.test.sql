@@ -124,7 +124,7 @@ declare
   v_id uuid;
 begin
   for r in select g.company_id, g.id from public.accounts g where g.code = '51' and g.is_group
-              and not exists (select 1 from public.accounts a where a.company_id = g.company_id and a.import_basis is not null) order by g.company_id loop
+        and not exists (select 1 from public.accounts a where a.company_id = g.company_id and a.import_basis is not null) order by g.company_id loop
     select min(c.code) into v_group from generate_series(512, 519) n cross join lateral (select n::text as code) c
      where not exists (select 1 from public.accounts x where x.company_id = r.company_id and x.code like c.code || '%');
     if v_group is null then

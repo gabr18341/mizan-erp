@@ -26,7 +26,7 @@ create table private.expense_distributions (
   cancelled_at timestamptz, cancelled_by uuid, cancel_date date, cancel_reason text check (char_length(cancel_reason) between 1 and 400), cancel_request_id uuid, reversal_entry_id uuid, adjust_entry_id uuid,
   constraint expense_distributions_parts_rule check (amount_base = transit_amount + inventory_amount + cogs_amount + loss_amount),
   constraint expense_distributions_status_rule check (num_nonnulls(cancelled_at, cancelled_by, cancel_date, cancel_reason, cancel_request_id, reversal_entry_id) = case status when 'cancelled' then 6 else 0 end
-                                                      and (status = 'cancelled' or adjust_entry_id is null)),
+        and (status = 'cancelled' or adjust_entry_id is null)),
   unique (company_id, id), unique (company_id, number), unique (company_id, client_request_id), unique (company_id, replaces_id), unique (company_id, cancel_request_id),
   foreign key (company_id, branch_id) references public.branches (company_id, id) on delete restrict,
   foreign key (company_id, invoice_id) references public.purchase_invoices (company_id, id) on delete restrict,
@@ -92,9 +92,9 @@ declare
 begin
   select jsonb_agg(d.number order by d.created_at desc) into v_numbers from private.expense_distributions d
    where d.company_id = new.company_id and d.status = 'posted' and case tg_table_name
-           when 'journal_entries' then exists (select 1 from private.expense_distribution_sources s where s.company_id = d.company_id and s.distribution_id = d.id and s.entry_id = new.id)
-           when 'purchase_invoices' then d.invoice_id = new.id
-           else d.invoice_id = (to_jsonb(new) ->> 'invoice_id')::uuid and d.created_at > new.created_at end;
+        when 'journal_entries' then exists (select 1 from private.expense_distribution_sources s where s.company_id = d.company_id and s.distribution_id = d.id and s.entry_id = new.id)
+        when 'purchase_invoices' then d.invoice_id = new.id
+        else d.invoice_id = (to_jsonb(new) ->> 'invoice_id')::uuid and d.created_at > new.created_at end;
   if v_numbers is not null then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'lines') || case tg_table_name
       when 'journal_entries' then jsonb_build_object('code', 'distributed', 'numbers', v_numbers)

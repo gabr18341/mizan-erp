@@ -17,6 +17,8 @@ const DELIVERY_MIGRATION = 'supabase/migrations/20270126000001_delivery_account.
 const TRANSIT_MIGRATION = 'supabase/migrations/20270131000001_receipt_state.sql';
 // T013: 1156, likewise
 const CLAIMS_MIGRATION = 'supabase/migrations/20270202000001_claims_tables.sql';
+// T013 PR 4a: the group 512 and its ten, likewise (their way of sharing is pinned by t13_import)
+const IMPORT_MIGRATION = 'supabase/migrations/20270203000002_import_accounts.sql';
 const COST_MIGRATION = 'supabase/migrations/20261218000005_acc_cost_confidentiality.sql';
 const EXPECTED_KEYS = [
   'cash', 'bank_default', 'ar', 'ap', 'inventory', 'cogs', 'sales', 'sales_returns', 'sales_discount', 'tax_output',
@@ -105,7 +107,7 @@ function sqlTemplates() {
   assert.ok(cost, 'is_cost_sensitive update of the template not found');
   const costKeys = new Set([...cost[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]));
   for (const act of Object.keys(byAct)) for (const r of byAct[act]) r.is_cost_sensitive = r.system_key !== null && costKeys.has(r.system_key);
-  for (const file of [DELIVERY_MIGRATION, TRANSIT_MIGRATION, CLAIMS_MIGRATION]) {
+  for (const file of [DELIVERY_MIGRATION, TRANSIT_MIGRATION, CLAIMS_MIGRATION, IMPORT_MIGRATION]) {
     const more = /insert into private\.coa_templates \(activity_type, code, parent_code, name_ar, name_en, type, is_group, normal_balance, system_key, is_control, is_cost_sensitive\) values([\s\S]*?);\n/.exec(read(file));
     assert.ok(more, `the template rows of ${file} not found`);
     for (const v of parseTuples(more[1])) byAct[v[0]].push(Object.fromEntries([...FIELDS, 'is_control', 'is_cost_sensitive'].map((f, j) => [f, v[j + 1]])));
@@ -141,10 +143,10 @@ function csvTemplates() {
 
 const byCode = (rows) => [...rows].sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 
-test('CSV has 128 rows: 126 shared + 2 wholesale-only', () => {
+test('CSV has 139 rows: 137 shared + 2 wholesale-only', () => {
   const rows = parseCsv(read('docs/accounting/chart-of-accounts.csv'));
-  assert.equal(rows.length, 128);
-  assert.equal(rows.filter((r) => r.activity === 'all').length, 126);
+  assert.equal(rows.length, 139);
+  assert.equal(rows.filter((r) => r.activity === 'all').length, 137);
   assert.deepEqual(rows.filter((r) => r.activity === 'wholesale').map((r) => r.code).sort(), ['1133', '4123']);
 });
 
@@ -225,12 +227,13 @@ for (const [name, startsWith, min] of [['BACKFILL', 'update public.accounts a', 
   });
 }
 
-test('cost-sensitive accounts: exactly the accounts of the five cost keys 1143, 1144 and 1156 (1141, 1142, 1143, 1144, 1156, 5111, 5113, 5114), leaves, in both charts', () => {
+test('cost-sensitive accounts: exactly the accounts of the five cost keys, 1143, 1144, 1156 and the ten of import expenses, leaves, in both charts', () => {
   const t = sqlTemplates();
   for (const act of ['supermarket', 'wholesale']) {
     const rows = t[act].filter((r) => r.is_cost_sensitive);
-    assert.deepEqual(rows.map((r) => r.code).sort(), ['1141', '1142', '1143', '1144', '1156', '5111', '5113', '5114'], act);
-    assert.deepEqual(rows.map((r) => r.system_key).sort(), ['cogs', 'goods_in_transit', 'inventory', 'inventory_adjust', 'inventory_loss', 'inventory_undelivered', 'purchases_in_transit', 'supplier_claims'], act);
+    assert.deepEqual(rows.map((r) => r.code).sort(), ['1141', '1142', '1143', '1144', '1156', '5111', '5113', '5114', '5120', '5121', '5122', '5123', '5124', '5125', '5126', '5127', '5128', '5129'], act);
+    assert.deepEqual(rows.filter((r) => r.parent_code !== '512').map((r) => r.system_key).sort(), ['cogs', 'goods_in_transit', 'inventory', 'inventory_adjust', 'inventory_loss', 'inventory_undelivered', 'purchases_in_transit', 'supplier_claims'], act);
+    for (const r of rows.filter((x) => x.parent_code === '512')) assert.equal(r.system_key, null, `${r.code}: no key`);
     for (const r of rows) assert.equal(r.is_group, false, `${r.code}: a cost-sensitive account is a leaf`);
   }
 });

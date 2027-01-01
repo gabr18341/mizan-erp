@@ -304,24 +304,25 @@ begin
     raise exception 'upgrade: the seeded supermarket company is missing';
   end if;
   if (select string_agg(code, ',' order by code) from public.accounts where company_id = v_c and is_cost_sensitive)
-       is distinct from '1141,1142,1143,1144,1156,5111,5113,5114'
+       is distinct from '1141,1142,1143,1144,1156,5111,5113,5114,5120,5121,5122,5123,5124,5125,5126,5127,5128,5129'
      or (select string_agg(code, ',' order by code) from public.accounts where company_id = v_w and is_cost_sensitive)
-       is distinct from '1141,1142,1143,1144,1145,1146,1156,5111,5113,5114'
+       is distinct from '1141,1142,1143,1144,1145,1146,1156,5111,5113,5114,5120,5121,5122,5123,5124,5125,5126,5127,5128,5129'
      or (select string_agg(code, ',' order by code) from public.accounts where company_id = v_s and is_cost_sensitive)
-       is distinct from '1141,1142,1143,1144,1156,5111,5113,5114,5118,5119' then
-    raise exception 'upgrade: cost-sensitive accounts are not the template rows of the five cost keys plus the re-mapped targets';
+       is distinct from '1141,1142,1143,1144,1156,5111,5113,5114,5118,5119,5120,5121,5122,5123,5124,5125,5126,5127,5128,5129' then
+    raise exception 'upgrade: cost-sensitive accounts are not the template rows of the five cost keys, those of import expenses and the re-mapped targets';
   end if;
   if exists (select 1 from public.accounts a
               where a.is_cost_sensitive is distinct from (
                       coalesce(a.system_key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust', 'inventory_undelivered', 'purchases_in_transit', 'supplier_claims'), false)
                       or exists (select 1 from public.account_mappings m where m.company_id = a.company_id and m.account_id = a.id
-                                  and m.key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust')))) then
+                                  and m.key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust'))
+                      or a.import_basis is not null)) then
     raise exception 'upgrade: an account differs from its cost keys in is_cost_sensitive';
   end if;
-  if (select count(*) from private.coa_templates where is_cost_sensitive) <> 16
+  if (select count(*) from private.coa_templates where is_cost_sensitive) <> 36
      or exists (select 1 from private.coa_templates t where t.is_cost_sensitive is distinct from
-                  coalesce(t.system_key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust', 'inventory_undelivered', 'purchases_in_transit', 'supplier_claims'), false)) then
-    raise exception 'upgrade: the template flags are not the five keys of each chart';
+                  (coalesce(t.system_key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust', 'inventory_undelivered', 'purchases_in_transit', 'supplier_claims'), false) or t.import_basis is not null)) then
+    raise exception 'upgrade: the template flags are not the five keys and the import expenses of each chart';
   end if;
   -- the backfill is silent: no audit row of an update of accounts carries the new column, and no cost_flag_set event exists
   if exists (select 1 from audit.log where table_name = 'accounts' and action = 'update' and new_data ? 'is_cost_sensitive')

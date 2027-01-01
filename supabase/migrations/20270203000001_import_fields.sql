@@ -21,7 +21,7 @@ begin
   if tg_table_name = 'purchase_invoices' then
     v_reason := case when new.receipt_mode <> 'later' then 'import_is_later' when new.currency <> 'USD' then 'import_usd_only' end;
   elsif exists (select 1 from public.purchase_invoices i where i.company_id = new.company_id and i.is_import
-                   and i.id = (to_jsonb(new) ->> case tg_table_name when 'purchase_returns' then 'original_invoice_id' else 'invoice_id' end)::uuid) then
+        and i.id = (to_jsonb(new) ->> case tg_table_name when 'purchase_returns' then 'original_invoice_id' else 'invoice_id' end)::uuid) then
     v_reason := case tg_table_name when 'purchase_invoice_extra_costs' then 'import_expenses_after' else 'import_no_tax' end;
   end if;
   if v_reason is not null then
@@ -61,15 +61,15 @@ begin
   else
     select coalesce(jsonb_agg(jsonb_build_object('field', q.f, 'code', q.c) order by q.f collate "C"), '[]'::jsonb) into v_errors
       from (select k as f, case when k not in ('incoterm', 'bill_of_lading', 'customs_declaration_no') then 'unknown' else 'invalid' end as c from jsonb_each(p_import) e(k, v)
-             where k not in ('is_import', 'incoterm', 'bill_of_lading', 'customs_declaration_no')
-                or k <> 'is_import' and jsonb_typeof(v) <> 'null' and (not v_is or jsonb_typeof(v) <> 'string' or char_length(btrim(v #>> '{}')) > 60 or k = 'incoterm' and v #>> '{}' not in ('EXW', 'FOB', 'CIF'))
-            union all select 'is_import', 'invalid' where jsonb_typeof(p_import -> 'is_import') is distinct from 'boolean') q;
+        where k not in ('is_import', 'incoterm', 'bill_of_lading', 'customs_declaration_no')
+        or k <> 'is_import' and jsonb_typeof(v) <> 'null' and (not v_is or jsonb_typeof(v) <> 'string' or char_length(btrim(v #>> '{}')) > 60 or k = 'incoterm' and v #>> '{}' not in ('EXW', 'FOB', 'CIF'))
+        union all select 'is_import', 'invalid' where jsonb_typeof(p_import -> 'is_import') is distinct from 'boolean') q;
   end if;
   if v_is and v_errors = '[]' then
     select coalesce(jsonb_agg(jsonb_build_object('field', q.f, 'code', q.c)), '[]'::jsonb) into v_errors
       from (values ('receipt_mode', 'import_is_later', v_i.receipt_mode <> 'later'), ('supplier_id', 'import_usd_only', v_i.currency <> 'USD'),
-                   ('tax_id', 'import_no_tax', exists (select 1 from public.purchase_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_i.id and l.tax_id is not null)),
-                   ('extra_costs', 'import_expenses_after', exists (select 1 from public.purchase_invoice_extra_costs x where x.company_id = p_company_id and x.invoice_id = v_i.id))) q(f, c, bad) where q.bad;
+        ('tax_id', 'import_no_tax', exists (select 1 from public.purchase_invoice_lines l where l.company_id = p_company_id and l.invoice_id = v_i.id and l.tax_id is not null)),
+        ('extra_costs', 'import_expenses_after', exists (select 1 from public.purchase_invoice_extra_costs x where x.company_id = p_company_id and x.invoice_id = v_i.id))) q(f, c, bad) where q.bad;
   end if;
   if v_errors <> '[]' then
     raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', v_errors)::text;

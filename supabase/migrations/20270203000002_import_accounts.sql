@@ -63,7 +63,7 @@ declare
   v_id uuid;
 begin
   for r in select g.company_id, g.id from public.accounts g where g.code = '51' and g.is_group
-              and not exists (select 1 from public.accounts a where a.company_id = g.company_id and a.import_basis is not null) order by g.company_id loop
+        and not exists (select 1 from public.accounts a where a.company_id = g.company_id and a.import_basis is not null) order by g.company_id loop
     select min(c.code) into v_group from generate_series(512, 519) n cross join lateral (select n::text as code) c
      where not exists (select 1 from public.accounts x where x.company_id = r.company_id and x.code like c.code || '%');
     if v_group is null then
@@ -99,10 +99,10 @@ begin
   if (v_a.import_basis is null) <> (p_basis is null) then
     v_code := case
       when p_basis is not null and (v_a.type <> 'expense' or v_a.is_group or not v_a.is_active or v_a.system_key is not null or v_a.is_control or v_a.currency <> 'SDG'
-           or exists (select 1 from public.account_mappings m where m.company_id = p_company_id and m.account_id = v_a.id)
-           or exists (select 1 from public.taxes t where t.company_id = p_company_id and v_a.id in (t.account_in, t.account_out))
-           or exists (select 1 from public.cash_accounts c where c.company_id = p_company_id and c.account_id = v_a.id)
-           or exists (select 1 from public.pay_components c where c.company_id = p_company_id and v_a.id in (c.expense_account_id, c.liability_account_id))) then 'not_expense'
+        or exists (select 1 from public.account_mappings m where m.company_id = p_company_id and m.account_id = v_a.id)
+        or exists (select 1 from public.taxes t where t.company_id = p_company_id and v_a.id in (t.account_in, t.account_out))
+        or exists (select 1 from public.cash_accounts c where c.company_id = p_company_id and c.account_id = v_a.id)
+        or exists (select 1 from public.pay_components c where c.company_id = p_company_id and v_a.id in (c.expense_account_id, c.liability_account_id))) then 'not_expense'
       when exists (select 1 from public.journal_lines l where l.company_id = p_company_id and l.account_id = v_a.id) then 'has_entries' end;
     if v_code is not null then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('field', 'account_id', 'code', v_code)))::text;

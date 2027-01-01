@@ -318,6 +318,24 @@
     "security_definer": true
   },
   {
+    "name": "expense_distribution_cancel",
+    "args": "p_company_id uuid, p_distribution_id uuid, p_reason text, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "expense_distribution_post",
+    "args": "p_company_id uuid, p_distribution jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "expense_distributions_read",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "fiscal_period_close",
     "args": "p_company_id uuid, p_period_id uuid",
     "returns": "jsonb",
@@ -338,6 +356,12 @@
   {
     "name": "hr_settings_set",
     "args": "p_company_id uuid, p_settings jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_account_set",
+    "args": "p_company_id uuid, p_account_id uuid, p_basis text",
     "returns": "jsonb",
     "security_definer": true
   },
@@ -732,6 +756,12 @@
     "security_definer": true
   },
   {
+    "name": "purchase_import_set",
+    "args": "p_company_id uuid, p_invoice_id uuid, p_import jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "purchase_invoice_cancel",
     "args": "p_company_id uuid, p_invoice_id uuid, p_reason text",
     "returns": "jsonb",
@@ -967,6 +997,12 @@
   },
   {
     "name": "report_trial_balance",
+    "args": "p_company_id uuid, p_filters jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "report_unallocated_import_expenses",
     "args": "p_company_id uuid, p_filters jsonb",
     "returns": "jsonb",
     "security_definer": true

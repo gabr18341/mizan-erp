@@ -28,6 +28,11 @@ const PRS = [
       "public.receipt_note_reverse", "public.report_purchases_summary", "public.report_tax"],
     created: ["private.purchase_claim_settlement_issue", "private.purchase_currency_share", "private.purchase_value_spread", "private.purchase_value_unspread", "public.purchase_claim_cancel",
       "public.purchase_claim_post", "public.purchase_claim_settle", "public.purchase_claim_settlement_cancel"] },
+  { n: 4, files: /^20270203\d{6}_/,
+    copied: ["private.purchase_last_value_event"],
+    created: ["private.distribution_guard", "private.expense_distribution_undo", "private.import_account_guard", "private.purchase_goods_lock", "private.purchase_import_guard",
+      "public.expense_distribution_cancel", "public.expense_distribution_post", "public.expense_distributions_read", "public.import_account_set", "public.purchase_import_set",
+      "public.report_unallocated_import_expenses"] },
 ];
 
 function definition(text, name) {
@@ -124,6 +129,12 @@ test("the backfill of 1156 is one text wherever it runs", () => {
   const every = [...all.flatMap((f) => blocks(read(f))), ...blocks(fs.readFileSync(path.join(dir, "..", "tests", "t13_claims_who", "account.test.sql"), "utf8"))];
   assert.equal(every.length, 3);
   assert.equal(new Set(every).size, 1);
+});
+test("the accounts of import expenses of existing companies: the test runs the migration's text", () => {
+  const block = (s) => /^-- ==== BEGIN BACKFILL T13-512 ====\n[\s\S]*?^-- ==== END BACKFILL T13-512 ====$/m.exec(s)?.[0];
+  const mine = block(read("20270203000002_import_accounts.sql"));
+  assert.ok(mine);
+  assert.equal(block(fs.readFileSync(path.join(dir, "..", "tests", "t13_import", "import.test.sql"), "utf8")), mine);
 });
 // An immediate purchase and a return without an invoice post what they posted: only these five texts are replaced, and each keeps the old one for whoever is not `later`
 test("PR 3 replaces exactly five texts of purchase_return_post", () => {

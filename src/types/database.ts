@@ -36,14 +36,14 @@ isOneToOne: false
                   ]
                 },"accounts": {
                   Row: {
-                    "code": string,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"id": string,"is_active": boolean,"is_control": boolean,"is_cost_sensitive": boolean,"is_group": boolean,"name_ar": string,"name_en": string | null,"normal_balance": string,"parent_id": string | null,"system_key": string | null,"type": string,"updated_at": string,"updated_by": string | null
+                    "code": string,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"id": string,"import_basis": string | null,"is_active": boolean,"is_control": boolean,"is_cost_sensitive": boolean,"is_group": boolean,"name_ar": string,"name_en": string | null,"normal_balance": string,"parent_id": string | null,"system_key": string | null,"type": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_control"?: boolean,"is_cost_sensitive"?: boolean,"is_group"?: boolean,"name_ar": string,"name_en"?: string | null,"normal_balance": string,"parent_id"?: string | null,"system_key"?: string | null,"type": string,"updated_at"?: string,"updated_by"?: string | null
+                    "code": string,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"import_basis"?: string | null,"is_active"?: boolean,"is_control"?: boolean,"is_cost_sensitive"?: boolean,"is_group"?: boolean,"name_ar": string,"name_en"?: string | null,"normal_balance": string,"parent_id"?: string | null,"system_key"?: string | null,"type": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"is_active"?: boolean,"is_control"?: boolean,"is_cost_sensitive"?: boolean,"is_group"?: boolean,"name_ar"?: string,"name_en"?: string | null,"normal_balance"?: string,"parent_id"?: string | null,"system_key"?: string | null,"type"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "code"?: string,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"import_basis"?: string | null,"is_active"?: boolean,"is_control"?: boolean,"is_cost_sensitive"?: boolean,"is_group"?: boolean,"name_ar"?: string,"name_en"?: string | null,"normal_balance"?: string,"parent_id"?: string | null,"system_key"?: string | null,"type"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -2290,14 +2290,14 @@ isOneToOne: false
                   ]
                 },"purchase_invoices": {
                   Row: {
-                    "balance_due": number,"branch_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"discount_total": number,"draft_payments": Json | null,"due_date": string | null,"exchange_rate": number | null,"expected_arrival_date": string | null,"extra_costs_total": number,"id": string,"invoice_date": string | null,"journal_entry_id": string | null,"known_due_date": string | null,"notes": string | null,"number": string | null,"order_id": string | null,"paid_amount": number,"party_snapshot": Json | null,"post_request_id": string | null,"posted_at": string | null,"posted_by": string | null,"receipt_mode": string,"request_hash": string | null,"request_id": string | null,"reversal_entry_id": string | null,"status": string,"subtotal": number,"supplier_extra_amount": number,"supplier_id": string,"supplier_invoice_date": string | null,"supplier_invoice_no": string | null,"tax_total": number,"total": number,"total_base": number | null,"transit_account_id": string | null,"updated_at": string,"updated_by": string | null,"warehouse_id": string
+                    "balance_due": number,"bill_of_lading": string | null,"branch_id": string,"cancel_reason": string | null,"cancelled_at": string | null,"cancelled_by": string | null,"company_id": string,"created_at": string,"created_by": string | null,"currency": string,"customs_declaration_no": string | null,"discount_total": number,"draft_payments": Json | null,"due_date": string | null,"exchange_rate": number | null,"expected_arrival_date": string | null,"extra_costs_total": number,"id": string,"incoterm": string | null,"invoice_date": string | null,"is_import": boolean,"journal_entry_id": string | null,"known_due_date": string | null,"notes": string | null,"number": string | null,"order_id": string | null,"paid_amount": number,"party_snapshot": Json | null,"post_request_id": string | null,"posted_at": string | null,"posted_by": string | null,"receipt_mode": string,"request_hash": string | null,"request_id": string | null,"reversal_entry_id": string | null,"status": string,"subtotal": number,"supplier_extra_amount": number,"supplier_id": string,"supplier_invoice_date": string | null,"supplier_invoice_no": string | null,"tax_total": number,"total": number,"total_base": number | null,"transit_account_id": string | null,"updated_at": string,"updated_by": string | null,"warehouse_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "balance_due"?: number,"branch_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency": string,"discount_total"?: number,"draft_payments"?: Json | null,"due_date"?: string | null,"exchange_rate"?: number | null,"expected_arrival_date"?: string | null,"extra_costs_total"?: number,"id"?: string,"invoice_date"?: string | null,"journal_entry_id"?: string | null,"known_due_date"?: never,"notes"?: string | null,"number"?: string | null,"order_id"?: string | null,"paid_amount"?: number,"party_snapshot"?: Json | null,"post_request_id"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"receipt_mode"?: string,"request_hash"?: string | null,"request_id"?: string | null,"reversal_entry_id"?: string | null,"status"?: string,"subtotal"?: number,"supplier_extra_amount"?: number,"supplier_id": string,"supplier_invoice_date"?: string | null,"supplier_invoice_no"?: string | null,"tax_total"?: number,"total"?: number,"total_base"?: number | null,"transit_account_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id": string
+                    "balance_due"?: number,"bill_of_lading"?: string | null,"branch_id": string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"currency": string,"customs_declaration_no"?: string | null,"discount_total"?: number,"draft_payments"?: Json | null,"due_date"?: string | null,"exchange_rate"?: number | null,"expected_arrival_date"?: string | null,"extra_costs_total"?: number,"id"?: string,"incoterm"?: string | null,"invoice_date"?: string | null,"is_import"?: boolean,"journal_entry_id"?: string | null,"known_due_date"?: never,"notes"?: string | null,"number"?: string | null,"order_id"?: string | null,"paid_amount"?: number,"party_snapshot"?: Json | null,"post_request_id"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"receipt_mode"?: string,"request_hash"?: string | null,"request_id"?: string | null,"reversal_entry_id"?: string | null,"status"?: string,"subtotal"?: number,"supplier_extra_amount"?: number,"supplier_id": string,"supplier_invoice_date"?: string | null,"supplier_invoice_no"?: string | null,"tax_total"?: number,"total"?: number,"total_base"?: number | null,"transit_account_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id": string
                   }
                   Update: {
-                    "balance_due"?: number,"branch_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"discount_total"?: number,"draft_payments"?: Json | null,"due_date"?: string | null,"exchange_rate"?: number | null,"expected_arrival_date"?: string | null,"extra_costs_total"?: number,"id"?: string,"invoice_date"?: string | null,"journal_entry_id"?: string | null,"known_due_date"?: never,"notes"?: string | null,"number"?: string | null,"order_id"?: string | null,"paid_amount"?: number,"party_snapshot"?: Json | null,"post_request_id"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"receipt_mode"?: string,"request_hash"?: string | null,"request_id"?: string | null,"reversal_entry_id"?: string | null,"status"?: string,"subtotal"?: number,"supplier_extra_amount"?: number,"supplier_id"?: string,"supplier_invoice_date"?: string | null,"supplier_invoice_no"?: string | null,"tax_total"?: number,"total"?: number,"total_base"?: number | null,"transit_account_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id"?: string
+                    "balance_due"?: number,"bill_of_lading"?: string | null,"branch_id"?: string,"cancel_reason"?: string | null,"cancelled_at"?: string | null,"cancelled_by"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"customs_declaration_no"?: string | null,"discount_total"?: number,"draft_payments"?: Json | null,"due_date"?: string | null,"exchange_rate"?: number | null,"expected_arrival_date"?: string | null,"extra_costs_total"?: number,"id"?: string,"incoterm"?: string | null,"invoice_date"?: string | null,"is_import"?: boolean,"journal_entry_id"?: string | null,"known_due_date"?: never,"notes"?: string | null,"number"?: string | null,"order_id"?: string | null,"paid_amount"?: number,"party_snapshot"?: Json | null,"post_request_id"?: string | null,"posted_at"?: string | null,"posted_by"?: string | null,"receipt_mode"?: string,"request_hash"?: string | null,"request_id"?: string | null,"reversal_entry_id"?: string | null,"status"?: string,"subtotal"?: number,"supplier_extra_amount"?: number,"supplier_id"?: string,"supplier_invoice_date"?: string | null,"supplier_invoice_no"?: string | null,"tax_total"?: number,"total"?: number,"total_base"?: number | null,"transit_account_id"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"warehouse_id"?: string
                   }
                   Relationships: [
                     {
@@ -4860,6 +4860,15 @@ isOneToOne: false
 "exchange_rate_set":
 { Args: { "p_company_id": string,"p_currency": string,"p_rate": number }; Returns: Json
                            },
+"expense_distribution_cancel":
+{ Args: { "p_company_id": string,"p_distribution_id": string,"p_reason": string,"p_request_id": string }; Returns: Json
+                           },
+"expense_distribution_post":
+{ Args: { "p_company_id": string,"p_distribution": Json }; Returns: Json
+                           },
+"expense_distributions_read":
+{ Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
+                           },
 "fiscal_period_close":
 { Args: { "p_company_id": string,"p_period_id": string }; Returns: Json
                            },
@@ -4871,6 +4880,9 @@ isOneToOne: false
                            },
 "hr_settings_set":
 { Args: { "p_company_id": string,"p_settings": Json }; Returns: Json
+                           },
+"import_account_set":
+{ Args: { "p_account_id": string,"p_basis": string,"p_company_id": string }; Returns: Json
                            },
 "import_customers_apply":
 { Args: { "p_company_id": string,"p_rows": Json }; Returns: Json
@@ -5067,6 +5079,9 @@ isOneToOne: false
 "purchase_claim_settlement_cancel":
 { Args: { "p_company_id": string,"p_reason": string,"p_request_id": string,"p_settlement_id": string }; Returns: Json
                            },
+"purchase_import_set":
+{ Args: { "p_company_id": string,"p_import": Json,"p_invoice_id": string }; Returns: Json
+                           },
 "purchase_invoice_cancel":
 { Args: { "p_company_id": string,"p_invoice_id": string,"p_reason": string }; Returns: Json
                            },
@@ -5185,6 +5200,9 @@ isOneToOne: false
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_trial_balance":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
+"report_unallocated_import_expenses":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
 "report_undelivered_sales":
