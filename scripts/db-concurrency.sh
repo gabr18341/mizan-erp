@@ -2194,7 +2194,7 @@ echo "ok - 27: supplier payments from two sessions: two automatic payments of on
 HR_EMP=$("${P[@]}" -c "begin; $TCLAIMS select (public.employee_upsert('$TC', jsonb_build_object('full_name','موظف التزامن','branch_id','$TB','hired_on','2020-01-01')) ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || fail "28 employee"
 HR_LT=$("${P[@]}" -c "insert into public.leave_types (company_id, code, name_ar, annual_days) values ('$TC', 'ONEDAY', 'يوم واحد', 1) returning id" | grep -E '^[0-9a-f-]{36}$') || fail "28 leave type"
 hr_leave_e() { echo "public.attendance_record('$TC', jsonb_build_array(jsonb_build_object('employee_id','$HR_EMP','day','$1','status','leave','leave_type_id','$HR_LT')))"; }
-hr_adv_e() { echo "public.advance_create('$TC', jsonb_build_object('request_id','$1','employee_id','$HR_EMP','amount',$2,'installments',2,'start_month',to_char(now() + interval '1 month','YYYY-MM'),'cash_account_id','$RC_BOX'))"; }
+hr_adv_e() { echo "public.advance_create('$TC', jsonb_build_object('request_id','$1','employee_id','$HR_EMP','amount',$2,'installments',2,'start_month',to_char((now() at time zone 'Africa/Khartoum') + interval '1 month','YYYY-MM'),'cash_account_id','$RC_BOX'))"; }
 hr_ties() {
   bad=$("${P[@]}" -c "select count(*) from public.vouchers v where v.company_id = '$TC' and v.status = 'posted'
                        and (select count(*) from public.journal_entries e where e.company_id = v.company_id and e.source_type = 'voucher' and e.source_id = v.id) <> 1")
@@ -2318,7 +2318,7 @@ pr_two() { # pause source_type, expr1 (paused session), expr2 (0.4 s later); bot
   "${P[@]}" -c "begin; $TCLAIMS select ($3)::text; commit;" >"$T/t2.out" 2>"$T/t2.err" & p2=$!
   wait $p1; r1=$?; wait $p2; r2=$?
 }
-pr_adv() { "${P[@]}" -c "begin; $TCLAIMS select (public.advance_create('$TC', jsonb_build_object('request_id',gen_random_uuid(),'employee_id','$HR_EMP','amount',300,'installments',1,'start_month',to_char(now() + interval '1 month','YYYY-MM'),'cash_account_id','$RC_BOX')) ->> 'voucher_id'); commit;" | grep -E '^[0-9a-f-]{36}$'; }
+pr_adv() { "${P[@]}" -c "begin; $TCLAIMS select (public.advance_create('$TC', jsonb_build_object('request_id',gen_random_uuid(),'employee_id','$HR_EMP','amount',300,'installments',1,'start_month',to_char((now() at time zone 'Africa/Khartoum') + interval '1 month','YYYY-MM'),'cash_account_id','$RC_BOX')) ->> 'voucher_id'); commit;" | grep -E '^[0-9a-f-]{36}$'; }
 pr_cor() { # a correction of the last month's run with a bonus: a draft whose approve posts an entry
   local c; c=$("${P[@]}" -c "begin; $TCLAIMS select (public.payroll_run_correct('$TC', '$PR_R1', 'تصحيح') ->> 'id'); commit;" | grep -E '^[0-9a-f-]{36}$') || return 1
   "${P[@]}" -c "begin; $TCLAIMS select public.payroll_line_adjust('$TC', (select id from public.payroll_lines where run_id = '$c' and employee_id = '$HR_EMP'), jsonb_build_object('kind','bonus','amount',100,'reason','حافز')); commit;" >/dev/null || return 1
@@ -2589,7 +2589,7 @@ begin
     ('sales_invoice_save_draft', 'public.sales_invoices', 'notes', jsonb_build_object('warehouse_id', wh, 'lines', jsonb_build_array(jsonb_build_object('item_id', i, 'item_unit_id', iu, 'qty', '1', 'unit_price', '5')))),
     ('purchase_invoice_save_draft', 'public.purchase_invoices', 'notes', jsonb_build_object('warehouse_id', wh, 'supplier_id', sup, 'lines', jsonb_build_array(jsonb_build_object('item_id', i, 'unit_id', u, 'qty', '1', 'unit_cost', '5')))),
     ('voucher_save_draft', 'public.vouchers', 'notes', jsonb_build_object('type', 'payment', 'cash_account_id', box, 'counter_account_id', acc[1], 'amount', 5)),
-    ('journal_save_draft', 'public.journal_entries', 'description', jsonb_build_object('branch_id', m, 'entry_date', to_char(now(), 'YYYY-MM-DD'), 'lines', jsonb_build_array(jsonb_build_object('account_id', acc[1], 'debit', 5), jsonb_build_object('account_id', acc[2], 'credit', 5))))) t(fn, tbl, txt, p)
+    ('journal_save_draft', 'public.journal_entries', 'description', jsonb_build_object('branch_id', m, 'entry_date', to_char(now() at time zone 'Africa/Khartoum', 'YYYY-MM-DD'), 'lines', jsonb_build_array(jsonb_build_object('account_id', acc[1], 'debit', 5), jsonb_build_object('account_id', acc[2], 'credit', 5))))) t(fn, tbl, txt, p)
   loop
     execute format('select public.%I(%L, %L::jsonb)', x.fn, c, x.p) into v_d;
     insert into public.zz_ver (c, owner, colleague, fn, tbl, txt, id, ver, p) values (c, v_o, v_p, x.fn, x.tbl, x.txt, (v_d ->> 'id')::uuid, v_d ->> 'updated_at', x.p);
@@ -2656,10 +2656,10 @@ begin
   elsif p_kind = 'voucher2' then
     v := public.voucher_save_draft(z.c, jsonb_build_object('type', 'expense', 'cash_account_id', z.box2, 'amount', p_amount, 'category_account_id', z.ex));
   elsif p_kind = 'entry2' then
-    v := public.journal_save_draft(z.c, jsonb_build_object('branch_id', z.m, 'entry_date', to_char(now(), 'YYYY-MM-DD'), 'lines', jsonb_build_array(
+    v := public.journal_save_draft(z.c, jsonb_build_object('branch_id', z.m, 'entry_date', to_char(now() at time zone 'Africa/Khartoum', 'YYYY-MM-DD'), 'lines', jsonb_build_array(
       jsonb_build_object('account_id', z.ex, 'debit', p_amount), jsonb_build_object('account_id', z.acc2, 'branch_id', z.b2, 'credit', p_amount))));
   else   -- both12, both21: over the two boxes, headed on the branch of the first
-    v := public.journal_save_draft(z.c, jsonb_build_object('branch_id', case p_kind when 'both12' then z.m else z.b2 end, 'entry_date', to_char(now(), 'YYYY-MM-DD'), 'lines', jsonb_build_array(
+    v := public.journal_save_draft(z.c, jsonb_build_object('branch_id', case p_kind when 'both12' then z.m else z.b2 end, 'entry_date', to_char(now() at time zone 'Africa/Khartoum', 'YYYY-MM-DD'), 'lines', jsonb_build_array(
       jsonb_build_object('account_id', case p_kind when 'both12' then z.acc1 else z.acc2 end, 'branch_id', case p_kind when 'both12' then z.m else z.b2 end, 'credit', p_amount),
       jsonb_build_object('account_id', case p_kind when 'both12' then z.acc2 else z.acc1 end, 'branch_id', case p_kind when 'both12' then z.b2 else z.m end, 'credit', p_amount),
       jsonb_build_object('account_id', z.ex, 'debit', 2 * p_amount))));
@@ -2675,7 +2675,7 @@ begin
   select p_to - coalesce(sum(debit - credit), 0) into d from public.journal_lines where company_id = z.c and account_id = a;
   if d = 0 then return; end if;
   perform set_config('request.jwt.claims', jsonb_build_object('sub', z.o, 'role', 'authenticated')::text, true);
-  perform private.post_journal(z.c, b, now()::date, 'fixture', gen_random_uuid(), 'x', jsonb_build_array(
+  perform private.post_journal(z.c, b, (now() at time zone 'Africa/Khartoum')::date, 'fixture', gen_random_uuid(), 'x', jsonb_build_array(
     jsonb_build_object('account_id', a, case when d > 0 then 'debit' else 'credit' end, abs(d)), jsonb_build_object('account_id', z.cap, case when d > 0 then 'credit' else 'debit' end, abs(d))));
 end $$;
 SQL

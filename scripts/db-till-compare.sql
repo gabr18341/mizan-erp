@@ -16,6 +16,7 @@ begin
   perform setseed(0.14);
   foreach h in array array['1', '2'] loop
     r := tests.pos_new('till' || h || '@x.test'); c := tests.tr_k(r, 'company'); docs := '[]';
+    perform tests.dd_cover(c, tests.dd_today() - 3);   -- early in January three days back is a day of the year before
     perform tests.stk_neg_off(c, case h when '1' then 'true' else 'false' end);
     for j in 1..2 loop
       b := tests.stk_batch(c, tests.tr_k(r, 't'), 'B' || j, make_date(2090 + j, 1, 1)); perform tests.tr_stock(r, 'w', 't', 15, 7 + j, b);

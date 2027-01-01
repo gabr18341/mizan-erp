@@ -5,7 +5,7 @@ returns jsonb language plpgsql as $$
 declare r jsonb := tests.po_new(p_email); c uuid := tests.tr_k(r, 'company');
 begin
   r := r || jsonb_build_object('x', tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'X1'), 'y', tests.stk_item(c, tests.tr_k(r, 'user'), tests.tr_k(r, 'piece'), 'Y1', true));
-  perform tests.as_postgres();
+  perform tests.dd_cover(c, tests.dd_pd());   -- the year before too: the tests date documents some days back, in January as well
   return r;
 end $$;
 -- the purchase of the examples: x 10 at 100 (the invoice's warehouse), x 5 at 130 and y 3 at 50 (batch B1) into `w2`; carriage 180 on the supplier

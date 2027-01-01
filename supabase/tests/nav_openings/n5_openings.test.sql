@@ -226,14 +226,14 @@ begin
   g := tests.rcp_aging(r, 'user', jsonb_build_object('customer_id', v_free));
   return next is(array[(g -> 'rows' -> 0 ->> 'not_due')::numeric, (g -> 'rows' -> 0 ->> 'overdue')::numeric], array[700, 0]::numeric[],
                  'aging agrees: all not due, nothing overdue');
-  -- O39, SDG: an opening of 1000 (due od + 30) and a newer credit invoice of 300 (today + 30)
-  perform tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'n', '[{"amount": 1000}]'::jsonb));
+  -- O39, SDG: an opening of 1000 (due od + 29) and a newer credit invoice of 300 (today + 30): the opening is the older on 1 January too, when today = od
+  perform tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'n', jsonb_build_array(jsonb_build_object('amount', 1000, 'due_date', od + 29))));
   v_inv := tests.rcp_inv(r, tests.tr_k(r, 'n'), 300);
   rc := tests.rcp_post(r, 'user', tests.rcp_pl(r, tests.tr_k(r, 'n'), 500));
   perform tests.as_postgres();
   v_idate := (select invoice_date from public.sales_invoices where id = v_inv);
   return next is(jsonb_array_length(rc -> 'allocations') || ':' || trim_scale((rc ->> 'unallocated')::numeric), '0:500', 'an automatic receipt of 500 pays the older opening (on account)');
-  return next is(tests.n5o_items(r, 'n'), 'debit:' || (od + 30) || ':1000:500 invoice:' || (v_idate + 30) || ':300:300',
+  return next is(tests.n5o_items(r, 'n'), 'debit:' || (od + 29) || ':1000:500 invoice:' || (v_idate + 30) || ':300:300',
                  '... the opening owes 500, the newer invoice is untouched');
   rc := tests.rcp_post(r, 'user', tests.rcp_pl(r, tests.tr_k(r, 'n'), 800));
   return next is((rc -> 'allocations' -> 0 ->> 'invoice_id') || ':' || trim_scale((rc -> 'allocations' -> 0 ->> 'amount')::numeric) || ':' || trim_scale((rc ->> 'unallocated')::numeric),
