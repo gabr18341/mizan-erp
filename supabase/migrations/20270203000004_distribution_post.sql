@@ -162,6 +162,8 @@ begin
     elsif v_d.request_hash <> v_hash then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = '{"errors": [{"field": "request_id", "code": "conflict"}]}';
     end if;
+  elsif exists (select 1 from private.expense_distributions d where d.company_id = p_company_id and d.cancel_request_id = v_req) then       -- the id of an earlier cancel
+    raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = '{"errors": [{"field": "request_id", "code": "conflict"}]}';
   else
     -- -------------------------------------------------------------- the other locks
     select * into v_inv from public.purchase_invoices i where i.company_id = p_company_id and i.id = v_inv.id for update;

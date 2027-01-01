@@ -1,5 +1,5 @@
 -- T013 PR 4a: who may, what he sees, the log, the report.
---   dsw_01 rights and branches of every call      dsw_02 the storekeeper      dsw_03 what is hidden of another branch      dsw_04 the log      dsw_07 a subscription that ended      (dsw_05, 06, 08: t13_distribution_days)
+--   dsw_01 rights and branches of every call      dsw_02 the storekeeper      dsw_03 what is hidden of another branch      dsw_04 the log      dsw_07 a subscription that ended      dsw_09 the cost view alone      (dsw_05, 06, 08: t13_distribution_days)
 -- a member: its user under the key p_k
 create or replace function tests.dsw_add(r jsonb, p_k text, p_role text, p_branch text default null) returns jsonb language plpgsql as $$
 declare u uuid; begin perform tests.as_postgres(); u := tests.create_user(p_k || '.' || (r ->> 'company') || '@x.test');
@@ -79,6 +79,7 @@ begin
   return next is((select new_data - 'distribution_id' from audit.log where company_id = c and action = 'expense_distribution_cancel'), jsonb_build_object('invoice_number', inv, 'date', tests.dd_today(), 'amount', 7919.50, 'transit', 0.00, 'inventory', 7919.50, 'cogs', 0.00, 'loss', 0.00, 'reason', 'سبب التعديل', 'replaced_by', b -> 'number'), 'the cancel''s event');
   return next is((select new_data ->> 'amount' from audit.log where company_id = c and action = 'expense_distribution_cancel'), '7919.50', 'amounts with two decimals');
   perform tests.dst_cancel(r, (b ->> 'id')::uuid, 'user', 'سبب الإلغاء'); perform tests.rca_cut(c, 10);
+  return next is((select jsonb_agg(new_data - 'distribution_id') from audit.log where company_id = c and action = 'expense_distribution_cancel' and document_number = b ->> 'number'), jsonb_build_array(jsonb_build_object('invoice_number', inv, 'date', tests.dd_today(), 'amount', 6841.00, 'transit', 0.00, 'inventory', 6841.00, 'cogs', 0.00, 'loss', 0.00, 'reason', 'سبب الإلغاء')), 'a plain cancel''s event');
   return next is((select string_agg(distinct table_name, ',') from audit.log where company_id = c and action like 'expense_distribution_%'), 'purchase_invoices', 'on the invoice');
   return next is((select count(*)::int from audit.log where table_name like 'expense_distribution%'), 0, 'the three tables leave no row of their own');
   rd := tests.aud_reader(c, 'dsw04r@x.test', array['inventory.cost.view']);
@@ -90,6 +91,16 @@ begin
   end loop;
   return next is(((select count(*)::int from tests.aud_walk(o, c, '{"view": "operations", "number": "EXD-"}')) > 0, (select count(*)::int from tests.aud_walk(rd, c, '{"view": "operations", "number": "EXD-"}'))), (true, 0), 'nor by searching for the number');
   return next is((select count(*)::int from tests.aud_walk(o, c, jsonb_build_object('view', 'operations', 'number', b ->> 'number')) x where x ->> 'action' = 'expense_distribution_post'), 1, 'an edit is one operation, led by the new number');
+end $$;
+
+create or replace function tests.test_dsw_09_the_cost_view_alone()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.dsw_add(tests.dst_co('dsw09@x.test'), 'cv', 'cashier'); v uuid := tests.dsr_ship(r); e uuid := tests.dst_exp(r, '5121', 100); d uuid := tests.dst_new(r, v, jsonb_build_array(jsonb_build_array(e, 40, 'value'))); q record;
+begin
+  insert into public.company_role_overrides (company_id, role_code, permission, granted) values (tests.tr_k(r, 'company'), 'cashier', 'inventory.cost.view', true);
+  for q in select * from tests.dsw_all(r, v, d, (select entry_id from public.journal_lines where id = e), e) loop
+    return next is((tests.dst_call(r, 'cv', q.sql) ->> 'code', tests.dst_call(r, 'cv', q.sql) #>> '{detail,permission}' = 'inventory.cost.view'), ('INSUFFICIENT_PERMISSION'::text, false), q.what || ': who sees costs but neither buys nor closes the year');
+  end loop;
 end $$;
 
 create or replace function tests.test_dsw_07_read_only()

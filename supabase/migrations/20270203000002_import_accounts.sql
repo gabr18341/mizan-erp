@@ -41,6 +41,10 @@ begin
     if exists (select 1 from public.accounts a where a.company_id = new.company_id and a.id = new.account_id and a.import_basis is not null) then
       raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = '{"errors": [{"field": "account_id", "code": "cost_account_type"}]}';
     end if;
+  elsif tg_table_name = 'pay_components' then       -- salaries are never an import expense
+    if exists (select 1 from public.accounts a where a.company_id = new.company_id and a.id = new.expense_account_id and a.import_basis is not null) then
+      raise exception using errcode = 'P0001', message = 'VALIDATION_FAILED', detail = '{"errors": [{"field": "expense_account_id", "code": "import_account"}]}';
+    end if;
   elsif tg_op = 'INSERT' then
     new.import_basis := (select t.import_basis from private.coa_templates t where t.code = new.code and t.name_ar = new.name_ar limit 1);
   elsif not new.is_active or new.is_group or new.type <> 'expense' or new.system_key is not null or new.is_control or new.currency <> 'SDG' then
@@ -53,6 +57,7 @@ create trigger import_account_basis before insert on public.accounts for each ro
   when (new.import_basis is null and new.is_cost_sensitive and new.type = 'expense' and not new.is_group and new.code ~ '^512[0-9]$') execute function private.import_account_guard();
 create trigger import_account_guard before update on public.accounts for each row when (new.import_basis is not null) execute function private.import_account_guard();
 create trigger import_account_guard before insert or update on public.account_mappings for each row execute function private.import_account_guard();
+create trigger import_account_guard before insert or update of expense_account_id on public.pay_components for each row when (new.expense_account_id is not null) execute function private.import_account_guard();
 
 -- ================================================================ existing companies
 -- ==== BEGIN BACKFILL T13-512 ====
