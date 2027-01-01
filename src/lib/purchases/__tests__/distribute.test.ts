@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import type { ShareLine } from "@/types/distributions";
-import { carried, shareOut } from "../distribute";
+import { carried, shareOut, requestsOf } from "../distribute";
 
 const line = (id: string, u: string, ordered: string, net: string, weight: string | null = null): ShareLine => ({ id, itemName: id, unitName: "", factor: "1", qty: ordered, ordered, u, net, weight, before: "0" });
 const text = (m: ReturnType<typeof shareOut>) => (typeof m === "string" ? m : [...m.values()].map((v) => unitsToFixed(v, 2)).join(","));
@@ -44,4 +44,9 @@ describe("what a line still carries of a distribution", () => {
     expect(carried(s, { open: q(2), received: q(10), returned: q(0), transit: c("20"), arrived: c("100") })).toBe(c("120"));
     expect(carried(s, { open: q(2), received: q(10), returned: q(2), transit: c("20"), arrived: c("80") })).toBe(c("100"));
   });
+});
+
+it("an edit's request is answered by the distribution it made, in any order of the rows; a cancel's by the one it cancelled", () => {
+  const rows = [{ number: "EXD-2", requests: ["edit", "cancel"] }, { number: "EXD-1", requests: ["first", "edit"] }];
+  for (const r of [rows, [...rows].reverse()]) expect(requestsOf(r)).toEqual({ first: "EXD-1", edit: "EXD-2", cancel: "EXD-2" });
 });

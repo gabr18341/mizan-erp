@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
+import { requestsOf } from "@/lib/purchases/distribute";
 import type { DistributionRow, DistributionSource } from "@/types/distributions";
 import type { PurchaseInvoiceDetail } from "@/types/purchases";
 import { DistributeButton, ImportButton } from "./DistributeButtons";
@@ -32,7 +33,7 @@ export async function DistributionsSection({ companyId, branch, rows, invoiceId,
   const en = locale === "en";
   const standing = rows.filter((r) => r.status === "posted");
   if (rows.length === 0 && !canAct && !isImport) return null;
-  const at = { companyId, userId, invoiceId, ...(note ? { noteId: note.id } : {}), known: Object.fromEntries(rows.flatMap((r) => r.requests.map((x) => [x, r.number]))) };
+  const at = { companyId, userId, invoiceId, ...(note ? { noteId: note.id } : {}), known: requestsOf(rows) };
   const source = (s: DistributionSource) => {
     if (s.hidden) return <>{t("otherBranch")} · <bdi dir="ltr">{money(s.amount)}</bdi></>;
     const href = expenseHref(companyId, s, opens), number = <bdi dir="ltr">{s.number}</bdi>;

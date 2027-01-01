@@ -39,3 +39,7 @@ export function carried(s: { amount: bigint; live: bigint; returnedThen: bigint 
   const rest = now.received === s.returnedThen ? ZERO : roundDiv((s.amount - p) * (now.received - now.returned), now.received - s.returnedThen);
   return p + min(rest, now.arrived);
 }
+
+/** Each request with the number it is answered by: of an edit, which cancels one and makes another by one request, the one it made. `requests[0]` is what made the row. */
+export const requestsOf = (rows: { number: string; requests: string[] }[]): Record<string, string> =>
+  Object.fromEntries([...rows.flatMap((r) => r.requests.slice(1).map((x) => [x, r.number])), ...rows.flatMap((r) => r.requests.slice(0, 1).map((x) => [x, r.number]))]);
