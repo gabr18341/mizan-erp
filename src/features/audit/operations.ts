@@ -138,7 +138,7 @@ const RULES: Record<string, EventRule> = {
   purchase_invoice_post: { tail: ["supplierFrom", "supplier_id"], facts: [["total", "total", "money"], ["balance_due", "balance_due", "money"]] },
   purchase_invoice_cancel: { facts: [REASON] },
   purchase_return_post: { tail: ["supplier", "supplier_id"], facts: [["total", "total", "money"]] },
-  purchase_claim_post: { facts: [["invoice_number", "invoice_number", "ltr"], ["amount_before_tax", "amount", "money"]] },
+  purchase_claim_post: { facts: [["invoice_number", "invoice_number", "ltr"], ["amount_before_tax", "amount", "money"], ["freight", "freight_amount", "money"]] },
   purchase_claim_settle: { facts: [["invoice_number", "invoice_number", "ltr"], ["outcome", "outcome", "state"], ["amount_before_tax", "amount", "money"], ["credit_note", "credit_note", "ltr"]] },
   purchase_claim_cancel: { facts: [["invoice_number", "invoice_number", "ltr"], REASON] },
   purchase_claim_settlement_cancel: { facts: [["invoice_number", "invoice_number", "ltr"], ["outcome", "outcome", "state"], ["amount_before_tax", "amount", "money"], REASON] },

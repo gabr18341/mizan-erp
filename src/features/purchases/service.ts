@@ -127,6 +127,7 @@ export function returnPayload(i: Omit<ReturnInput, "companyId" | "requestId">): 
 export function claimPayload(i: Omit<ClaimInput, "companyId">): Json {
   return compact({
     request_id: i.requestId, invoice_id: i.invoiceId, claim_date: i.claimDate, notes: i.notes, outcome: i.outcome, supplier_ref: i.outcome === "open" ? undefined : i.supplierRef,
+    includes_expenses: i.includesExpenses,
     lines: i.lines.map((l) => ({ invoice_line_id: l.invoiceLineId, unit_id: l.unitId, qty: Number(l.qty), reason: l.reason })),
   });
 }
@@ -195,6 +196,7 @@ export const purchasesService = {
     return { ...list, open };
   },
   claim: repo.claim,
+  claimBasis: repo.claimBasis,
   payments: repo.payments,
   payment: repo.payment,
   companyZone: repo.companyZone,

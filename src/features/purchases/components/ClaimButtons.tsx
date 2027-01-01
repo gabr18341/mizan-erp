@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Actions, Stack } from "@/components/ui/layout";
 import { lazyRetry } from "@/components/ui/lazy-retry";
 import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
-import type { ClaimableLine, ClaimRow } from "@/types/claims";
+import type { ClaimableLine, ClaimImport, ClaimRow } from "@/types/claims";
 import type { Currency } from "@/types/purchases";
 import { MaybeRecorded, useClaimRequests } from "./KeptRequests";
 
@@ -21,7 +21,7 @@ const Settle = lazyRetry(() => load().then((m) => m.SettleDialog));
 const Undo = lazyRetry(() => load().then((m) => m.UndoDialog));
 
 /** «أغلق الباقي» on a purchase received by notes: what will not come is claimed from the supplier (T013 PR 3). It is on the page though nothing is left, for a request that may have closed the rest. */
-export function CloseRestButton({ companyId, userId, invoice, lines, known }: { companyId: string; /** who is signed in: whose requests are kept */ userId: string | null; invoice: { id: string; currency: Currency }; lines: ClaimableLine[];
+export function CloseRestButton({ companyId, userId, invoice, lines, known }: { companyId: string; /** who is signed in: whose requests are kept */ userId: string | null; invoice: { id: string; currency: Currency; /** of an import */ importOf?: ClaimImport }; lines: ClaimableLine[];
   /** the requests its claims were made by, each with the claim's number */ known: Record<string, string> }) {
   const t = useTranslations("purchases.claims");
   const { refresh, settling } = useSettledRefresh();

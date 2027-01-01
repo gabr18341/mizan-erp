@@ -33,6 +33,8 @@ export async function ReturnView({ companyId, branch, doc, letterhead }: {
   const en = locale === "en";
   const pm = moneyOn(en);
   const cur = doc.currency;
+  // a claim's credit note that holds freight says both parts, in its own currency alone: this page is printed for the supplier
+  const parts = doc.freightAmount ? [{ term: t("goodsValue"), amount: doc.subtotal - doc.freightAmount }, { term: t("freightValue"), amount: doc.freightAmount }].map((p) => ({ ...p, amount: p.amount.toFixed(2) })) : [];
   const words = await amountWords(doc.total, cur);
   const shown = doc.lines.map((l) => ({ ...l, shown: returnLineShown({ qty: l.qty, unit_cost: l.unitCost, line_total: l.lineTotal, tax_amount: l.taxAmount }) }));
   return (
@@ -48,6 +50,7 @@ export async function ReturnView({ companyId, branch, doc, letterhead }: {
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(doc.returnDate)}</bdi> },
         { label: t("invoice"), icon: "receipt", value: doc.originalInvoiceId ? <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${doc.originalInvoiceId}`, branch)}><bdi dir="ltr">{doc.originalNumber ?? ""}</bdi></Link> : "—" },
         ...(doc.claim ? [{ label: t("claim"), icon: "clipboard" as const, value: <Link href={hrefWithBranch(`/${companyId}/purchases/claims/${doc.claim.id}`, branch)}><bdi dir="ltr">{doc.claim.number}</bdi></Link> }] : []),
+        ...parts.map((p) => ({ label: p.term, icon: "info" as const, value: <bdi dir="ltr">{money(p.amount, cur)}</bdi> })),
         { label: t("total"), icon: "wallet", value: <bdi dir="ltr" data-testid="return-total">{money(doc.total, cur)}</bdi> },
         ...(doc.warehouseName ? [{ label: t("warehouse"), icon: "warehouse" as const, value: <bdi>{doc.warehouseName}</bdi> }] : []),
         ...(doc.supplierRef ? [{ label: t("supplierRef"), icon: "info" as const, value: <bdi dir="ltr">{doc.supplierRef}</bdi> }] : []),
@@ -85,6 +88,7 @@ export async function ReturnView({ companyId, branch, doc, letterhead }: {
         status={doc.cancelled ? { label: t("cancelled"), tone: "void" } : { label: t("posted"), tone: "ok" }}
         totals={[
           ...(doc.subtotal !== doc.total ? [{ term: ti("subtotal"), value: <bdi dir="ltr">{pm(doc.subtotal, cur)}</bdi> }] : []),
+          ...parts.map((p) => ({ term: p.term, value: <bdi dir="ltr">{pm(p.amount, cur)}</bdi> })),
           ...(doc.discountTotal ? [{ term: ti("discountTotal"), value: <bdi dir="ltr">{pm(doc.discountTotal, cur)}</bdi> }] : []),
           ...(doc.taxTotal ? [{ term: t("tax"), value: <bdi dir="ltr">{pm(doc.taxTotal, cur)}</bdi> }] : []),
           { term: t("total"), value: <bdi dir="ltr">{pm(doc.total, cur)}</bdi>, grand: true },

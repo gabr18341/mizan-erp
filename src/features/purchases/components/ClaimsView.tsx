@@ -85,16 +85,17 @@ export async function ClaimView({ companyId, userId, branch, claim, items, canAc
         { label: t("invoice"), icon: "receipt", value: <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${claim.invoiceId}`, branch)}><bdi dir="ltr">{claim.invoiceNumber ?? "—"}</bdi></Link> },
         { label: t("date"), icon: "calendar", value: <bdi dir="ltr">{day(claim.date)}</bdi>, hint: claim.status === "open" ? t("days", { count: claimAge(claim.date, today) }) : undefined },
         { label: t(taxed ? "amountNet" : "amount"), icon: "wallet", value: <bdi dir="ltr" data-testid="claim-amount">{money(claim.amount, cur)}</bdi>, hint: taxed ? t("plusTax", { tax: money(claim.tax, cur) }) : undefined },
+        ...(claim.freight > 0 ? [{ label: t("freightPart"), icon: "truck" as const, value: <bdi dir="ltr" data-testid="claim-freight">{money(claim.freight, cur)}</bdi>, hint: t("freightRate") }] : []),
         ...(claim.status === "cancelled" ? [] : [{ label: t(taxed ? "openNet" : "open"), icon: "clock" as const, hint: claim.openTax > 0 ? t("plusTax", { tax: money(claim.openTax, cur) }) : undefined, value: <bdi dir="ltr" data-testid="claim-open">{money(claim.open, cur)}</bdi>, tone: claim.open > 0 ? "warn" as const : undefined }]),
       ]} />
       <Stack>
         <Heading>{t("lines")}</Heading>
-        <DataTable label={t("lines")} rows={claim.lines} rowKey={(l) => String(l.lineNo)} columns={[
-          { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.itemName}</bdi> },
-          { key: "qty", header: t("qty"), kind: "num", cell: (l) => <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> },
-          { key: "reason", header: t("reason"), cell: (l) => t(`reasonName.${l.reason}`) },
-          { key: "net", header: t(taxed ? "amountNet" : "amount"), kind: "num", cell: (l) => <bdi dir="ltr">{money(l.net, cur)}</bdi> },
-          { key: "tax", header: t("tax"), kind: "num", hidden: !taxed, cell: (l) => <bdi dir="ltr">{money(l.tax, cur)}</bdi> },
+        <DataTable label={t("lines")} rows={claim.freight > 0 ? [...claim.lines, null] : claim.lines} rowKey={(l) => (l ? String(l.lineNo) : "freight")} columns={[
+          { key: "item", header: t("item"), kind: "name", cell: (l) => (l ? <bdi>{l.itemName}</bdi> : t("freightLine")) },
+          { key: "qty", header: t("qty"), kind: "num", cell: (l) => (l ? <bdi dir="ltr">{`${qty(l.qty)} ${l.unitName}`}</bdi> : "—") },
+          { key: "reason", header: t("reason"), cell: (l) => (l ? t(`reasonName.${l.reason}`) : "—") },
+          { key: "net", header: t(taxed ? "amountNet" : "amount"), kind: "num", cell: (l) => <bdi dir="ltr">{money(l ? l.net : claim.freight, cur)}</bdi> },
+          { key: "tax", header: t("tax"), kind: "num", hidden: !taxed, cell: (l) => <bdi dir="ltr">{money(l?.tax ?? 0, cur)}</bdi> },
         ]} />
       </Stack>
       <Stack>
@@ -105,6 +106,7 @@ export async function ClaimView({ companyId, userId, branch, claim, items, canAc
             { key: "date", header: t("date"), cell: (s) => <bdi dir="ltr">{day(s.date)}</bdi> },
             { key: "amount", header: t(taxed ? "amountNet" : "amount"), kind: "num", cell: (s) => <bdi dir="ltr">{money(s.amount, cur)}</bdi> },
             { key: "tax", header: t("tax"), kind: "num", hidden: !taxed, cell: (s) => <bdi dir="ltr">{money(s.tax, cur)}</bdi> },
+            { key: "freight", header: t("freightOf"), kind: "num", hidden: !claim.settlements.some((s) => s.freight > 0), cell: (s) => <bdi dir="ltr">{money(s.freight, cur)}</bdi> },
             { key: "note", header: t("creditNote"), cell: (s) => (s.returnId && s.returnNumber ? <Link href={hrefWithBranch(`/${companyId}/purchases/returns/${s.returnId}`, branch)}><bdi dir="ltr">{s.returnNumber}</bdi></Link> : "—") },
             { key: "ref", header: t("supplierRef"), hidden: !claim.settlements.some((s) => s.supplierRef), cell: (s) => (s.supplierRef ? <bdi dir="ltr">{s.supplierRef}</bdi> : "—") },
           ]} />
