@@ -102,7 +102,8 @@ Nothing is rewritten: no allocation, voucher or entry changes.
 
 - **The party still owes something:** the list now shows the opening as the one being paid, and the next payment goes where the list says. Nothing to do. Such a row may leave P3 by itself.
 - **The party owes nothing and its invoice is still open on its page** (`tied = true`, `party_owes = 0`): it stays so. The books are right; only that page is not. If the owner wants it put right, cancel the LAST payment of
-  that party on its own page and record it again with the same date, box and amount: it then allocates to the invoice. Tried on a local copy. Cancelling writes a reversal entry, so it is the owner's choice, case by case,
+  that party on its own page and record it again with the same date, box and amount: it then allocates to the invoice. Tried on a local copy, for a customer with two receipts; with
+  more payments after the tie, look at the case first. Cancelling writes a reversal entry, so it is the owner's choice, case by case,
   and not for a closed period.
 
 ## 5. Known limits and rollback
