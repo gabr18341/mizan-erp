@@ -66,7 +66,7 @@ revoke execute on function private.purchase_goods_lock(uuid, uuid) from public, 
 -- ================================================================ public.expense_distribution_post
 create function public.expense_distribution_post(p_company_id uuid, p_distribution jsonb)
 returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql security definer set search_path = '' set jit = off      -- compiling it took longer than running it
 as $$
 declare
   c_uuid constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
@@ -271,8 +271,8 @@ begin
     if v_errors = '[]' then
       select coalesce(jsonb_agg(jsonb_build_object('field', 'sources', 'line', q.n, 'code', 'exceeds_balance', 'account', q.code, 'balance', greatest(trim_scale(q.least), 0)) order by q.n), '[]'::jsonb) into v_errors
         from (select g.*, (select min(b.b) from (select sum(sum(l.debit - l.credit)) over (order by l.entry_date) as b, l.entry_date as at, lead(l.entry_date) over (order by l.entry_date) as nx
-        from public.journal_lines l join public.journal_entries x on x.company_id = l.company_id and x.id = l.entry_id
-        where l.company_id = p_company_id and l.account_id = g.acc and l.branch_id = g.br and x.source_type <> 'year_close' group by l.entry_date) b where b.nx is null or b.nx > v_date)
+        from public.journal_lines l where l.company_id = p_company_id and l.account_id = g.acc and l.branch_id = g.br
+        and l.entry_id <> all (array(select x.id from public.journal_entries x where x.company_id = p_company_id and x.source_type = 'year_close' and x.status = 'posted')) group by l.entry_date) b where b.nx is null or b.nx > v_date)
         + coalesce((select sum(s.amount_base) from private.expense_distribution_sources s join public.journal_lines l on l.company_id = s.company_id and l.id = s.journal_line_id
         where s.company_id = p_company_id and s.distribution_id = v_old.id and l.account_id = g.acc and l.branch_id = g.br), 0) as least
         from (select (y ->> 'acc')::uuid as acc, (y ->> 'br')::uuid as br, y ->> 'code' as code, min((y ->> 'n')::int) as n, sum((y ->> 'amount')::numeric) as taken from jsonb_array_elements(v_src) y group by 1, 2, 3) g) q
@@ -346,7 +346,7 @@ grant execute on function public.expense_distribution_post(uuid, jsonb) to authe
 -- ================================================================ public.expense_distribution_cancel
 create function public.expense_distribution_cancel(p_company_id uuid, p_distribution_id uuid, p_reason text, p_request_id uuid)
 returns jsonb
-language plpgsql security definer set search_path = ''
+language plpgsql security definer set search_path = '' set jit = off      -- compiling it took longer than running it
 as $$
 declare
   v_reason text := nullif(btrim(p_reason, E' \t\r\n\u00a0'), '');

@@ -8,7 +8,7 @@ Owner/controller runbook for the five migrations of branch `t013/pr4a-distributi
 | `20270203000001_import_fields.sql` | `4ed0681bb3dfd58252e70af137f110f8` | `20270202000005` | `20270203000001` |
 | `20270203000002_import_accounts.sql` | `09be3e39c8888cc8390480b89f4e83f5` | `20270203000001` | `20270203000002` |
 | `20270203000003_distribution_tables.sql` | `b18a5c21d15c6fb5cbf8a99db5c59028` | `20270203000002` | `20270203000003` |
-| `20270203000004_distribution_post.sql` | `3f0daea0e84cf18131b7b48220ad28ce` | `20270203000003` | `20270203000004` |
+| `20270203000004_distribution_post.sql` | `cb2535b239b3fa6cf13ec8b7740e8358` | `20270203000003` | `20270203000004` |
 | `20270203000005_distribution_reads.sql` | `63544f8987ec3fd69480a42cdb1bcdf5` | `20270203000004` | `20270203000005` |
 
 **Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: 163 before, 168 after all five. This page supposes `20270202000005` (the tills at the turn of the year) is applied. Without it: 162 and 167,
@@ -92,8 +92,8 @@ select company_id, code, name_ar from public.accounts where code = '512';
 | after file 1 | 400 `5dd29311d30378609af48b376d5aa872` | 2060 `5ee9178aaffae02b0e3a35aa09ae94ce` | 434 `fb6189e2019f60954f427c990e6a76c0` |
 | after file 2 | 402 `e9a3283d959bf212a6287802d059dc79` | 2062 `88f942e87688776bd01cafce05a1ba3b` | 437 `7320433202b41b30e4a5298e7a10740a` |
 | after file 3 | 403 `7cfeb89c823321bcf2b94dbf44a85a22` | 2102 `637c4e5e39fe1bbbc7e05a084bfe516c` | 443 `67a0bcf988a59bfe9c9df7f3efe76bae` |
-| after file 4 | 407 `055cbd4e1e679095c2816f4c01168e8b` | the same | the same |
-| after all five | 409 `fee0587705444eb003258958e1b5058c` | the same | the same |
+| after file 4 | 407 `4b9557893840f8af7a5b2020dd67554f` | the same | the same |
+| after all five | 409 `3d4849307599406a2c685292f93b0fad` | the same | the same |
 
 ## 2. The apply (self-checking apply files)
 
