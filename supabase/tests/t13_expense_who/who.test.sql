@@ -1,5 +1,5 @@
 -- T013 PR 4b: who may, what he sees, the log.
---   exw_01 rights and branches      exw_02 the storekeeper and the cashier      exw_03 a payer who does not buy      exw_04 the log      exw_05 a subscription that ended
+--   exw_01 rights and branches      exw_02 the storekeeper and the cashier      exw_03 a payer who does not buy      exw_04 the log      exw_05 a subscription that ended      exw_06 a member of one branch
 create or replace function tests.test_exw_01_rights()
 returns setof text language plpgsql as $$
 declare r jsonb := tests.exp_who(tests.exp_who(tests.exp_boxb(tests.dst_co('exw01@x.test')), 'acc', 'accountant'), 'accb', 'accountant', 'b'); o jsonb := tests.dst_co('exw01o@x.test'); c uuid := tests.tr_k(r, 'company'); s uuid := tests.tr_k(r, 's2'); b jsonb; f text; q jsonb; k text; bill jsonb; paid jsonb;
@@ -74,4 +74,16 @@ declare r jsonb := tests.dst_co('exw05@x.test'); b jsonb := tests.exp_new(r, '51
 begin
   update public.companies set status = 'read_only' where id = tests.tr_k(r, 'company');
   return next is((tests.exp_err(r, tests.exp_pl(r, '5123', 10, tests.exp_to(r, tests.tr_k(r, 's1')))) ->> 'code', tests.exp_err(r, tests.exp_pl(r, '5123', 10, tests.exp_box(r, 'box'))) ->> 'code', tests.exp_cerr(r, tests.exp_id(b)) ->> 'code'), ('SUBSCRIPTION_READ_ONLY'::text, 'SUBSCRIPTION_READ_ONLY'::text, 'SUBSCRIPTION_READ_ONLY'::text), 'nothing is written after the subscription ended');
+end $$;
+
+-- the bill's page is one record: it is not narrowed by the shell's branch, so these rows alone decide who finds it
+create or replace function tests.test_exw_06_a_member_of_one_branch()
+returns setof text language plpgsql as $$
+declare r jsonb := tests.exp_who(tests.exp_who(tests.exp_boxb(tests.dst_co('exw06@x.test')), 'acc', 'accountant'), 'accb', 'accountant', 'b'); s uuid := tests.exp_sup(r, 'وكيل'); a jsonb; b jsonb; u text; n text; o text := '';
+begin
+  a := tests.exp_new(r, '5123', 300, tests.exp_to(r, s)); b := tests.exp_new(r, '5123', 40, jsonb_build_object('type', 'supplier', 'supplier_id', s, 'branch_id', r ->> 'b'));
+  foreach u in array array['user', 'acc', 'accb'] loop
+    perform tests.as_user(tests.tr_k(r, u)); select string_agg(case id when tests.exp_id(a) then 'main' when tests.exp_id(b) then 'b' end, '+' order by amount desc) into n from public.purchase_expenses; perform tests.as_postgres(); o := o || u || ':' || coalesce(n, 'none') || ' ';
+  end loop;
+  return next is(o, 'user:main+b acc:main+b accb:b ', 'who reaches both branches reads both bills, a member of one branch that branch''s alone');
 end $$;
