@@ -156,7 +156,7 @@ export const accountingRepo = {
     const db = await createServerClient();
     const [accounts, boxes] = await Promise.all([
       db.from("accounts")
-        .select("id,parent_id,code,name_ar,name_en,type,is_group,currency,normal_balance,system_key,is_control,is_active")
+        .select("id,parent_id,code,name_ar,name_en,type,is_group,currency,normal_balance,system_key,is_control,is_active,import_basis")
         .eq("company_id", companyId).order("code"),
       db.from("cash_accounts").select("account_id").eq("company_id", companyId),
     ]);
@@ -176,6 +176,7 @@ export const accountingRepo = {
       systemKey: a.system_key,
       isControl: a.is_control,
       isActive: a.is_active,
+      importBasis: a.import_basis as AccountRow["importBasis"],
       isCashBox: boxIds.has(a.id),
     }));
   },

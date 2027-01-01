@@ -3,7 +3,7 @@
 // another's request. In the page's first load: what it says decides what may be sent. Without storage the dialogs work as they did, for as long as the page stands.
 import type { Store } from "@/lib/inventory/pending-receipt";
 
-export type ClaimPlace = { companyId: string; invoiceId: string; /** null: a claim that is not there yet */ claimId: string | null; what: "new" | "settle" | "answer" | "claim"; userId: string };
+export type ClaimPlace = { companyId: string; invoiceId: string; /** null: a claim that is not there yet */ claimId: string | null; what: "new" | "settle" | "answer" | "claim" | /** T013 PR 4a: a distribution (its id in claimId; null: not there yet) */ "expense" | "expenseEdit" | "expenseCancel"; userId: string };
 /** `body`: the request itself, which goes again as it was. `view`: what the dialog showed when it went. */
 export type PendingClaim = { body: { companyId: string; requestId: string }; view: unknown };
 

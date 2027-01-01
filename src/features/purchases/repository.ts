@@ -13,6 +13,8 @@ import { PURCHASE_INVOICES_EXPORT_CAP, SUPPLIERS_EXPORT_CAP } from "./export";
 import { partyShown } from "@/types/party";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import type { ClaimDetail, ClaimLine, ClaimList, ClaimRow, ClaimSettlement } from "@/types/claims";
+import { carried } from "@/lib/purchases/distribute";
+import type { Basis, DistributionRow, DistributionSource, EntryDistributions, OpenExpense, ShareLine, SourceBasis, UnallocatedReport } from "@/types/distributions";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, ReceivedBatch, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReceiptMode, ReceiptState, ReturnDetail,
   ReturnRow, StoredPurchase, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
@@ -157,6 +159,26 @@ async function invoiceRows(db: Db, companyId: string, opts: PurchaseInvoiceFilte
     createdAt: i.created_at, supplierTermsDays: sup.get(i.supplier_id)?.termsDays ?? null, receiptMode: i.receipt_mode as ReceiptMode, receipt: i.status === "posted" ? receiptOf(i.purchase_invoice_receipts) : null,
   }));
 }
+
+type DistributionData = {
+  id: string; number: string; status: string; distribution_date: string; amount: number; transit: number; inventory: number; cogs: number; loss: number; notes: string | null; invoice_id: string; invoice_number: string; created_at: string;
+  created_by: string | null; cancel_date: string | null; cancel_reason: string | null; cancelled_by: string | null; replaces: { number: string } | null; replaced_by: { number: string } | null; requests: (string | null)[];
+  sources: { line_no: number; amount: number; shares: { invoice_line_id: string; amount: number }[]; hidden?: true; journal_line_id: string; entry_id: string; number: string; date: string; source_type: string; source_id: string; code: string;
+    name_ar: string; name_en: string | null; description: string | null; basis: string; debit: number; remaining: number }[];
+};
+type UnallocatedData = { count: number; found: number; remaining: number; other: number; net: number; date_from: string | null; date_to: string; all_branches: boolean;
+  rows: { journal_line_id: string; entry_id: string; number: string; date: string; source_type: string; source_id: string; code: string; name_ar: string; name_en: string | null; basis: string; branch: string; description: string | null;
+    currency: string; amount_currency: number; amount: number; distributed: number; remaining: number; available: number; tax: number }[] };
+const distributionOf = (d: DistributionData): DistributionRow => ({
+  id: d.id, number: d.number, status: d.status as DistributionRow["status"], date: d.distribution_date, amount: n(d.amount), transit: n(d.transit), inventory: n(d.inventory), cogs: n(d.cogs), loss: n(d.loss), notes: d.notes, invoiceId: d.invoice_id,
+  invoiceNumber: d.invoice_number, createdAt: d.created_at, createdBy: d.created_by, cancelDate: d.cancel_date, cancelReason: d.cancel_reason, cancelledBy: d.cancelled_by, replaces: d.replaces?.number ?? null, replacedBy: d.replaced_by?.number ?? null,
+  requests: uniq(d.requests),
+  sources: d.sources.map((s): DistributionSource => {
+    const common = { lineNo: s.line_no, amount: n(s.amount), shares: s.shares.map((h) => ({ invoiceLineId: h.invoice_line_id, amount: n(h.amount) })) };
+    return s.hidden ? { ...common, hidden: true } : { ...common, hidden: false, journalLineId: s.journal_line_id, entryId: s.entry_id, number: s.number, date: s.date, sourceType: s.source_type, sourceId: s.source_id, code: s.code, nameAr: s.name_ar,
+      nameEn: s.name_en, description: s.description, basis: s.basis as SourceBasis, debit: n(s.debit), remaining: n(s.remaining) };
+  }),
+});
 
 /** the claims one page shows */
 const CLAIMS_SHOWN = 200;
@@ -397,7 +419,7 @@ export const purchasesRepo = {
       exchangeRate: i.exchange_rate === null ? null : n(i.exchange_rate), notes: i.notes, subtotal: n(i.subtotal), discountTotal: n(i.discount_total), taxTotal: n(i.tax_total),
       extraCostsTotal: n(i.extra_costs_total), supplierExtraAmount: n(i.supplier_extra_amount), paidAmount: n(i.paid_amount), totalBase: i.total_base === null ? null : n(i.total_base), cancelReason: i.cancel_reason,
       createdBy: i.created_by, updatedAt: i.updated_at, receiptMode: i.receipt_mode as ReceiptMode, expectedArrivalDate: i.expected_arrival_date, receipt: receiptOf(state?.data),
-      draftPayments: draftPays, returnedBase, boxNames: Object.fromEntries((boxes.data ?? []).map((b) => [b.id, b.name])),
+      draftPayments: draftPays, returnedBase, importOf: { isImport: i.is_import ?? false, incoterm: i.incoterm ?? null, billOfLading: i.bill_of_lading ?? null, customsNo: i.customs_declaration_no ?? null }, boxNames: Object.fromEntries((boxes.data ?? []).map((b) => [b.id, b.name])),
       lines: ls.map((l) => ({
         id: l.id, lineNo: l.line_no, itemId: l.item_id, itemCode: items.get(l.item_id)?.code ?? "", itemName: items.get(l.item_id)?.name ?? "", unitId: l.unit_id,
         unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), factor: n(l.factor), baseQty: n(l.base_qty), unitCost: n(l.unit_cost), discount: n(l.discount),
@@ -538,6 +560,80 @@ export const purchasesRepo = {
       lines: ls.map((l) => ({ lineNo: l.line_no, itemName: items.get(l.item_id)?.name ?? "", unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), unitCost: n(l.unit_cost),
         taxAmount: n(l.tax_amount), lineTotal: n(l.line_total), batchNo: l.batch_id ? batches.get(l.batch_id) ?? null : null })),
     };
+  },
+
+  // ------------------------------------------------------------ import expenses and their distribution (T013 PR 4a)
+  setImport: (companyId: string, invoiceId: string, data: Json) => call((db) => db.rpc("purchase_import_set", { p_company_id: companyId, p_invoice_id: invoiceId, p_import: data })),
+  postDistribution: (companyId: string, distribution: Json) => call((db) => db.rpc("expense_distribution_post", { p_company_id: companyId, p_distribution: distribution })),
+  cancelDistribution: (companyId: string, id: string, reason: string, requestId: string) =>
+    call((db) => db.rpc("expense_distribution_cancel", { p_company_id: companyId, p_distribution_id: id, p_reason: reason, p_request_id: requestId })),
+
+  /** The distributions of a purchase, the last first. */
+  async distributions(companyId: string, invoiceId: string): Promise<DistributionRow[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.rpc("expense_distributions_read", { p_company_id: companyId, p_filters: { invoice_id: invoiceId } });
+    if (error) readFailed("expense distributions", error);
+    return ((data as { rows: DistributionData[] }).rows).map(distributionOf);
+  },
+  /** What was distributed of an entry on an account of import expenses; null: it has no line on one, or this member may not read it. */
+  async entryDistributions(companyId: string, entryId: string): Promise<EntryDistributions | null> {
+    const db = await createServerClient();
+    const { data, error } = await db.rpc("expense_distributions_read", { p_company_id: companyId, p_filters: { entry_id: entryId } });
+    if (error?.message === "NOT_FOUND" || error?.message === "INSUFFICIENT_PERMISSION") return null;
+    if (error) readFailed("expense distributions of an entry", error);
+    const d = data as unknown as { entry: { amount: number; distributed: number; remaining: number }; rows: (Partial<DistributionData> & { number: string; status: string; entry_amount: number })[] };
+    if (!(n(d.entry.amount) > 0)) return null;
+    return { amount: n(d.entry.amount), distributed: n(d.entry.distributed), remaining: n(d.entry.remaining),
+      rows: d.rows.filter((r) => r.status === "posted").map((r) => ({ number: r.number, amount: n(r.entry_amount), invoiceId: r.invoice_id ?? null, invoiceNumber: r.invoice_number ?? null })) };
+  },
+  async unallocated(companyId: string, filters: { [k: string]: Json | undefined } = {}): Promise<ActionResult<UnallocatedReport>> {
+    const res = await call((db) => db.rpc("report_unallocated_import_expenses", { p_company_id: companyId, p_filters: filters }));
+    if (!res.ok) return res;
+    const d = res.data as unknown as UnallocatedData;
+    return ok({ count: d.count, found: d.found, remaining: n(d.remaining), other: n(d.other), net: n(d.net), dateFrom: d.date_from, dateTo: d.date_to, allBranches: d.all_branches,
+      rows: d.rows.map((r): OpenExpense => ({ journalLineId: r.journal_line_id, entryId: r.entry_id, number: r.number, date: r.date, sourceType: r.source_type, sourceId: r.source_id, code: r.code, nameAr: r.name_ar, nameEn: r.name_en, basis: r.basis as Basis,
+        branch: r.branch, description: r.description, currency: r.currency, amountCurrency: n(r.amount_currency), amount: n(r.amount), distributed: n(r.distributed), remaining: n(r.remaining), available: n(r.available), tax: n(r.tax) })) });
+  },
+  /** The goods a distribution is shared over. `replacing`: the one under edit, whose part is taken out of the cost as its undo will take it. */
+  async shareLines(companyId: string, invoiceId: string, replacing?: string): Promise<ShareLine[]> {
+    const db = await createServerClient();
+    const [lines, state] = await Promise.all([
+      db.from("purchase_invoice_lines").select("id,item_id,unit_id,qty,factor,net").eq("company_id", companyId).eq("invoice_id", invoiceId).order("line_no"),
+      db.from("purchase_line_receipts").select("line_id,ordered_qty,received_qty,open_qty,weight_kg").eq("company_id", companyId).eq("invoice_id", invoiceId),
+    ]);
+    if (lines.error) readFailed("distribution lines", lines.error);
+    if (state.error) readFailed("distribution receipts", state.error);
+    const ls = lines.data ?? [], ids = ls.map((l) => l.id);
+    const [items, units, load, costs, back, spread] = await Promise.all([
+      itemsOf(db, companyId, uniq(ls.map((l) => l.item_id))), unitsOf(db, companyId, uniq(ls.map((l) => l.unit_id))), loadOf(db, companyId, uniq(ls.map((l) => l.item_id))),
+      db.from("purchase_line_costs").select("line_id,goods_total,expense_total,expense_transit").eq("company_id", companyId).in("line_id", ids),
+      db.from("purchase_return_lines").select("original_line_id,base_qty").eq("company_id", companyId).in("original_line_id", ids),
+      replacing ? db.from("purchase_cost_spreads").select("line_id,amount,live_qty,returned_qty").eq("company_id", companyId).eq("source_type", "expense_distribution").eq("source_id", replacing).eq("undo", false) : null,
+    ]);
+    if (costs.error) readFailed("distribution costs", costs.error);
+    if (back.error) readFailed("distribution returns", back.error);
+    if (spread?.error) readFailed("distribution spreads", spread.error);
+    const six = (v: unknown) => parseUnits(String(v ?? 0), 6) ?? BigInt(0), cents = (v: unknown) => parseUnits(String(v ?? 0), 2) ?? BigInt(0);
+    const stateOf = new Map((state.data ?? []).map((r) => [r.line_id, r])), costOf = new Map((costs.data ?? []).map((r) => [r.line_id, r])), putOf = new Map((spread?.data ?? []).map((r) => [r.line_id, r]));
+    return ls.flatMap((l): ShareLine[] => {
+      const s = stateOf.get(l.id), k = costOf.get(l.id), put = putOf.get(l.id);
+      if (!s || !k) return [];
+      const returned = (back.data ?? []).filter((r) => r.original_line_id === l.id).reduce((sum, r) => sum + six(r.base_qty), BigInt(0));
+      const own = put ? carried({ amount: cents(put.amount), live: six(put.live_qty), returnedThen: six(put.returned_qty) },
+        { open: six(s.open_qty), received: six(s.received_qty), returned, transit: cents(k.expense_transit), arrived: cents(k.expense_total) - cents(k.expense_transit) }) : BigInt(0);
+      const perUnit = load.get(l.item_id)?.weightKg ?? null;
+      return [{ id: l.id, itemName: items.get(l.item_id)?.name ?? "", unitName: units.get(l.unit_id)?.name ?? "", factor: String(l.factor), qty: String(l.qty), ordered: String(s.ordered_qty),
+        u: unitsToFixed(six(s.open_qty) + six(s.received_qty) - returned, 6), net: String(l.net),
+        weight: s.weight_kg !== null ? String(s.weight_kg) : perUnit === null ? null : unitsToFixed((parseUnits(perUnit, 6) ?? BigInt(0)) * six(s.ordered_qty), 12).replace(/\.?0+$/, ""),
+        before: unitsToFixed(cents(k.goods_total) + cents(k.expense_total) - own, 2) }];
+    });
+  },
+  /** The lines of a receipt note: whose shares its page shows. */
+  async noteLineIds(companyId: string, noteId: string): Promise<string[]> {
+    const db = await createServerClient();
+    const { data, error } = await db.from("receipt_note_lines").select("invoice_line_id").eq("company_id", companyId).eq("note_id", noteId);
+    if (error) readFailed("receipt note lines", error);
+    return uniq((data ?? []).map((l) => l.invoice_line_id));
   },
 
   // ------------------------------------------------------------ claims (T013 PR 3)

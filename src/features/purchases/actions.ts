@@ -8,6 +8,7 @@ import {
   invoiceCancelSchema, invoiceConfirmSchema, invoicePostSchema, invoiceSaveSchema, orderCloseSchema, orderSchema, partyImportApplySchema, partyImportValidateSchema,
   paymentAttachmentSchema, paymentSchema, priceSetSchema, returnSchema, shortagesSchema, supplierDebtsSchema, supplierIdSchema, supplierOpeningSchema,
   supplierOpeningUndoSchema, supplierSchema, claimCancelSchema, claimSchema, claimSettleSchema, settlementCancelSchema, itemFlagsSchema, orderReadSchema, itemBatchesSchema,
+  distributionCancelSchema, distributionFormSchema, distributionSchema, expensePickSchema, importSchema,
 } from "./schemas";
 
 // Order per TRD 08 §2: zod first, then the session, then exactly one service call. Not exported (a "use server" module may only export
@@ -90,6 +91,24 @@ export async function postClaimAction(input: z.input<typeof claimSchema>) {
 /** The supplier's answer to a claim, all of it or a part (purchase_claim_settle). */
 export async function settleClaimAction(input: z.input<typeof claimSettleSchema>) {
   return run(claimSettleSchema, input, ({ companyId, ...rest }) => purchasesService.settleClaim(companyId, rest));
+}
+/** «بيانات الاستيراد» (purchase_import_set): the same call twice is harmless, so it has no request id. */
+export async function setImportAction(input: z.input<typeof importSchema>) {
+  return run(importSchema, input, ({ companyId, ...rest }) => purchasesService.setImport(companyId, rest));
+}
+/** What the window «وزّع مصروفًا» opens with, and its search among the expenses that were not read. */
+export async function distributionFormAction(input: z.input<typeof distributionFormSchema>) {
+  return run(distributionFormSchema, input, ({ companyId, ...rest }) => purchasesService.distributionForm(companyId, rest));
+}
+export async function findExpensesAction(input: z.input<typeof expensePickSchema>) {
+  return run(expensePickSchema, input, (d) => purchasesService.findExpenses(d.companyId, d.search));
+}
+/** «وزّع مصروفًا» and its edit (expense_distribution_post); its cancel (expense_distribution_cancel). */
+export async function postDistributionAction(input: z.input<typeof distributionSchema>) {
+  return run(distributionSchema, input, ({ companyId, ...rest }) => purchasesService.postDistribution(companyId, rest));
+}
+export async function cancelDistributionAction(input: z.input<typeof distributionCancelSchema>) {
+  return run(distributionCancelSchema, input, (d) => purchasesService.cancelDistribution(d.companyId, d.distributionId, d.reason, d.requestId));
 }
 /** «ألغِ المطالبة» (purchase_claim_cancel). */
 export async function cancelClaimAction(input: z.input<typeof claimCancelSchema>) {

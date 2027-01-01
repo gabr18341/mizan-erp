@@ -18,6 +18,8 @@ export type AccountRow = {
   systemKey: string | null;
   /** Control account (1141 / 1131 / 2111, and 1133 for wholesale): no manual journal line, no direct opening balance. The server decides; this only keeps pickers honest. */
   isControl: boolean;
+  /** T013: an account of import expenses, by its usual way of sharing; absent or null = it is none */
+  importBasis?: "value" | "weight" | "quantity" | null;
   isActive: boolean;
   /** Linked to a cash box or bank account (cash_accounts.account_id). */
   isCashBox: boolean;

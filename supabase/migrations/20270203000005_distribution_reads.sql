@@ -35,7 +35,7 @@ begin
         jsonb_build_object('id', d.id, 'number', d.number, 'status', d.status, 'distribution_date', d.distribution_date, 'amount', d.amount_base, 'transit', d.transit_amount, 'inventory', d.inventory_amount,
         'cogs', d.cogs_amount, 'loss', d.loss_amount, 'notes', d.notes, 'invoice_id', d.invoice_id, 'invoice_number', i.number, 'receipt_note_id', d.receipt_note_id, 'entry_id', d.journal_entry_id,
         'created_at', d.created_at, 'created_by', (select u.full_name from public.profiles u where u.user_id = d.created_by), 'cancel_date', d.cancel_date, 'cancel_reason', d.cancel_reason,
-        'cancelled_by', (select u.full_name from public.profiles u where u.user_id = d.cancelled_by), 'reversal_entry_id', d.reversal_entry_id, 'adjust_entry_id', d.adjust_entry_id,
+        'cancelled_by', (select u.full_name from public.profiles u where u.user_id = d.cancelled_by), 'reversal_entry_id', d.reversal_entry_id, 'adjust_entry_id', d.adjust_entry_id, 'requests', jsonb_build_array(d.client_request_id, d.cancel_request_id),
         'replaces', (select jsonb_build_object('id', o.id, 'number', o.number) from private.expense_distributions o where o.company_id = d.company_id and o.id = d.replaces_id),
         'replaced_by', (select jsonb_build_object('id', o.id, 'number', o.number) from private.expense_distributions o where o.company_id = d.company_id and o.replaces_id = d.id), 'sources', s.rows)
          else jsonb_build_object('number', d.number, 'status', d.status, 'hidden', true) end || case when v_k = 'entry_id' then jsonb_build_object('entry_amount', s.entry_amount) else '{}'::jsonb end order by d.created_at desc), '[]'::jsonb) into v_rows

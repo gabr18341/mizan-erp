@@ -178,6 +178,23 @@ const undo = { companyId: z.uuid(), requestId: z.uuid(), reason: z.string().trim
 export const claimCancelSchema = z.object({ ...undo, claimId: z.uuid() });
 export const settlementCancelSchema = z.object({ ...undo, settlementId: z.uuid() });
 
+// ---------------------------------------------------------------- import expenses and their distribution (T013 PR 4a)
+export const importSchema = z.object({ companyId: z.uuid(), invoiceId: z.uuid(), isImport: z.boolean(), incoterm: z.enum(["EXW", "FOB", "CIF"]).optional(), billOfLading: text(60), customsNo: text(60) });
+export const distributionSchema = z.object({
+  companyId: z.uuid(), requestId: z.uuid(), invoiceId: z.uuid(), receiptNoteId: z.uuid().optional(),
+  /** absent = the day the server posts it; an edit never sends one */
+  date: date.optional(),
+  notes: text(400),
+  sources: z.array(z.object({ journalLineId: z.uuid(), amount: decimalText(2), basis: z.enum(["value", "quantity", "weight", "manual"]),
+    shares: z.array(z.object({ invoiceLineId: z.uuid(), amount: decimalText(2, true) })).max(200).optional() })).min(1).max(50),
+  weights: z.array(z.object({ invoiceLineId: z.uuid(), weightKg: decimalText(6) })).max(200).optional(),
+  replaces: z.object({ distributionId: z.uuid(), reason: z.string().trim().max(400) }).optional(),
+});
+export type DistributionInput = z.infer<typeof distributionSchema>;
+export const distributionCancelSchema = z.object({ ...undo, distributionId: z.uuid() });
+export const distributionFormSchema = z.object({ companyId: z.uuid(), invoiceId: z.uuid(), replacing: z.uuid().optional() });
+export const expensePickSchema = z.object({ companyId: z.uuid(), search: z.string().trim().max(100) });
+
 // ---------------------------------------------------------------- supplier payments
 export const paymentSchema = z.object({
   companyId: z.uuid(),
