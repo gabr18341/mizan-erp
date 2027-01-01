@@ -57,7 +57,7 @@ begin
   b := tests.exp_new(r, '5123', 998.77, tests.exp_to(r, s), jsonb_build_object('tax_amount', 169.79, 'expense_date', tests.dd_today() - 5));
   return next is(tests.exp_e(b), '5123:2497474.33:0.00,1154:424568.38:0.00,2111:0.00:2922042.71:USD 1168.56', 'the cost is what his line leaves after the tax; nothing on the rounding account');
   return next is((b ->> 'exchange_rate', b ->> 'amount', b ->> 'tax', b ->> 'owed'), ('2500.55'::text, '2497474.33'::text, '424568.38'::text, '1168.56'::text), 'the day''s rate, and the figures');
-  return next ok((select description like '% - 998.77 USD' from public.journal_entries where id = (b ->> 'entry_id')::uuid), 'the dollars in the text');
+  return next is((select string_agg(coalesce(memo, '-'), ', ' order by line_no) from public.journal_lines where entry_id = (b ->> 'entry_id')::uuid), '998.77 USD, -, -', 'the dollars on the line of the expense alone');
   return next is(tests.exp_tax(r, tests.dd_today() - 5, tests.dd_today()), '424568.38 2497474.33', 'the tax report in pounds');
 end $$;
 
