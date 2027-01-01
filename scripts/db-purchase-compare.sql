@@ -244,7 +244,8 @@ select 'balance', i.code, w.code, b.batch_no, s.qty from public.stock_balances s
 select 'entry', e.number, e.entry_date, e.source_type, e.status, e.description, l.line_no, a.code, l.debit, l.credit, l.currency, l.amount_currency, l.exchange_rate, l.party_type, l.memo
   from public.journal_entries e join public.journal_lines l on l.entry_id = e.id join public.accounts a on a.id = l.account_id order by (select n from tests.cmp_co o where o.id = e.company_id), e.number, l.line_no;
 -- the columns T013 added say «immediate» and nothing else (checked at the end), so they are not printed
-select 'invoice', (to_jsonb(i) - 'receipt_mode' - 'expected_arrival_date' - 'transit_account_id')::text from public.purchase_invoices i order by (select n from tests.cmp_co o where o.id = i.company_id), i.number, i.total, i.created_at;
+-- and PR 4a's four say «not an import invoice»
+select 'invoice', (to_jsonb(i) - 'receipt_mode' - 'expected_arrival_date' - 'transit_account_id' - 'is_import' - 'incoterm' - 'bill_of_lading' - 'customs_declaration_no')::text from public.purchase_invoices i order by (select n from tests.cmp_co o where o.id = i.company_id), i.number, i.total, i.created_at;
 select 'line', (to_jsonb(l) - 'warehouse_id')::text from public.purchase_invoice_lines l join public.purchase_invoices i on i.id = l.invoice_id order by (select n from tests.cmp_co o where o.id = l.company_id), i.number, i.total, l.line_no;
 -- the columns of an accepted claim are 0 or empty here (checked at the end), so they are not printed
 select 'returned', (to_jsonb(i) - 'claim_settlement_id' - 'freight_amount' - 'reversal_entry_id' - 'cancelled_at' - 'cancelled_by' - 'cancel_reason' - 'cancel_request_id')::text from public.purchase_returns i order by (select n from tests.cmp_co o where o.id = i.company_id), i.number;
@@ -254,6 +255,7 @@ select 'settled', v.number, a.document_type, coalesce(pi.number, '-'), a.amount 
 select 'sequence', s.doc_type, s.prefix, s.next_value from public.document_sequences s where s.doc_type <> 'grn' order by (select n from tests.cmp_co c where c.id = s.company_id), s.doc_type, s.next_value;
 select 'audit', l.table_name, l.action, count(*) from audit.log l where l.company_id in (select id from tests.cmp_co) and l.table_name not in ('receipt_notes', 'receipt_note_lines') and coalesce(l.new_data ->> 'doc_type', '') <> 'grn'
    and coalesce(l.new_data ->> 'system_key', l.new_data ->> 'key', '') not in ('purchases_in_transit', 'supplier_claims')      -- a new company's chart has T013's accounts
+   and not (l.table_name = 'accounts' and l.action = 'insert' and l.new_data ->> 'code' ~ '^512[0-9]?$')      -- and the group of import expenses with its ten
  group by 2, 3, l.company_id order by (select n from tests.cmp_co c where c.id = l.company_id), 2, 3;
 do $$
 declare c record; f text; v jsonb;
@@ -278,6 +280,9 @@ declare bad int; n int;
 begin
   select count(*) into bad from public.purchase_invoices i where coalesce(to_jsonb(i) ->> 'receipt_mode', 'immediate') <> 'immediate' or to_jsonb(i) ->> 'transit_account_id' is not null;
   if bad > 0 then raise exception 'cmp: % purchases are not immediate', bad; end if;
+  select count(*) into bad from (select to_jsonb(i) as j from public.purchase_invoices i) x
+   where coalesce((j ->> 'is_import')::boolean, false) or coalesce(j ->> 'incoterm', j ->> 'bill_of_lading', j ->> 'customs_declaration_no') is not null;
+  if bad > 0 then raise exception 'cmp: % purchases are import invoices', bad; end if;
   select count(*) into bad from (select w from tests.cmp_log where w like '% chain %one more: %') x where w not like '%"max": 0%' or w not like '%exceeds_invoice%';
   if bad > 0 then raise exception 'cmp: % chains did not end at nothing', bad; end if;
   select count(*) into bad from public.purchase_returns x where to_jsonb(x) ->> 'claim_settlement_id' is not null or coalesce((to_jsonb(x) ->> 'freight_amount')::numeric, 0) <> 0 or to_jsonb(x) ->> 'cancelled_at' is not null;
