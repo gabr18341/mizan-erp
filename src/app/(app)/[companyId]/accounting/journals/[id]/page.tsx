@@ -12,7 +12,7 @@ import { JournalView } from "@/features/accounting/components/JournalView";
 import { fmtDate } from "@/features/accounting/components/format-lite";
 import { ReverseJournal } from "@/features/accounting/components/ReverseJournal";
 import { accountingService } from "@/features/accounting/service";
-import { DistributedNote } from "@/features/purchases/components/Distributions";
+import { DistributedNote } from "@/features/purchases/components/DistributedNote";
 import { purchasesService } from "@/features/purchases/service";
 import { getShell } from "../../../shell-data";
 import { currentBranchId } from "@/lib/branch/current-branch";

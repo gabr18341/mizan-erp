@@ -13,7 +13,7 @@ import { VoucherPrint } from "@/features/accounting/components/VoucherPrint";
 import { expenseLabel } from "@/features/accounting/components/expense-kinds";
 import { fmt, fmtDate } from "@/features/accounting/components/format";
 import { accountingService } from "@/features/accounting/service";
-import { DistributedNote } from "@/features/purchases/components/Distributions";
+import { DistributedNote } from "@/features/purchases/components/DistributedNote";
 import { purchasesService } from "@/features/purchases/service";
 import { currentBranchId } from "@/lib/branch/current-branch";
 import { companyLetterhead } from "../../../print-letterhead";

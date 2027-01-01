@@ -1,6 +1,5 @@
-// The expenses distributed over a shipment (T013 PR 4a), drawn by the server on the purchase's page and, for who sees costs, on a receipt note's; and the word of it on the expense's own page.
+// The expenses distributed over a shipment (T013 PR 4a), drawn by the server on the purchase's page and, for who sees costs, on a receipt note's.
 import { getLocale, getTranslations } from "next-intl/server";
-import { Alert } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
 import { FactGrid } from "@/components/ui/FactGrid";
@@ -10,7 +9,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Heading, Text } from "@/components/ui/text";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
 import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
-import type { DistributionRow, DistributionSource, EntryDistributions } from "@/types/distributions";
+import type { DistributionRow, DistributionSource } from "@/types/distributions";
 import type { PurchaseInvoiceDetail } from "@/types/purchases";
 import { DistributeButton, ImportButton } from "./DistributeButtons";
 import { day, money } from "./format";
@@ -88,16 +87,5 @@ export async function ImportCard({ companyId, inv, canEdit }: { companyId: strin
         {canEdit && inv.status !== "cancelled" ? <Actions><ImportButton companyId={companyId} invoiceId={inv.id} now={of} /></Actions> : null}
       </Stack>
     </Card>
-  );
-}
-
-/** On the page of a voucher or a journal: how much of it was distributed, and over which shipments. Text alone. */
-export async function DistributedNote({ companyId, branch, of }: { companyId: string; /** the shell's, kept by the links */ branch: string | null; of: EntryDistributions }) {
-  const t = await getTranslations("purchases.distributions");
-  return (
-    <Alert tone="info">
-      <span data-testid="distributed-note">{t("ofExpense", { distributed: money(of.distributed), remaining: money(of.remaining) })}</span>
-      {of.rows.map((r) => <Text key={r.number}><bdi dir="ltr">{r.number}</bdi> · {r.invoiceId ? <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${r.invoiceId}`, branch)}><bdi dir="ltr">{r.invoiceNumber}</bdi></Link> : t("otherShipment")} · <bdi dir="ltr">{money(r.amount)}</bdi></Text>)}
-    </Alert>
   );
 }
