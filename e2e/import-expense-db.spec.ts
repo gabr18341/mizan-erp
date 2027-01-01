@@ -176,7 +176,11 @@ test("the answer is lost, the page reloaded, the same press: one bill, one vouch
   const [v] = await spent(w);
   await expect(page.getByTestId("new-expense-saved").filter({ hasText: v.number })).toBeVisible({ timeout: 20_000 }); // the bill's own note may still stand beside it
   expect((await spent(w)).length).toBe(1);
-  await expect(page.getByTestId(`open-${v.number}`)).toHaveCount(1, { timeout: 20_000 });
+  // the report lists an expense by its entry's number (4a), and its link opens the voucher
+  const entry = must(await w.db.from("journal_entries").select("number").eq("company_id", w.id).eq("source_type", "voucher").eq("source_id", v.id).single(), "entry") as { number: string };
+  const listed = page.getByTestId(`open-${entry.number}`);
+  await expect(listed).toHaveCount(1, { timeout: 20_000 });
+  await expect(listed.getByRole("link")).toHaveAttribute("href", new RegExp(`/accounting/vouchers/${v.id}`));
 
   // the bill's cancel
   const [bill] = await bills(w);
