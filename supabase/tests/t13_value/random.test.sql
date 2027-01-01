@@ -117,7 +117,7 @@ returns numeric[] language sql stable as $$
          || array[tests.clm_bal(h -> 'r', 'cogs') - (h ->> 'c0')::numeric, tests.clm_bal(h -> 'r', 'inventory_loss') - (h ->> 'l0')::numeric, tests.his_1144(h), tests.clm_bal(h -> 'r', 'supplier_claims') - (h ->> 'k0')::numeric, (select coalesce(sum(total), 0) from public.purchase_returns where original_invoice_id = (h ->> 'inv')::uuid and status = 'posted')] $$;
 
 create or replace function tests.his_pick(n int) returns int language sql volatile as $$ select floor(random() * n)::int $$;
--- one random document that could be posted, or null
+-- one random document that could be posted, or null. Rows are put in order first, then drawn: one seed, one history
 create or replace function tests.his_next(h jsonb, p_ops jsonb, p_step int)
 returns jsonb language plpgsql as $$
 declare
@@ -129,15 +129,15 @@ begin
     -- some of the lines that are open, each in part or whole
     select jsonb_build_array(a) || coalesce(jsonb_agg(z.v order by z.n, z.m), '[]'::jsonb) into o
       from (select y.n, m, case m when 1 then to_jsonb(y.line_no) else to_jsonb(case when random() < 0.7 then 1 + tests.his_pick(y.open_qty::int) else y.open_qty::int end) end as v
-              from (select l.line_no, x.open_qty, row_number() over (order by random(), l.line_no) as n, count(*) over () as cnt from public.purchase_line_receipts x join public.purchase_invoice_lines l on l.id = x.line_id
-                     where x.invoice_id = inv and x.open_qty > 0) y, generate_series(1, 2) m where y.n <= 1 + tests.his_pick(2)) z;
+              from (select l.line_no, l.open_qty, row_number() over (order by random(), l.line_no) as n, count(*) over () as cnt
+                      from (select l.line_no, x.open_qty from public.purchase_line_receipts x join public.purchase_invoice_lines l on l.id = x.line_id where x.invoice_id = inv and x.open_qty > 0 order by l.line_no) l) y, generate_series(1, 2) m where y.n <= 1 + tests.his_pick(2)) z;
     return case when jsonb_array_length(o) > 1 then o end;
   elsif a in ('S', 'U', 'W', 'T') then return case when q >= 1 then jsonb_build_array(a, i, case when random() < 0.85 then 1 + tests.his_pick(q::int) else q::int end) end;
   elsif a = 'B' then return jsonb_build_array('B', i, 1 + tests.his_pick(12), (array[100, 110, 90])[1 + tests.his_pick(3)]);
   elsif a = 'N' then return case when q > 2 and random() < 0.4 then jsonb_build_array('N', i, (array[-2, -1, 1, 2])[1 + tests.his_pick(4)]) end;
   elsif a = 'D' then return case when random() < 0.4 then jsonb_build_array('D', 1 + tests.his_pick(300)) end;
   elsif a = 'P' then
-    select l.line_no into k from public.purchase_line_receipts x join public.purchase_invoice_lines l on l.id = x.line_id where x.invoice_id = inv and x.received_qty > 0 order by random(), 1 limit 1;
+    select l.line_no into k from (select l.line_no from public.purchase_line_receipts x join public.purchase_invoice_lines l on l.id = x.line_id where x.invoice_id = inv and x.received_qty > 0 order by l.line_no) l order by random(), 1 limit 1;
     return case when k is not null and random() < 0.6 then jsonb_build_array('P', k, 1 + tests.his_pick(4)) end;
   end if;
   -- of an earlier document
