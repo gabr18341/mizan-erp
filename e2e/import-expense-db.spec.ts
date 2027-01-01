@@ -89,6 +89,7 @@ test("from the window: one paid from a box, and a bill with tax; distributed, pa
   await kind(w, part, "5123");
   await onAgent(page, part, "300", "51");
   await expect(part.getByTestId("new-expense-totals")).toContainText("351");
+  await part.getByLabel("رقم فاتورة المورد").fill("AG-77");
   await part.getByRole("button", { name: "سجّل المصروف وأضفه للتوزيع" }).click();
   await expect(dialog.getByTestId("source-5123")).toBeVisible({ timeout: 20_000 });
   const [bill] = await bills(w);
@@ -110,7 +111,7 @@ test("from the window: one paid from a box, and a bill with tax; distributed, pa
 
   // paid: the form names it, and so does the payment
   await page.goto(`/${w.id}/purchases/payments/new?supplier=${w.agent}`);
-  await expect(page.getByTestId(`debt-${bill.number}`)).toContainText(`فاتورة مصروف ${bill.number}`, { timeout: 20_000 });
+  await expect(page.getByTestId(`debt-${bill.number}`)).toContainText(`فاتورة مصروف ${bill.number} AG-77`, { timeout: 20_000 });
   const line = must(await w.db.from("journal_lines").select("id,journal_entries!inner(source_type)").eq("company_id", w.id).eq("party_id", w.agent).eq("journal_entries.source_type", "purchase_expense").single(), "line") as { id: string };
   const paid = await rpc(w, "supplier_payment_post", { p_payment: { request_id: crypto.randomUUID(), supplier_id: w.agent, cash_account_id: w.box, currency: "SDG", amount: 351, allocations: [{ document_type: "supplier_credit", document_id: line.id, amount: 351 }] } });
   await page.goto(`/${w.id}/purchases/payments/${paid.id}`);
@@ -172,8 +173,8 @@ test("the answer is lost, the page reloaded, the same press: one bill, one vouch
   await clickHydrated(page.getByRole("button", { name: "سجّل المصروف" }));
   await expect(form.getByLabel("المبلغ المدفوع", { exact: false })).toHaveValue("400", { timeout: 20_000 });
   await form.getByRole("button", { name: "سجّل المصروف" }).click();
-  await expect(page.getByTestId("new-expense-saved")).toBeVisible({ timeout: 20_000 });
   const [v] = await spent(w);
+  await expect(page.getByTestId("new-expense-saved").filter({ hasText: v.number })).toBeVisible({ timeout: 20_000 }); // the bill's own note may still stand beside it
   expect((await spent(w)).length).toBe(1);
   await expect(page.getByTestId(`open-${v.number}`)).toHaveCount(1, { timeout: 20_000 });
 
