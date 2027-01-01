@@ -30,6 +30,8 @@
 --      lines and one of 20 untouched (perf.k later_purchase, later_purchase_20) for the form and the note.
 --   3f. Three purchases received in half (T013 PR 3): one of 200 lines and one of 20 for the claim, and one of 200 lines with a claim that stands, for its cancel (perf.k claim_purchase,
 --      claim_purchase_20, standing_claim).
+--   3g. Import expenses (T013 PR 4a): 1,000 over the last 60 days, and two purchases of 200 lines received in half, one untouched and one with a distribution of five expenses that
+--      stands, for its cancel (perf.k import_purchase, standing_distribution; the five free expenses are perf.import_expense).
 --   3d. The log's moments (T014-5): the template documents are written in a few long transactions, so thousands of them share one now(). In production every
 --      call is a transaction of its own; here every 12 rows become one, 25 seconds apart, going back from the day's moment.
 --   4. VACUUM ANALYZE.
@@ -636,6 +638,41 @@ begin
   end loop;
   perform set_config('request.jwt.claims', '', false);
   insert into perf.log (step, took) values ('claims', clock_timestamp() - t0);
+end $$;
+
+-- ======================================================================= 3g. expenses distributed over a shipment (T013 PR 4a)
+create table perf.import_expense (n int primary key, line_id uuid not null);
+grant select on perf.import_expense to authenticated;
+do $$
+declare
+  c uuid := perf.k('company'); t0 timestamptz := clock_timestamp(); w uuid := perf.k('main_wh'); b uuid; ln jsonb; r jsonb; v uuid; s uuid; e uuid; today date := (now() at time zone 'Africa/Khartoum')::date; d date := today - 5;
+begin
+  select x.branch_id into b from public.warehouses x where x.id = w;
+  select x.id into s from public.suppliers x where x.company_id = c and x.currency = 'SDG' order by x.code limit 1;
+  for i in 1 .. 1010 loop
+    e := gen_random_uuid();
+    insert into public.journal_entries (id, company_id, branch_id, entry_date, status, source_type, source_id) values (e, c, b, case when i <= 10 then d else today - i % 60 end, 'draft', 'manual', e);
+    perform private.post_journal(c, b, case when i <= 10 then d else today - i % 60 end, 'manual', e, 'مصروف استيراد', jsonb_build_array(
+      jsonb_build_object('account_id', (select a.id from public.accounts a where a.company_id = c and a.code = '512' || i % 10), 'debit', 1000 + i), jsonb_build_object('account_key', 'opening_balance', 'credit', 1000 + i)));
+    if i <= 10 then insert into perf.import_expense select i, l.id from public.journal_lines l where l.company_id = c and l.entry_id = e and l.debit > 0; end if;
+  end loop;
+  perform perf.as_('owner');
+  for i in 1 .. 2 loop
+    select jsonb_agg(jsonb_build_object('item_id', x.id, 'qty', 10, 'unit_cost', round(x.price * 0.7, 2)) order by x.n) into ln
+      from perf.item x where x.n in (select 1 + (i * 37 + j * 11) % (select count(*) from perf.item) from generate_series(1, 200) j);
+    r := public.purchase_invoice_save_draft(c, jsonb_build_object('warehouse_id', w, 'supplier_id', s, 'invoice_date', d, 'supplier_invoice_no', 'IMPORT-' || i, 'receipt_mode', 'later', 'lines', ln));
+    v := (r ->> 'id')::uuid;
+    perform public.purchase_invoice_post(c, v, gen_random_uuid());
+    perform public.receipt_note_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', v, 'warehouse_id', w, 'note_date', d, 'lines', (
+      select jsonb_agg(jsonb_build_object('invoice_line_id', x.line_id, 'qty', 5)) from public.purchase_line_receipts x where x.company_id = c and x.invoice_id = v)));
+    if i = 1 then insert into perf.k values ('import_purchase', v);
+    else
+      r := public.expense_distribution_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', v, 'sources', (select jsonb_agg(jsonb_build_object('journal_line_id', x.line_id, 'basis', 'value') order by x.n) from perf.import_expense x where x.n > 5)));
+      insert into perf.k values ('standing_distribution', (r ->> 'id')::uuid);
+    end if;
+  end loop;
+  perform set_config('request.jwt.claims', '', false);
+  insert into perf.log (step, took) values ('import expenses', clock_timestamp() - t0);
 end $$;
 
 -- ======================================================================= 4. statistics
