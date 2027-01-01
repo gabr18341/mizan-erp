@@ -1,4 +1,4 @@
--- T013 PR 4a: helpers of the tests of import invoices and of expenses distributed over a shipment (t13_import, t13_distribution, t13_distribution_rules); no test here.
+-- T013 PR 4a: helpers of the tests of import invoices and of expenses distributed over a shipment (t13_import, t13_distribution, t13_distribution_undo, t13_distribution_rules); no test here.
 -- the company of the tests: that of the histories (his_co), with the year before open, so that a document dated back stands in January too
 create or replace function tests.dst_co(p_email text)
 returns jsonb language plpgsql as $$
@@ -18,7 +18,7 @@ begin
   insert into public.journal_entries (id, company_id, branch_id, entry_date, status, source_type, source_id) values (i, tests.tr_k(r, 'company'), tests.tr_k(r, p_branch), coalesce(p_date, tests.dd_today()), 'draft', 'manual', i);
   return private.post_journal(tests.tr_k(r, 'company'), tests.tr_k(r, p_branch), coalesce(p_date, tests.dd_today()), 'manual', i, 'مصروف', v);
 end $$;
-create or replace function tests.dst_lid(p_entry uuid, p_code text) returns uuid language sql stable as $$ select l.id from public.journal_lines l join public.accounts a on a.id = l.account_id where l.entry_id = p_entry and a.code = p_code order by l.line_no limit 1 $$;
+create or replace function tests.dst_lid(p_entry uuid, p_code text) returns uuid language sql volatile as $$ select l.id from public.journal_lines l join public.accounts a on a.id = l.account_id where l.entry_id = p_entry and a.code = p_code order by l.line_no limit 1 $$;
 -- an expense of one line: the id of its line
 create or replace function tests.dst_exp(r jsonb, p_code text, p_amount numeric, p_date date default null, p_branch text default 'main')
 returns uuid language sql as $$ select tests.dst_lid(tests.dst_jv(r, jsonb_build_array(jsonb_build_array(p_code, p_amount)), p_date, p_branch), p_code) $$;
