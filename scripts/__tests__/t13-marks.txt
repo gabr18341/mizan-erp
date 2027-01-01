@@ -194,3 +194,51 @@ if v_inv.receipt_mode is distinct from 'later' and v_prior.q + v_base > v_ol.bas
 'batch_id', v_ol.batch_id,
 +++ is
 'batch_id', case when v_inv.receipt_mode = 'later' then (v_line ->> 'batch_id')::uuid else v_ol.batch_id end,
+
+=== T13-4b private.supplier_open_items
+--- was
+null::timestamptz, null::text
++++ is
+y.pa, y.num
+
+=== T13-4b public.supplier_payment_post
+--- was
+l.entry_date into v_cdate
++++ is
+l.entry_date, e.source_type = 'purchase_expense' into v_cdate, v_bill
+
+=== T13-4b public.supplier_payment_post
+--- was
+else o.owed
++++ is
+else least(o.owed, b.free)
+
+=== T13-4b public.supplier_payment_post
+--- was
+i.posted_at as pa, i.number as num
++++ is
+coalesce(i.posted_at, b.created_at) as pa, coalesce(i.number, b.number) as num
+
+=== T13-4b public.supplier_payment_post
+--- was
+'document_type', 'purchase_invoice'
++++ is
+'document_type', case when r.kind = 'credit' then 'supplier_credit' else 'purchase_invoice' end
+
+=== T13-4b public.supplier_payment_post
+--- was
+'number', i.number
++++ is
+'number', coalesce(i.number, pe.number)
+
+=== T13-4b public.report_ap_aging
+--- was
+ki.known_due_date is distinct from o.due_date then ki.known_due_date
++++ is
+coalesce(ki.known_due_date, kb.known_due_date) is distinct from o.due_date then coalesce(ki.known_due_date, kb.known_due_date)
+
+=== T13-4b public.report_ap_aging
+--- was
+pi.number, 'supplier_invoice_no', pi.supplier_invoice_no
++++ is
+coalesce(pi.number, t.bill_number), 'supplier_invoice_no', coalesce(pi.supplier_invoice_no, t.bill_ref)

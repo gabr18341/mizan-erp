@@ -33,6 +33,10 @@ const PRS = [
     created: ["private.distribution_guard", "private.expense_distribution_undo", "private.expense_entry_tax", "private.import_account_guard", "private.purchase_goods_lock", "private.purchase_import_guard",
       "public.expense_distribution_cancel", "public.expense_distribution_post", "public.expense_distributions_read", "public.import_account_set", "public.purchase_import_set",
       "public.report_unallocated_import_expenses"] },
+  { n: "4b", files: /^20270205\d{6}_/,
+    copied: ["private.import_account_guard", "private.supplier_open_items", "private.voucher_post_core", "public.alerts_counts", "public.cash_checked_post", "public.expense_distribution_post",
+      "public.report_ap_aging", "public.report_tax", "public.report_unallocated_import_expenses", "public.supplier_payment_post"],
+    created: ["public.import_expense_cancel", "public.import_expense_post"] },
 ];
 
 function definition(text, name) {
@@ -83,6 +87,9 @@ const ON_PURPOSE = {
     "open: ) q order by q.line_id, q.event_date desc, q.what"],
   // the price credit of a purchase received later has an arm of its own, before the one of an immediate purchase, which would share it by another rule
   "3 public.purchase_return_post": ["branch: if v_inv.receipt_mode = 'later' then for r in select x from jsonb_array_elements(v_rows) x"],
+  // one more action of the door: an arm in the list of actions and an arm where they are called; this list sees their first 90 letters, the test below the whole of each
+  "4b public.cash_checked_post": [`branch: when 'import_expense_post' then '{"expense":"object"}'`,
+    "branch: when 'import_expense_post' then v_res := public.import_expense_post(p_company_id, p_args -"],
 };
 
 const marks = [];
@@ -145,6 +152,19 @@ test("PR 3 replaces exactly five texts of purchase_return_post", () => {
   assert.equal(was[0][1], "");
   for (const [old, now] of was.slice(1, 4)) assert.equal(now, old.replace(/^if /, "if v_inv.receipt_mode is distinct from 'later' and "));
   assert.deepEqual(was[4], ["'batch_id', v_ol.batch_id,", "'batch_id', case when v_inv.receipt_mode = 'later' then (v_line ->> 'batch_id')::uuid else v_ol.batch_id end,"]);
+});
+// ON_PURPOSE compares the first 90 letters of a part: what stands after them, in the door that asks about a box below zero, is held here
+test("PR 4b adds exactly two arms to cash_checked_post, and nothing in them but the new action", () => {
+  const body = definition(read(all.find((x) => /^20270205000003_/.test(x))), "public.cash_checked_post");
+  const parts = [...body.matchAll(/\/\*T13-4b(?:>| was)[\s\S]*?\/\*<T13-4b\*\//g)].map(([m]) => m.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\s+/g, " ").trim());
+  assert.deepEqual(parts, [`when 'import_expense_post' then '{"expense":"object"}'`,
+    "when 'import_expense_post' then v_res := public.import_expense_post(p_company_id, p_args -> 'expense'); v_ekey := 'entry_id';"]);
+});
+test("the customs account of existing companies: the test runs the migration's text", () => {
+  const block = (s) => /^-- ==== BEGIN BACKFILL T13-CUSTOMS ====\n[\s\S]*?^-- ==== END BACKFILL T13-CUSTOMS ====$/m.exec(s)?.[0];
+  const mine = block(read("20270205000001_purchase_expenses.sql"));
+  assert.ok(mine);
+  assert.equal(block(fs.readFileSync(path.join(dir, "..", "tests", "t13_expense_rules", "customs.test.sql"), "utf8")), mine);
 });
 test("PR 1, file 2 changes functions alone: no table, column, policy, row or right but the new function's", () => {
   const f = all.find((x) => /^20270130000002_/.test(x)), text = read(f);

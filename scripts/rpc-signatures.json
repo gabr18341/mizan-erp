@@ -390,6 +390,18 @@
     "security_definer": true
   },
   {
+    "name": "import_expense_cancel",
+    "args": "p_company_id uuid, p_expense_id uuid, p_reason text, p_request_id uuid",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
+    "name": "import_expense_post",
+    "args": "p_company_id uuid, p_expense jsonb",
+    "returns": "jsonb",
+    "security_definer": true
+  },
+  {
     "name": "import_items_apply",
     "args": "p_company_id uuid, p_rows jsonb",
     "returns": "jsonb",
