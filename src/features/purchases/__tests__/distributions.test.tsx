@@ -95,8 +95,8 @@ describe("the window", () => {
     act.form.mockResolvedValue(opens([line("a")], [exp("x", { available: 70, tax: 17 })]));
     const f = driveForm(<Distribute {...common} />);
     await settle(); await pick(f, "x");
-    expect(cell(f, 0, 0, "left")).toContain("المتاح منه 70 ج.س");
-    expect(cell(f, 0, 0, "amount")).toContain("والضريبة 17 ج.س على حساب الضريبة، ولا تُوزَّع");
+    expect(cell(f, 0, 0, "kind")).toContain("المتاح منه 70 ج.س");
+    expect(cell(f, 0, 0, "kind")).toContain("والضريبة 17 ج.س على حساب الضريبة، ولا تُوزَّع");
     expect(cell(f, 1, 0, "share")).toBe("70 ج.س");
   });
   it("does not send what it knows is wrong: nothing chosen, shares that do not meet, a weight missing", async () => {

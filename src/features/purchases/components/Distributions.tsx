@@ -74,7 +74,7 @@ export async function DistributionsSection({ companyId, branch, rows, invoiceId,
         <>
           <DataTable label={t("noteShares")} rows={note.lines} rowKey={(l) => l.id} footer={{ item: t("shipment"), share: <bdi dir="ltr" data-testid="shipment-expenses">{sum(standing.map((r) => r.amount))}</bdi> }} columns={[
             { key: "item", header: t("item"), kind: "name", cell: (l) => <bdi>{l.name}</bdi> },
-            { key: "share", header: t("noteShares"), kind: "num", cell: (l) => <bdi dir="ltr">{sum(standing.flatMap((r) => r.sources.flatMap((s) => s.shares.filter((h) => h.invoiceLineId === l.id).map((h) => h.amount))))}</bdi> },
+            { key: "share", header: t("noteShares"), mobileLabel: t("share"), kind: "num", cell: (l) => <bdi dir="ltr">{sum(standing.flatMap((r) => r.sources.flatMap((s) => s.shares.filter((h) => h.invoiceLineId === l.id).map((h) => h.amount))))}</bdi> },
           ]} />
         </>
       ) : null}
