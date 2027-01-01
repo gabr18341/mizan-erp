@@ -316,13 +316,12 @@ begin
         select x.kind, x.id, x.open/*T13-4b>*/, x.num/*<T13-4b*/ from (
           select o.kind, o.doc_id as id,
                  case when o.kind = 'invoice'
-                      then least(o.owed, i.balance_due - private.document_allocated(p_company_id, 'purchase_invoice', i.id)) /*T13-4b was "else o.owed"*/else least(o.owed, b.free)/*<T13-4b*/ end as open,
+                      then least(o.owed, i.balance_due - private.document_allocated(p_company_id, 'purchase_invoice', i.id)) /*T13-4b was "else o.owed"*/else least(o.owed, b.amount + b.tax_amount - private.document_allocated(p_company_id, 'supplier_credit', o.doc_id))/*<T13-4b*/ end as open,
                  o.due_date as due, o.doc_date as dt, case when o.kind = 'invoice' then 1 else 0 end as k, /*T13-4b was "i.posted_at as pa, i.number as num"*/coalesce(i.posted_at, b.created_at) as pa, coalesce(i.number, b.number) as num/*<T13-4b*/
             from private.supplier_open_items(p_company_id, v_sup.id, v_scope) o
             left join public.purchase_invoices i on o.kind = 'invoice' and i.company_id = p_company_id and i.id = o.doc_id
-/*T13-4b>*/            left join lateral (select pe.created_at, pe.number, pe.amount + pe.tax_amount - private.document_allocated(p_company_id, 'supplier_credit', o.doc_id) as free
-                                 from public.journal_lines jl join public.purchase_expenses pe on pe.company_id = jl.company_id and pe.journal_entry_id = jl.entry_id
-                                where o.kind = 'credit' and jl.company_id = p_company_id and jl.id = o.doc_id) b on true
+/*T13-4b>*/            left join public.journal_lines jl on o.kind = 'credit' and jl.company_id = p_company_id and jl.id = o.doc_id
+            left join public.purchase_expenses b on b.company_id = p_company_id and b.journal_entry_id = jl.entry_id
 /*<T13-4b*/
            where o.kind in ('invoice', 'credit') and o.owed > 0 and o.doc_date <= v_date
              and not (o.kind = 'credit' and v_box.currency = 'SDG' and v_sup.currency = 'USD'/*T13-4b>*/ and b.number is null/*<T13-4b*/)) x

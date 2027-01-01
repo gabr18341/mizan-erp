@@ -211,7 +211,7 @@ l.entry_date, e.source_type = 'purchase_expense' into v_cdate, v_bill
 --- was
 else o.owed
 +++ is
-else least(o.owed, b.free)
+else least(o.owed, b.amount + b.tax_amount - private.document_allocated(p_company_id, 'supplier_credit', o.doc_id))
 
 === T13-4b public.supplier_payment_post
 --- was

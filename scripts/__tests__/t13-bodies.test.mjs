@@ -164,7 +164,7 @@ test("the customs account of existing companies: the test runs the migration's t
   const block = (s) => /^-- ==== BEGIN BACKFILL T13-CUSTOMS ====\n[\s\S]*?^-- ==== END BACKFILL T13-CUSTOMS ====$/m.exec(s)?.[0];
   const mine = block(read("20270205000001_purchase_expenses.sql"));
   assert.ok(mine);
-  assert.equal(block(fs.readFileSync(path.join(dir, "..", "tests", "t13_expense_rules", "customs.test.sql"), "utf8")), mine);
+  assert.equal(block(fs.readFileSync(path.join(dir, "..", "tests", "t13_expense_due", "customs.test.sql"), "utf8")), mine);
 });
 test("PR 1, file 2 changes functions alone: no table, column, policy, row or right but the new function's", () => {
   const f = all.find((x) => /^20270130000002_/.test(x)), text = read(f);
