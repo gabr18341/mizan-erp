@@ -10,7 +10,7 @@ Owner/controller runbook for the six migrations of branch `t013/pr4a-distributio
 | `20270203000003_distribution_tables.sql` | `b18a5c21d15c6fb5cbf8a99db5c59028` | `20270203000002` | `20270203000003` |
 | `20270203000004_distribution_post.sql` | `7004ad8e48a39648b8ebcda3032cd24c` | `20270203000003` | `20270203000004` |
 | `20270203000005_distribution_reads.sql` | `dba1832be2b1b8664b953f7b4cc98431` | `20270203000004` | `20270203000005` |
-| `20270203000006_unspread_truck.sql` | `efd3e3f89de5e3343fa3859394d560dc` | `20270203000005` | `20270203000006` |
+| `20270203000006_unspread_truck.sql` | `5ab28cfb91944f05b8c6ec5961adf77b` | `20270203000005` | `20270203000006` |
 
 **Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: 163 before, 169 after all six. The last one is `20270202000005` (the tills at the turn of the year), applied on 1 January 2027; the «before» fingerprints of P7 are production's own, read after it.
 
@@ -23,8 +23,8 @@ What they do:
 - File 3: three tables in the schema `private` (RLS forced, no grant to anyone), and the guards: an expense, an invoice and a claim under a standing distribution. **One of the two bodies replaced**, `private.purchase_last_value_event`, learns
   that a distribution and its cancel change a cost. Safe alone: nothing writes the tables yet.
 - File 4: `expense_distribution_post` and `expense_distribution_cancel`. File 5: what the pages read, and the report.
-- File 6: **the other body replaced**, `private.purchase_value_unspread`, on production since T013-3. The undo of a claim (and now of a distribution) while some of the goods are in our own truck took from stock what was in hand and
-  put the rest on the cost of sales with nothing sold. Now it is refused until the truck is received. It can be applied alone, and it is right for the claims of today whether or not the app is deployed.
+- File 6: **the other body replaced**, `private.purchase_value_unspread`, on production since T013-3. The undo of a claim (and now of a distribution) while some of the goods are in our own truck took the truck's part from what was
+  in hand, or put it on the cost of sales with nothing sold. Now one that takes anything off stock is refused until the truck is received. It can be applied alone, and it is right for the claims of today whether or not the app is deployed.
 - No existing signature, document, move or entry changes. An immediate purchase posts what it posted: `scripts/db-purchase-compare.sql`, in CI.
 
 ### The eleven accounts in existing companies
@@ -36,7 +36,7 @@ What they do:
 | function | md5(prosrc) before | after |
 |---|---|---|
 | `private.purchase_last_value_event(uuid,uuid[])` | `39fc5277535abc76cdf8d3ad100f0d6d` | `badcd4b19e36aa9892ab68f31e5edf53` |
-| `private.purchase_value_unspread(uuid,text,uuid,date)` | `12f75e4f26e18a0e435f5c9931829357` | `e815335fdd0eaf8b77265007939be86a` |
+| `private.purchase_value_unspread(uuid,text,uuid,date)` | `12f75e4f26e18a0e435f5c9931829357` | `6798e4012ea6089f20896b7d3a8580a5` |
 
 What was added stands between `/*T13-4>*/` and `/*<T13-4*/`: `scripts/__tests__/t13-bodies.test.mjs` proves that taking it away gives back both bodies of `20270202000002` to the letter.
 
@@ -48,8 +48,8 @@ What was added stands between `/*T13-4>*/` and `/*<T13-4*/`: `scripts/__tests__/
    accounts; files 1 to 3 take short exclusive locks on `purchase_invoices`, `accounts`, `pay_components`, `journal_entries` and `purchase_claims`. Outside working hours all the same.
 4. **The app of today on the new database goes on working.** The accounts appear in its chart and in the choice of an account of a journal or a voucher; its «دفعت مصروف» does not offer them. What it can meet only after somebody has
    distributed from the new app is refused with nothing written: cancelling the voucher or the journal of a distributed expense (its general sentence, «راجع الحقول المعلّمة», though no field is marked), and cancelling the invoice, or a
-   claim made before a distribution (it asks to refresh the page). After the deploy each says what holds it. From file 6 on, cancelling a claim while some of the goods are in our truck may be refused with its old sentence, «كل ما عندنا من …
-   في سيارة», though only a part is: what it asks for (receive the transfer first) is right.
+   claim made before a distribution (it asks to refresh the page). After the deploy each says what holds it. From file 6 on, cancelling a claim while some of the goods are in our truck is refused with its old sentence, «كل ما عندنا من …
+   في سيارة», though only a part may be: what it asks for (receive the transfer first) is right.
 5. **The new app on a database without these files:** the page of a purchase, the chart of accounts and «دفعت مصروف» cannot be read (the columns are missing). So never deploy first.
 
 ## 1. Before the apply (read-only)
@@ -99,7 +99,7 @@ select company_id, code, name_ar from public.accounts where code = '512';
 | after file 3 | 403 `ae57bdffbdbda842af976fc1f1a22fda` | 2102 `637c4e5e39fe1bbbc7e05a084bfe516c` | 444 `d5b706f7c3603fe4a48591b6ef6e0f6f` |
 | after file 4 | 407 `a91135c4d3b2359bcc0a56c0624f73a9` | the same | the same |
 | after file 5 | 410 `28e94bf004814c3b526a9d6476e59766` | the same | the same |
-| after all six | 410 `3a4da7a8377ec5e95786e92898295be5` | the same | the same |
+| after all six | 410 `723d207dcd0529ec3345f4660ffae380` | the same | the same |
 
 ## 2. The apply (self-checking apply files)
 
@@ -120,7 +120,7 @@ applied, a second Run of each is refused, each company has its ten accounts, and
 select count(*), max(version) from supabase_migrations.schema_migrations;   -- 169, '20270203000006'
 
 -- A2 the two bodies: 0 rows
-select x.fn, md5(p.prosrc) as found from (values ('private.purchase_last_value_event(uuid,uuid[])', 'badcd4b19e36aa9892ab68f31e5edf53'), ('private.purchase_value_unspread(uuid,text,uuid,date)', 'e815335fdd0eaf8b77265007939be86a')) as x(fn, expected)
+select x.fn, md5(p.prosrc) as found from (values ('private.purchase_last_value_event(uuid,uuid[])', 'badcd4b19e36aa9892ab68f31e5edf53'), ('private.purchase_value_unspread(uuid,text,uuid,date)', '6798e4012ea6089f20896b7d3a8580a5')) as x(fn, expected)
   left join pg_proc p on p.oid = to_regprocedure(x.fn) where md5(p.prosrc) is distinct from x.expected;
 
 -- A3 every company with a chart has the ten, each a cost account, open, in one group, and nothing on them: 0 rows
@@ -163,7 +163,7 @@ If an RPC answers PGRST202 run `notify pgrst, 'reload schema';` (harmless).
 
 ## 5. Known limits and rollback
 
-- While some of the goods are in our own truck, a distribution or a claim may not be cancelled or edited when what is in the warehouses is worth less than what should come off it: receive the transfer first.
+- While some of the goods are in our own truck, a distribution or a claim is not cancelled or edited if that takes anything off stock: receive the transfer first.
 - A distribution dated back splits by the stock of today: the cost of what was sold since stands on the cost of sales from the distribution's day.
 - A credit by hand on an import account (a refund, a transfer by journal) is not a distribution: the report shows it apart («حركات أخرى») and gives the net.
 - An expense distributed after its year was closed is debit in the old year and credit in the new; the page of the financial year says so before the close.
