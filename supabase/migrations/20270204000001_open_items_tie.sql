@@ -5,7 +5,9 @@
 -- one date and one due date (or two such invoices) were a tie by chance: the plan had paid the opening and the list showed the invoice as paid, and the next
 -- payment then allocated nothing to the invoice, which stayed open on its own page although the party owed nothing.
 -- The rule: the order of the plans, whole, in private.customer_open_items and private.supplier_open_items: in the running sum that applies what is on account
--- and in the order of the rows. The plans do not change. No signature, right, table or row changes, and no total: only which of two tied debts is the paid one.
+-- and in the order of the rows. The plans do not change. No signature, right, table or row changes, and not what a party owes:
+-- only which of two tied debts is the paid one. Where neither has a due date (a party without terms) that also settles the aging, which was by chance: an
+-- opening without a due date is never overdue, an invoice without one is overdue from its own date.
 -- Each body is its latest earlier body; what is added stands between /*YR1>*/ and /*<YR1*/ (scripts/__tests__/open-items-tie-bodies.test.mjs).
 -- Existing allocations are left as they are: docs/ops/apply-open-items-tie.md finds the documents an earlier tie left open.
 set local lock_timeout = '5s';

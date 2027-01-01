@@ -5,13 +5,15 @@ Owner/controller runbook for the one migration of branch `fix/open-items-tie` (Y
 
 | file | md5 of the migration | production before | production after |
 |---|---|---|---|
-| `20270204000001_open_items_tie.sql` | `52412561921b1914047562573911a7d7` | `20270203000006` | `20270204000001` |
+| `20270204000001_open_items_tie.sql` | `12fb8eaeeb25f5295a3cd13b986b2c4f` | `20270203000006` | `20270204000001` |
 
 **Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: **169 before, 170 after.**
 
 **The fault.** An opening balance and an invoice of one customer (or supplier) with the same date and the same due date: a payment goes to the opening first, but the list of what is owed put the two in the order of random
 ids. So the list could show the invoice as paid and the opening as owed, and the next payment then allocated nothing to the invoice: the party owes 0 and the invoice stays open on its own page. Two invoices of one day
-with money on account had the same chance. The total owed, the balance, the statement and the ledger were right.
+with money on account had the same chance. The total owed, the balance, the statement and the ledger were right. The aging too, but for one case: a party
+without payment terms whose opening has no due date. An opening without a due date is never overdue, an invoice without one is from its own date, so which was «paid» also chose the overdue figure, and with it the alerts
+and, for a customer, the credit check. After the file the opening is paid first, every time: such a party may show as overdue from that moment, rightly.
 
 **What the file does.** `private.customer_open_items` and `private.supplier_open_items` order as the payment plans do: due date (none last), date, a debt that is not an invoice before an invoice, posting time, number, id.
 The additions stand between `/*YR1>*/` and `/*<YR1*/`. Same signature, security and grants. No table, column, policy, permission or new function, and no row is written. No deploy of the app is needed.
