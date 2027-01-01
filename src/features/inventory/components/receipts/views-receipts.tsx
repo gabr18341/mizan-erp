@@ -1,4 +1,5 @@
 // The numbered receipt note of a purchase (T013), server views: the pages read, the design preview passes samples. Quantities only, for everyone.
+import type { ReactNode } from "react";
 import { getTranslations } from "next-intl/server";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -27,8 +28,8 @@ import { ReceiptReverse } from "./ReceiptReverse";
 const invoiceLink = (ctx: SlipCtx, id: string) => docHref(ctx, { sourceType: "purchase_invoice", sourceId: id, direction: "in" });
 
 /** One receipt note: whose goods, into which warehouse, on which day; its paper prints from here. The paper of goods that came in with their invoice is undone with it, not here. */
-export async function ReceiptNoteView({ ctx, note, slip, letterhead, moreToReceive = false, reverseOpen }: {
-  ctx: SlipCtx; note: ReceiptNote; /** what came in with it, as the slips register keeps it */ slip: SlipRow; letterhead: Letterhead;
+export async function ReceiptNoteView({ ctx, note, slip, letterhead, moreToReceive = false, expenses, reverseOpen }: {
+  ctx: SlipCtx; note: ReceiptNote; /** T013: the expenses distributed over its shipment, drawn by the page for who sees costs */ expenses?: ReactNode; /** what came in with it, as the slips register keeps it */ slip: SlipRow; letterhead: Letterhead;
   /** something of its purchase is still to arrive */ moreToReceive?: boolean; /** design previews */ reverseOpen?: boolean;
 }) {
   const [t, w] = await Promise.all([getTranslations("inventory.receipts.note"), slipWords()]);
@@ -75,6 +76,7 @@ export async function ReceiptNoteView({ ctx, note, slip, letterhead, moreToRecei
               </Row>
             </Stack>
           </Card>
+          {expenses ? <Card>{expenses}</Card> : null}
           {note.kind === "immediate" ? <Text variant="meta">{t("immediate")}</Text>
             : ctx.can.goodsReceiptPost ? <ReceiptReverse companyId={ctx.companyId} noteId={note.id} number={note.number} warehouse={nameOf(note.warehouse, locale)} items={Object.fromEntries(lines.map((l) => [l.itemId, nameOf(l, locale)]))} active={!reversed} open={reverseOpen} /> : null}
         </Stack>

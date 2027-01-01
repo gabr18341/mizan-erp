@@ -29,10 +29,11 @@ async function Invoice({ params, searchParams }: { params: Promise<{ companyId: 
   const [inv, usdRate, zone, files, me] = await Promise.all([purchasesService.invoice(companyId, id), salesService.usdRate(companyId),
     purchasesService.companyZone(companyId), attachmentsService.list(companyId, "purchase_invoice", id), attachmentsService.currentUserId()]);
   if (!inv) notFound();
-  const [letterhead, owed, claims] = await Promise.all([companyLetterhead(companyId, { branchId: inv.branchId }), purchasesService.invoiceOpen(companyId, inv),
-    inv.receiptMode === "later" && inv.status !== "draft" ? purchasesService.invoiceClaims(companyId, id) : null]);
+  const later = inv.receiptMode === "later" && inv.status !== "draft";
+  const [letterhead, owed, claims, distributions] = await Promise.all([companyLetterhead(companyId, { branchId: inv.branchId }), purchasesService.invoiceOpen(companyId, inv),
+    later ? purchasesService.invoiceClaims(companyId, id) : null, later ? purchasesService.distributions(companyId, id) : []]);
   const c = shell.can;
-  return <WithSlips companyId={companyId} sp={sp} sourceId={inv.id} moved={inv.status !== "draft"}><PurchaseInvoiceView companyId={companyId} branch={currentBranchId(sp, shell.branches)} inv={inv} owed={owed} claims={claims?.rows} userId={me} usdRate={usdRate} today={todayIso(zone)} letterhead={letterhead}
+  return <WithSlips companyId={companyId} sp={sp} sourceId={inv.id} moved={inv.status !== "draft"}><PurchaseInvoiceView companyId={companyId} branch={currentBranchId(sp, shell.branches)} inv={inv} owed={owed} claims={claims?.rows} distributions={distributions} opens={{ journals: !!c.journal, vouchers: !!(c.vouchers || c.expense) }} userId={me} usdRate={usdRate} today={todayIso(zone)} letterhead={letterhead}
     attachments={{ files, ...attachmentRights({ type: "purchase", status: inv.status, mine: !!me && inv.createdBy === me }, { write: !!(c.purchaseInvoice || c.purchaseOrder), cancel: !!c.purchaseInvoice }) }}
     can={{ post: !!c.purchaseInvoice, cancel: !!c.purchaseInvoice || (inv.status === "draft" && !!c.purchaseOrder), prices: c.pricesManage, items: c.itemsManage,
       returns: !!c.purchaseReturn, pay: !!c.purchasePayment, receive: !!c.goodsReceiptPost }} /></WithSlips>;

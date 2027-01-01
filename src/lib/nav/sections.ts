@@ -92,6 +92,9 @@ export function hasPurchases(c: ShellPermissions): boolean {
   return !!(c.suppliersManage || c.purchaseInvoice || c.purchaseOrder || c.purchasePayment || c.purchaseReturn);
 }
 
+/** «مصاريف استيراد غير موزعة» (T013 PR 4a), as its RPC lets in: the cost view, and who posts purchases or closes periods. */
+export const readsUnallocated = (c: ShellPermissions) => !!(c.costView && (c.purchaseInvoice || c.periods));
+
 /**
  * The purchases area (T005 Task 11). Every purchase document is cost (owner q8): its sections need inventory.cost.view too; a member
  * with a purchases right but no cost view keeps the suppliers (no cost there) and the hub says who can do the rest.
@@ -108,6 +111,7 @@ export function purchasesSections(companyId: string, c: ShellPermissions): NavSe
     ...s("orders", "orders", "clipboard", cost && !!(c.purchaseOrder || c.purchaseInvoice)),
     ...s("returns", "returns", "swap", cost && !!(c.purchaseReturn || c.purchaseInvoice || c.purchaseOrder)),
     ...s("claims", "claims", "clipboard", cost && !!(c.purchaseReturn || c.purchaseInvoice || c.purchaseOrder)),
+    ...s("unallocated", "unallocated", "swap", readsUnallocated(c)),
     ...s("payables", "payables", "wallet", cost && !!(c.purchasePayment || c.suppliersManage)),
     ...s("payments", "payments", "cash", cost && !!c.purchasePayment),
     ...s("suppliers", "suppliers", "users", hasPurchases(c)),

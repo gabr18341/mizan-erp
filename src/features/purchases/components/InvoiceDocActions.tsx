@@ -25,8 +25,8 @@ import { PriceSuggestions } from "./PriceSuggestions";
  * cancelled with a reason (refused when its goods were sold, it was paid or returned: the message says which and where). The price
  * suggestions of a post made here are shown under it.
  */
-export function InvoiceDocActions({ companyId, invoiceId, number, status, later = false, supplierId, canPost, canCancel, canPrices, canItems, names, usdRate }: {
-  companyId: string; invoiceId: string; /** null: a draft has none */ number: string | null; status: "draft" | "posted" | "cancelled"; /** T013: its goods come in by receipt notes, not with it */ later?: boolean; supplierId: string; canPost: boolean; canCancel: boolean;
+export function InvoiceDocActions({ companyId, invoiceId, number, status, later = false, distributed = [], supplierId, canPost, canCancel, canPrices, canItems, names, usdRate }: {
+  companyId: string; invoiceId: string; /** null: a draft has none */ number: string | null; status: "draft" | "posted" | "cancelled"; /** T013: its goods come in by receipt notes, not with it */ later?: boolean; /** T013: the distributions that stand on it: they are cancelled first */ distributed?: string[]; supplierId: string; canPost: boolean; canCancel: boolean;
   canPrices: boolean; canItems: boolean; names: [string, string][]; usdRate: string | null;
 }) {
   const t = useTranslations("purchases.invoice");
@@ -92,7 +92,7 @@ export function InvoiceDocActions({ companyId, invoiceId, number, status, later 
       {canPrices && suggestions.length > 0 ? <PriceSuggestions companyId={companyId} suggestions={suggestions} canEdit={canItems} names={new Map(names)} usdRate={usdRate} /> : null}
       <Actions>
         {status === "draft" && canPost ? <Button variant="primary" pending={pending === "post" || settling} pendingLabel={t("posting")} onClick={() => void post()}>{t("post")}</Button> : null}
-        {status !== "cancelled" && canCancel ? <Button variant="danger" disabled={pending !== null || settling} onClick={() => setConfirm(true)}>{status === "draft" ? t("cancelDraft") : t("cancel")}</Button> : null}
+        {status !== "cancelled" && canCancel ? <Button variant="danger" disabled={pending !== null || settling} onClick={() => (distributed.length > 0 ? setError({ text: tp("lines.stale_has_expenses", { numbers: distributed.join(", ") }), refusal: null }) : setConfirm(true))}>{status === "draft" ? t("cancelDraft") : t("cancel")}</Button> : null}
       </Actions>
       <ConfirmDialog open={confirm} tone="danger" title={status === "draft" ? t("cancelDraftTitle") : t("cancelTitle")} description={status === "draft" ? undefined : (later ? tr : t)("cancelWarning")}
         onClose={() => setConfirm(false)} onConfirm={() => void cancel()} confirmLabel={t("cancelConfirm")} cancelLabel={c("cancel")} pending={pending === "cancel"}

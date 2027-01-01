@@ -144,7 +144,7 @@ export function ExpenseForm({
           error={form.fields.amount}
         />
         <SearchSelect label={t("kind")} name="kind" required value={kindId} onChange={setKindId} messages={ui.select} error={form.fields.categoryAccountId}
-          options={kinds.map((k) => ({ value: k.id, label: expenseLabel(k, t, locale), keywords: `${k.code} ${k.nameAr} ${k.nameEn ?? ""}` }))} />
+          options={kinds.map((k) => ({ value: k.id, label: expenseLabel(k, t, locale), keywords: `${k.code} ${k.nameAr} ${k.nameEn ?? ""}`, ...(k.importBasis ? { group: t("importGroup") } : {}) }))} />
         {wages ? (
           <Banner tone="info" action={payrollHint?.href ? <Button variant="ghost" href={payrollHint.href}>{t("payrollLink")}</Button> : undefined}>
             <span data-testid="expense-payroll-hint">{t("payrollHint")}</span>
