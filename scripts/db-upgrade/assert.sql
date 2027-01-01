@@ -324,6 +324,15 @@ begin
                   (coalesce(t.system_key in ('inventory', 'cogs', 'goods_in_transit', 'inventory_loss', 'inventory_adjust', 'inventory_undelivered', 'purchases_in_transit', 'supplier_claims'), false) or t.import_basis is not null)) then
     raise exception 'upgrade: the template flags are not the five keys and the import expenses of each chart';
   end if;
+  -- T013 PR 4b: each company has one customs account, the chart's; the backfill left no row in the log, and the log is on
+  if exists (select 1 from unnest(array[v_c, v_w, v_s]) c(id) where (select string_agg(a.code, ',') from public.accounts a where a.company_id = c.id and a.import_customs) is distinct from '5121')
+     or (select string_agg(t.activity_type || ' ' || t.code, ',' order by t.activity_type) from private.coa_templates t where t.import_customs) is distinct from 'supermarket 5121,wholesale 5121' then
+    raise exception 'upgrade: the customs account is not 5121 and no other in each company and chart';
+  end if;
+  if exists (select 1 from audit.log where table_name = 'accounts' and action = 'update' and new_data ? 'import_customs')
+     or not exists (select 1 from pg_trigger where tgrelid = 'public.accounts'::regclass and tgname = 'audit_accounts' and tgenabled = 'O') then
+    raise exception 'upgrade: the customs backfill wrote audit rows, or left the log off';
+  end if;
   -- the backfill is silent: no audit row of an update of accounts carries the new column, and no cost_flag_set event exists
   if exists (select 1 from audit.log where table_name = 'accounts' and action = 'update' and new_data ? 'is_cost_sensitive')
      or exists (select 1 from audit.log where action = 'cost_flag_set') then
