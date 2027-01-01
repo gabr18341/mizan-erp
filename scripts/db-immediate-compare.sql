@@ -57,6 +57,7 @@ begin
       end;
     end loop;
     c := tests.tr_k(r, 'company');
+    perform tests.dd_cover(c, tests.dd_today() - 1);   -- on 1 January yesterday is a day of the year before
     perform tests.stk_neg_off(c, (h > 1)::text);
     update public.customers set credit_limit = 100000000 where company_id = c and not is_cash_customer;
     update public.items set min_stock = 30 where company_id = c and code in ('A1', 'B1');

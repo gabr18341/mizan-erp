@@ -129,7 +129,8 @@ declare
   r jsonb := tests.n5o_new('n606@x.test'); c uuid := tests.tr_k(r, 'company'); n uuid := tests.tr_k(r, 'n'); od date := (r ->> 'od')::date;
   td date := (r ->> 'today')::date; op jsonb; l uuid[]; v_ref uuid; v_inv uuid; v_idate date; rc jsonb; rc2 jsonb; g jsonb; it jsonb; e jsonb; rw record;
 begin
-  op := tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'n', jsonb_build_array(jsonb_build_object('amount', 1000, 'reference', 'F-9'),
+  -- the first line falls due a day before what is made today, so it is the oldest debt on 1 January too, when today = od
+  op := tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'n', jsonb_build_array(jsonb_build_object('amount', 1000, 'reference', 'F-9', 'due_date', od + 29),
                                                                          jsonb_build_object('amount', 500, 'due_date', od + 60))));
   l := tests.n6r_lines(op);
   v_inv := tests.rcp_inv(r, n, 300);
@@ -156,7 +157,7 @@ begin
                     from jsonb_array_elements(rc -> 'debit_allocations') x),
                  (select string_agg(k, ' ' order by d, k) from (values (l[2] || ':500:customer_opening', od), (v_ref || ':200:voucher', td)) v(k, d)),
                  '... its debit_allocations');
-  return next is(tests.n6r_items(c, n), (select string_agg(k, ' ' order by d, k collate "C") from (values ('debit:' || (od + 30) || ':1000:1000', od + 30, od),
+  return next is(tests.n6r_items(c, n), (select string_agg(k, ' ' order by d, dt, k collate "C") from (values ('debit:' || (od + 29) || ':1000:1000', od + 29, od),
                    ('invoice:' || (v_idate + 30) || ':300:300', v_idate + 30, v_idate), ('debit:' || (td + 30) || ':250:50', td + 30, td)) v(k, d, dt)),
                  'THAT line is settled (gone), the refund owes 50, the older line and the invoice untouched');
   return next is(tests.rcp_eq(r, 'user', n), array[1350, 1350, 1350]::numeric[], 'aging = statement = balance');
@@ -165,7 +166,7 @@ begin
   -- named first, then on account oldest first: 400 naming the refund's 50, 350 on account -> the oldest line
   rc2 := tests.rcp_post(r, 'user', tests.rcp_pl(r, n, 400, jsonb_build_object('allocations', jsonb_build_array(tests.n6r_al(v_ref, 50)))));
   return next is(trim_scale((rc2 ->> 'unallocated')::numeric), 350::numeric, 'a receipt of 400 naming the refund''s last 50: 350 on account');
-  return next is(tests.n6r_items(c, n), 'debit:' || (od + 30) || ':1000:650 invoice:' || (v_idate + 30) || ':300:300',
+  return next is(tests.n6r_items(c, n), 'debit:' || (od + 29) || ':1000:650 invoice:' || (v_idate + 30) || ':300:300',
                  '... the refund is settled, the 350 goes to the oldest debt');
   return next is(tests.rcp_eq(r, 'user', n), array[950, 950, 950]::numeric[], 'aging = statement = balance');
   -- the open bound: what is not yet named, whatever on-account credit absorbed; the opening cannot be undone once named
@@ -177,8 +178,8 @@ begin
   -- cancelling the receipt restores the named debts
   perform tests.as_user(tests.tr_k(r, 'user'));
   perform public.voucher_cancel(c, (rc ->> 'id')::uuid, 'خطأ');
-  return next is(tests.n6r_items(c, n), (select string_agg(k, ' ' order by d, k collate "C") from (values ('debit:' || (od + 30) || ':1000:650', od + 30), ('debit:' || (od + 60) || ':500:500', od + 60),
-                   ('invoice:' || (v_idate + 30) || ':300:300', v_idate + 30), ('debit:' || (td + 30) || ':250:200', td + 30)) v(k, d)),
+  return next is(tests.n6r_items(c, n), (select string_agg(k, ' ' order by d, dt, k collate "C") from (values ('debit:' || (od + 29) || ':1000:650', od + 29, od), ('debit:' || (od + 60) || ':500:500', od + 60, od),
+                   ('invoice:' || (v_idate + 30) || ':300:300', v_idate + 30, v_idate), ('debit:' || (td + 30) || ':250:200', td + 30, td)) v(k, d, dt)),
                  'the cancelled receipt gives the opening line and the refund back (the second receipt stays: 50 named on the refund, 350 on the oldest)');
   return next is(tests.rcp_eq(r, 'user', n), array[1650, 1650, 1650]::numeric[], 'aging = statement = balance');
   -- refusals
@@ -271,7 +272,7 @@ declare
   r jsonb := tests.n5o_new('n610@x.test'); c uuid := tests.tr_k(r, 'company'); n uuid := tests.tr_k(r, 'n'); od date := (r ->> 'od')::date;
   op jsonb; l uuid[]; v_ref uuid; v_refv uuid; rc jsonb; e jsonb; g jsonb; v_boxb uuid; v_tok text; pv jsonb;
 begin
-  op := tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'n', jsonb_build_array(jsonb_build_object('amount', 1000, 'reference', 'OLD-7'))));
+  op := tests.n5o_set(r, 'acc_u', tests.n5o_pl(r, 'n', jsonb_build_array(jsonb_build_object('amount', 1000, 'reference', 'OLD-7', 'due_date', od + 29))));
   l := tests.n6r_lines(op);
   -- an automatic receipt of 300 goes on account to the opening (O39): it owes 700, so at most 700 may be named
   perform tests.rcp_post(r, 'user', tests.rcp_pl(r, n, 300));

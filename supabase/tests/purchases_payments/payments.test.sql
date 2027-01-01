@@ -234,7 +234,8 @@ declare
 begin
   perform tests.as_user(tests.tr_k(r, 'user'));
   op := public.supplier_opening_set(c, jsonb_build_object('request_id', gen_random_uuid(), 'supplier_id', s, 'branch_id', r ->> 'main',
-          'lines', jsonb_build_array(jsonb_build_object('amount', 500))));
+          'lines', jsonb_build_array(jsonb_build_object('amount', 500,
+          'due_date', make_date(extract(year from (r ->> 'today')::date)::int, 1, 1) + 29))));   -- a day before the invoices' at the latest: the oldest debt on 1 January too
   select l.id into ol from public.journal_lines l where l.company_id = c and l.entry_id = (op ->> 'entry_id')::uuid and l.party_id = s;
   i1 := tests.ppay_inv(r, s, 10, 100);
   i2 := tests.ppay_inv(r, s, 10, 100);

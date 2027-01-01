@@ -80,7 +80,8 @@ async function records(db: SupabaseClient, companyId: string) {
     return e.id;
   };
   const [stays, moves] = [await employee("خالد الرئيسي", main), await employee("سلمى المنقولة", kh.id)];
-  const month = new Date().toISOString().slice(0, 7);
+  // the company's month, not UTC's: from 22:00 UTC of a month's last day the company is in the next one
+  const month = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Khartoum" }).format(new Date()).slice(0, 7);
   const before = (n: number) => { const d = new Date(`${month}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - n); return d.toISOString().slice(0, 10); };
   const run = async (p_month: string, p_branch_id?: string) => {
     const r = await rpc("payroll_run_create", { p_month, ...(p_branch_id ? { p_branch_id } : {}) });

@@ -242,7 +242,8 @@ begin
   return next is(tests.rp_t(j, 'assets'), 150000::numeric, 'as of Mar 10: assets 150000');
   return next is(tests.rp_t(j, 'equity'), 150000::numeric, 'as of Mar 10: equity 150000');
   return next is(tests.rp_t(j, 'current_year_earnings'), 0::numeric, 'as of Mar 10: no earnings');
-  j := public.report_balance_sheet(c, jsonb_build_object('as_of', tests.rp_d(y, 1, 31)));
+  -- the last day of the year before: entry M1 of the fixture is dated today, so no day of this year is before every posting on every day of the run
+  j := public.report_balance_sheet(c, jsonb_build_object('as_of', tests.rp_d(y - 1, 12, 31)));
   return next is(jsonb_array_length(j -> 'rows'), 0, 'before any posting: no rows');
   j := public.report_balance_sheet(c, jsonb_build_object('to', tests.rp_d(y, 3, 10)));
   return next is(tests.rp_t(j, 'assets'), 150000::numeric, '`to` is accepted in place of as_of');

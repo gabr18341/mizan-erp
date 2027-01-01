@@ -320,6 +320,7 @@ begin
   e := tests.prt_err(r, 'user', jsonb_build_object('invoice_id', p ->> 'id', 'return_date', tests.dd_today() + 1,
          'lines', jsonb_build_array(jsonb_build_object('original_line_id', l2, 'qty', 1))));
   return next is(e -> 'detail' -> 'errors', '[{"field":"return_date","code":"future"}]'::jsonb, 'a future date is refused');
+  perform tests.dd_cover(c, tests.dd_today() - 1);   -- on 1 January yesterday is a day of the year before
   e := tests.prt_err(r, 'user', jsonb_build_object('invoice_id', p ->> 'id', 'return_date', tests.dd_today() - 1,
          'lines', jsonb_build_array(jsonb_build_object('original_line_id', l2, 'qty', 1))));
   return next is(e -> 'detail' -> 'errors', jsonb_build_array(jsonb_build_object('field', 'return_date', 'code', 'before_invoice', 'invoice_date', tests.dd_today())),
