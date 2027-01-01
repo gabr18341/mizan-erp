@@ -28,11 +28,11 @@ export function DistributeButton({ at, row, what = row ? "expenseEdit" : "expens
   const [asked, setAsked] = useState(false);
   /** how many windows were settled: the next one starts afresh */
   const [round, setRound] = useState(0);
-  const shared = { at, row, requests, open, onClose: () => setOpen(false), onDone: () => { setRound(round + 1); setAsked(false); refresh(); } };
+  const shared = { at, row, requests, open, onClose: () => setOpen(false), onAfresh: () => { setRound(round + 1); setAsked(false); }, onDone: refresh };
   return (
     <>
       {shown ? <Button icon={what === "expense" ? "wallet" : undefined} variant={what === "expense" ? undefined : "ghost"} pending={settling} onClick={() => { setAsked(true); setOpen(true); }}>{t(what)}{row ? <SrOnly> {row.number}</SrOnly> : null}</Button> : null}
-      <MaybeRecorded words="purchases.distributions" requests={requests} open={open} shown={shown} onForget={() => { requests.forget(); setAsked(false); }} />
+      <MaybeRecorded distribution requests={requests} open={open} shown={shown} onForget={() => { requests.forget(); setAsked(false); }} />
       {!asked ? null : what === "expenseCancel" ? <Undo key={round} {...shared} row={row!} /> : <Distribute key={round} {...shared} />}
     </>
   );
@@ -47,7 +47,7 @@ export function ImportButton({ companyId, invoiceId, now }: { companyId: string;
   return (
     <>
       <Button icon="settings" pending={settling} onClick={() => { setAsked(true); setOpen(true); }}>{t("edit")}</Button>
-      {asked ? <Import companyId={companyId} invoiceId={invoiceId} now={now} open={open} onClose={() => setOpen(false)} onDone={() => { setAsked(false); setOpen(false); refresh(); }} /> : null}
+      {asked ? <Import companyId={companyId} invoiceId={invoiceId} now={now} open={open} onClose={() => setOpen(false)} onAfresh={() => { setAsked(false); setOpen(false); }} onDone={refresh} /> : null}
     </>
   );
 }

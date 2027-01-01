@@ -6,6 +6,7 @@ import { PeriodsManager } from "@/features/accounting/components/PeriodsManager"
 import { fmtDate } from "@/features/accounting/components/format-lite";
 import { accountingService } from "@/features/accounting/service";
 import { purchasesService } from "@/features/purchases/service";
+import { currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import { formatMoneyText } from "@/lib/money/decimal-text";
 import { ReturnBanner } from "@/components/ReturnBanner";
 import { getShell } from "../../shell-data";
@@ -42,7 +43,7 @@ async function Body({ params, searchParams }: { params: Promise<{ companyId: str
         <h1 className="mz-h-page">{t("periods.title")}</h1>
       </div>
       <ReturnBanner companyId={companyId} searchParams={searchParams} />
-      <PeriodsManager companyId={companyId} years={years} yearWarnings={warnings} reportHref={shell.can.costView ? `/${companyId}/purchases/unallocated` : null} canClose={shell.can.periods} isOwner={shell.role === "owner"} />
+      <PeriodsManager companyId={companyId} years={years} yearWarnings={warnings} reportHref={shell.can.costView ? hrefWithBranch(`/${companyId}/purchases/unallocated`, currentBranchId(await searchParams, shell.branches)) : null} canClose={shell.can.periods} isOwner={shell.role === "owner"} />
     </div>
   );
 }

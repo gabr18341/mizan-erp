@@ -28,7 +28,7 @@ import type { DistributionErrors } from "./distribution-errors";
 import { day, money, qty } from "./format";
 import type { ClaimRequests } from "./KeptRequests";
 
-type Common = { at: DistributionPlace; requests: ClaimRequests; open: boolean; onClose: () => void; /** it was done: the page is read again */ onDone: () => void };
+type Common = { at: DistributionPlace; requests: ClaimRequests; open: boolean; onClose: () => void; /** the next window starts empty */ onAfresh: () => void; /** it was done: the page is read again */ onDone: () => void };
 /** An expense that may be chosen: `left` is what this window may take of it (in an edit its own part is given back). */
 type Pick = Pick0 & { left: number; basis: SourceBasis };
 type Pick0 = { id: string; code: string; nameAr: string; nameEn: string | null; number: string; date: string; amount: number; tax: number; /** less than `left`: its account was credited by hand */ available: number | null; currency: string; amountCurrency: number };
@@ -63,7 +63,7 @@ function usePress({ send, pending, lost, earlier }: ClaimRequests, item?: (id: s
 }
 
 /** «وزّع مصروفًا»: expenses already recorded, each shared over the goods of the shipment by its own way. With `row`, its edit: the old one is taken back and this one written, both today. */
-export function DistributeDialog({ at, row, requests, open, onClose, onDone }: Common & { row?: DistributionRow }) {
+export function DistributeDialog({ at, row, requests, open, onClose, onAfresh, onDone }: Common & { row?: DistributionRow }) {
   const t = useTranslations("purchases.distributions");
   const ui = useUiMessages();
   const en = useLocale() === "en";
@@ -155,6 +155,7 @@ export function DistributeDialog({ at, row, requests, open, onClose, onDone }: C
       onClose();
       if (d.status === "cancelled") notify.warning(t("cancelledSince", { number: d.number }), byName(d.number), { op: "again" });
       else notify.success(`${t(row ? "edited" : "posted", { number: d.number })} ${d.loss > 0 ? t("wentToLoss", { loss: money(d.loss) }) : t("wentTo", { transit: money(d.transit), inventory: money(d.inventory), cogs: money(d.cogs) })}`, { doc: ofThisPage(at.invoiceId, d.number), testId: "distribution-saved" });
+      onAfresh();
       onDone();
     });
   }
@@ -228,7 +229,7 @@ const perUnit = (u: string, factor: string) => unitsToFixed(roundDiv((parseUnits
 const unitCost = (l: ShareLine, cost: bigint) => roundDiv(cost * (parseUnits(l.factor, 6) ?? ZERO), parseUnits(l.u, 6) ?? BigInt(1));
 
 /** «ألغِ التوزيع», with a reason: each part comes back from where it is now, and the expense waits to be distributed again. */
-export function CancelDistributionDialog({ at, row, requests, open, onClose, onDone }: Common & { row: DistributionRow }) {
+export function CancelDistributionDialog({ at, row, requests, open, onClose, onAfresh, onDone }: Common & { row: DistributionRow }) {
   const t = useTranslations("purchases.distributions");
   const ui = useUiMessages();
   const notify = useNotify();
@@ -238,6 +239,7 @@ export function CancelDistributionDialog({ at, row, requests, open, onClose, onD
     return press((requestId) => ({ companyId: at.companyId, distributionId: row.id, reason: reason.trim(), requestId }), { reason }, cancelDistributionAction, () => {
       onClose();
       notify.success(t("cancelledNow", { number: row.number }), { doc: ofThisPage(at.invoiceId, row.number), testId: "distribution-cancelled" });
+      onAfresh();
       onDone();
     });
   }

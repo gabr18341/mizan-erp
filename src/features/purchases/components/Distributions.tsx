@@ -92,12 +92,12 @@ export async function ImportCard({ companyId, inv, canEdit }: { companyId: strin
 }
 
 /** On the page of a voucher or a journal: how much of it was distributed, and over which shipments. Text alone. */
-export async function DistributedNote({ companyId, of }: { companyId: string; of: EntryDistributions }) {
+export async function DistributedNote({ companyId, branch, of }: { companyId: string; /** the shell's, kept by the links */ branch: string | null; of: EntryDistributions }) {
   const t = await getTranslations("purchases.distributions");
   return (
     <Alert tone="info">
       <span data-testid="distributed-note">{t("ofExpense", { distributed: money(of.distributed), remaining: money(of.remaining) })}</span>
-      {of.rows.map((r) => <Text key={r.number}><bdi dir="ltr">{r.number}</bdi> · {r.invoiceId ? <Link href={`/${companyId}/purchases/invoices/${r.invoiceId}`}><bdi dir="ltr">{r.invoiceNumber}</bdi></Link> : t("otherShipment")} · <bdi dir="ltr">{money(r.amount)}</bdi></Text>)}
+      {of.rows.map((r) => <Text key={r.number}><bdi dir="ltr">{r.number}</bdi> · {r.invoiceId ? <Link href={hrefWithBranch(`/${companyId}/purchases/invoices/${r.invoiceId}`, branch)}><bdi dir="ltr">{r.invoiceNumber}</bdi></Link> : t("otherShipment")} · <bdi dir="ltr">{money(r.amount)}</bdi></Text>)}
     </Alert>
   );
 }

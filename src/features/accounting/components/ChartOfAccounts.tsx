@@ -17,6 +17,7 @@ import { Icon } from "@/components/ui/Icon";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useActionForm } from "@/lib/hooks/useActionForm";
+import { useSettledRefresh } from "@/lib/hooks/useSettledRefresh";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
 import type { AccountRow } from "@/types/accounting";
 import { byName, useNotify } from "@/lib/hooks/useNotify";
@@ -368,7 +369,7 @@ function ImportAccountDialog({ companyId, account, onClose, onDone }: { companyI
   const t = useTranslations("accounting.accounts");
   const c = useTranslations("common");
   const locale = useLocale();
-  const router = useRouter();
+  const { refresh } = useSettledRefresh();
   const form = useActionForm(setImportAccountAction);
   const code = form.result && !form.result.ok ? (form.result.detail as { errors?: { code: string }[] } | undefined)?.errors?.[0]?.code : undefined;
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -376,7 +377,7 @@ function ImportAccountDialog({ companyId, account, onClose, onDone }: { companyI
     if (!account) return;
     const basis = String(new FormData(e.currentTarget).get("basis") ?? "");
     const res = await form.submit({ companyId, accountId: account.id, basis: basis === "" ? null : (basis as "value") });
-    if (res?.ok) { router.refresh(); onDone(); }
+    if (res?.ok) { refresh(); onDone(); }
   }
   return (
     <Dialog open={!!account} onClose={onClose} title={account ? t("import.title", { code: account.code, name: nameOf(account, locale) }) : ""} closeLabel={c("cancel")}>

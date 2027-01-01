@@ -16,7 +16,7 @@ import type { ImportOf } from "@/types/purchases";
 import { setImportAction } from "../actions";
 
 /** «بيانات الاستيراد»: the tick and the three fields, on a draft and after the post. Nothing of it moves money; saving the same twice is the same. */
-export function ImportDialog({ companyId, invoiceId, now, open, onClose, onDone }: { companyId: string; invoiceId: string; now: ImportOf; open: boolean; onClose: () => void; onDone: () => void }) {
+export function ImportDialog({ companyId, invoiceId, now, open, onClose, onAfresh, onDone }: { companyId: string; invoiceId: string; now: ImportOf; open: boolean; onClose: () => void; /** the next window starts from what is saved */ onAfresh: () => void; onDone: () => void }) {
   const t = useTranslations("purchases.import4a");
   const te = useTranslations("errors");
   const ui = useUiMessages();
@@ -33,7 +33,7 @@ export function ImportDialog({ companyId, invoiceId, now, open, onClose, onDone 
     const res = await setImportAction({ companyId, invoiceId, isImport: form.isImport, ...(form.isImport ? { ...(form.incoterm ? { incoterm: form.incoterm as "FOB" } : {}), billOfLading: form.billOfLading, customsNo: form.customsNo } : {}) })
       .catch((x: unknown) => { stale = isStaleActionError(x); return undefined; });
     setPending(false);
-    if (res?.ok) { notify.success(t("saved"), { doc: ofThisPage(invoiceId, t("title")), testId: "import-saved" }); return onDone(); }
+    if (res?.ok) { notify.success(t("saved"), { doc: ofThisPage(invoiceId, t("title")), testId: "import-saved" }); onAfresh(); return onDone(); }
     const code = res && !res.ok ? (res.detail as { errors?: { code: string }[] } | undefined)?.errors?.map((x) => x.code).find((x) => t.has(`errors.${x}`)) : undefined;
     setError({ text: code ? t(`errors.${code}`) : res ? errorMessage(te, res) ?? te("UNKNOWN") : te(stale ? "staleVersion" : "network"), refusal: res ?? null });
   }

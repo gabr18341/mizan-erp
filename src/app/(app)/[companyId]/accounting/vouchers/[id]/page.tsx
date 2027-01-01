@@ -15,19 +15,20 @@ import { fmt, fmtDate } from "@/features/accounting/components/format";
 import { accountingService } from "@/features/accounting/service";
 import { DistributedNote } from "@/features/purchases/components/Distributions";
 import { purchasesService } from "@/features/purchases/service";
+import { currentBranchId } from "@/lib/branch/current-branch";
 import { companyLetterhead } from "../../../print-letterhead";
 import { getShell } from "../../../shell-data";
 
-export default function VoucherPage({ params }: PageProps<"/[companyId]/accounting/vouchers/[id]">) {
+export default function VoucherPage({ params, searchParams }: PageProps<"/[companyId]/accounting/vouchers/[id]">) {
   return (
     <Suspense fallback={<RouteSkeleton variant="detail" />}>
-      <Voucher params={params} />
+      <Voucher params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
 /** One voucher that settles no party's account, and its paper (T009). Who records expenses only opens his expenses (his «آخر العمليات» links here). */
-async function Voucher({ params }: { params: Promise<{ companyId: string; id: string }> }) {
+async function Voucher({ params, searchParams }: { params: Promise<{ companyId: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { companyId, id } = await params;
   const shell = await getShell(companyId);
   if (!shell?.can.vouchers && !shell?.can.expense) return <NoPermission />;
@@ -58,7 +59,7 @@ async function Voucher({ params }: { params: Promise<{ companyId: string; id: st
             ...(account ? [{ label: v.type === "expense" ? te("kind") : t("vouchers.counter"), icon: "tree" as const, value: <bdi>{account}</bdi> }] : []),
             ...(v.reference ? [{ label: t("vouchers.reference"), icon: "info" as const, value: <bdi dir="ltr">{v.reference}</bdi> }] : []),
           ]} />
-          {spread ? <DistributedNote companyId={companyId} of={spread} /> : null}
+          {spread ? <DistributedNote companyId={companyId} branch={currentBranchId(await searchParams, shell.branches)} of={spread} /> : null}
           {v.notes ? <Text variant="meta">{v.notes}</Text> : null}
           {v.cancelReason ? <Text variant="meta">{t("vouchers.cancelReason")}: <bdi>{v.cancelReason}</bdi></Text> : null}
         </Stack>

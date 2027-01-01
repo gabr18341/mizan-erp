@@ -65,8 +65,10 @@ export function useClaimRequests(at: ClaimPlace | null, known: Record<string, st
 export type ClaimRequests = ReturnType<typeof useClaimRequests>;
 
 /** On the page while the dialog is closed: the last press may have been recorded and what to do, or it was, as the page itself shows. */
-export function MaybeRecorded({ requests, open, shown, onForget, words = "purchases.claims" }: { /** whose sentences: of a claim, or of a distribution */ words?: "purchases.claims" | "purchases.distributions"; requests: ClaimRequests; open: boolean; /** its button is there */ shown: boolean; onForget: () => void }) {
-  const t = useTranslations(words);
+export function MaybeRecorded({ requests, open, shown, onForget, distribution = false }: { /** the sentences of a distribution, not of a claim */ distribution?: boolean; requests: ClaimRequests; open: boolean; /** its button is there */ shown: boolean; onForget: () => void }) {
+  const tc = useTranslations("purchases.claims");
+  const td = useTranslations("purchases.distributions");
+  const t = distribution ? td : tc;
   if (open || !requests.lost) return null;
   if (requests.recorded !== null) return <Alert tone="info" action={<Button variant="ghost" onClick={onForget}>{t("understood")}</Button>}>{t("wasRecorded", { number: requests.recorded })}</Alert>;
   return shown ? <Alert tone="warning">{t("lostClosed")}</Alert> : null;
