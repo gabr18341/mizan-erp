@@ -17,7 +17,7 @@ const wf = parse(text) as {
 describe(".github/workflows/ci.yml", () => {
   it("has exactly the jobs of TRD 06 §4 / brief Task 12, plus the marketing site and the T002 upgrade check (and, T005 13b, the path filter, the e2e shards and the summary; T010, the invitation with e-mail confirmation on)", () => {
     expect(Object.keys(wf.jobs).sort()).toEqual(
-      ["bundle-size", "changes", "ci-ok", "db", "db-upgrade", "e2e", "e2e-invite", "e2e-shard", "landing", "lint-typecheck", "rpc-signatures", "types-drift", "unit"],
+      ["bundle-size", "changes", "ci-ok", "db", "db-concurrency", "db-upgrade", "e2e", "e2e-invite", "e2e-shard", "landing", "lint-typecheck", "rpc-signatures", "types-drift", "unit"],
     );
     for (const [id, job] of Object.entries(wf.jobs)) expect(job.name).toBe(id);
   });

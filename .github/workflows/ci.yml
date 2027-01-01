@@ -115,8 +115,28 @@ jobs:
             # Any `not ok`, and the final plan `1..N` must equal the number of ok + not ok result lines (per bundle).
             node scripts/check-pgtap-output.mjs "$b.out"
           done
+
+  # The two-sessions tests, on a stack of their own set up as `db` sets up its stack (same start, same migrations): apart from `db` so that
+  # neither runs into the other's time limit.
+  db-concurrency:
+    name: db-concurrency
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.db != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: bash scripts/ci/supabase-start.sh
+      # Applies every file in supabase/migrations to an empty database.
+      - run: supabase db reset
       - name: Stock engine under real concurrency (two sessions; T003 Task 3)
-        # Commits a fixture company, so it runs last, after the pgTAP bundle, on this throwaway database.
+        # Commits a fixture company: it runs on this job's own throwaway database.
         run: bash scripts/db-concurrency.sh
 
   # Final review C1: `db` only ever migrates an EMPTY database. Production already holds T001 companies, so this job
@@ -643,7 +663,7 @@ jobs:
   # One summary check for branch protection: fails when any job failed or was cancelled; jobs skipped by the path filter pass.
   ci-ok:
     name: ci-ok
-    needs: [changes, lint-typecheck, unit, db, db-upgrade, types-drift, rpc-signatures, e2e-shard, e2e, e2e-invite, bundle-size, landing]
+    needs: [changes, lint-typecheck, unit, db, db-concurrency, db-upgrade, types-drift, rpc-signatures, e2e-shard, e2e, e2e-invite, bundle-size, landing]
     # always(): runs on a cancelled run too and fails there, so the required check is never "skipped" (= passed) by a cancellation
     if: ${{ always() }}
     runs-on: ubuntu-latest
