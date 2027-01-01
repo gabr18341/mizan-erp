@@ -46,7 +46,7 @@ What was added stands between `/*T13-4>*/` and `/*<T13-4*/`: `scripts/__tests__/
 1. CI green on the final commit. Then a dump (`docs/ops/backup-restore.md` §1).
 2. §1 on production, §2 (files 1 to 6, in order), §3, then the Vercel deploy.
 3. **Lock times.** Rehearsed on three companies and a log of 1,000,000 rows (970 MB): 43, 47, 46, 41, 39 and 38 ms for the six files, the connection included. No file rewrites a table or touches `audit.log` beyond the rows of the new
-   accounts; files 1 to 3 take short exclusive locks on `purchase_invoices`, `accounts`, `journal_entries` and `purchase_claims`. Outside working hours all the same.
+   accounts; files 1 to 3 take short exclusive locks on `purchase_invoices`, `accounts`, `pay_components`, `journal_entries` and `purchase_claims`. Outside working hours all the same.
 4. **The app of today on the new database goes on working.** The accounts appear in its chart and in the choice of an account of a journal or a voucher; its «دفعت مصروف» does not offer them. What it can meet only after somebody has
    distributed from the new app is refused with nothing written: cancelling the voucher or the journal of a distributed expense (its general sentence, «راجع الحقول المعلّمة», though no field is marked), and cancelling the invoice, or a
    claim made before a distribution (it asks to refresh the page). After the deploy each says what holds it. From file 6 on, cancelling a claim while some of the goods are in our truck may be refused with its old sentence, «كل ما عندنا من …
