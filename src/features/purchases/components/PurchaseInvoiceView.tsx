@@ -54,7 +54,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
   /** unified printing: the company's letterhead (identity and logo) on the printed invoice */
   letterhead: Letterhead;
 }) {
-  const [t, tc, tr, ts, tp, locale] = await Promise.all([getTranslations("purchases.invoice"), getTranslations("purchases.claims"), getTranslations("purchases.receipt"), getTranslations("purchases.status"), getTranslations("printDoc"), getLocale()]);
+  const [t, tc, tr, ts, tp, tk, locale] = await Promise.all([getTranslations("purchases.invoice"), getTranslations("purchases.claims"), getTranslations("purchases.receipt"), getTranslations("purchases.status"), getTranslations("printDoc"), getTranslations("inventoryCost.shipment"), getLocale()]);
   const en = locale === "en";
   const pm = moneyOn(en);
   const cur = inv.currency;
@@ -163,6 +163,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
       {attachments ? <DocumentAttachments companyId={companyId} docType="purchase_invoice" docId={inv.id} files={attachments.files} canAdd={attachments.add} canRemove={attachments.remove} /> : null}
       <Actions>
         {waits && can.receive ? <Button variant="primary" icon="truck" href={hrefWithBranch(receiveHref(companyId, inv.id), branch)}>{tr("receive")}</Button> : null}
+        {posted && later ? <Button icon="chart" href={hrefWithBranch(`/${companyId}/purchases/invoices/${inv.id}/cost`, branch)}>{tk("title")}</Button> : null}
         {inv.status === "draft" && can.post ? <Button icon="receipt" href={hrefWithBranch(`/${companyId}/purchases/invoices/new?draft=${inv.id}`, branch)}>{t("editDraft")}</Button> : null}
         {posted && can.returns && (!later || inv.lines.some((l) => (l.receipt?.received ?? 0) > 0)) ? <Button icon="swap" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}`, branch)}>{t("returnGoods")}</Button> : null}
         {posted && can.returns ? <Button icon="percent" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}&kind=price_credit`, branch)}>{t("creditNote")}</Button> : null}

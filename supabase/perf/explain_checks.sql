@@ -186,6 +186,13 @@ select public.expense_distributions_read(perf.k('company'), jsonb_build_object('
 -- @check report_unallocated_import_expenses | as=owner | budget_ms=1000 | kind=report
 select public.report_unallocated_import_expenses(perf.k('company'), '{}');
 
+-- the cost sheet of a shipment of 200 lines, and the report of import expenses by shipment, the grouping that reads most (T013 PR 5b)
+-- @check report_import_costs | as=owner | budget_ms=1000 | kind=report | calls=9
+select public.report_import_costs(perf.k('company'), perf.k('claim_import'));
+
+-- @check report_import_expenses | as=owner | budget_ms=1000 | kind=report | calls=9
+select public.report_import_expenses(perf.k('company'), '{"group_by": "invoice", "limit": 200}');
+
 -- @check import_expense_post_bill | as=owner | budget_ms=300 | kind=write | calls=9
 select public.import_expense_post(perf.k('company'), jsonb_build_object('request_id', gen_random_uuid(), 'account_id', perf.k('import_account'), 'currency', 'SDG', 'amount', 500, 'tax_amount', 85,
   'payee', jsonb_build_object('type', 'supplier', 'supplier_id', perf.k('bill_supplier'), 'branch_id', perf.k('main_branch'))));

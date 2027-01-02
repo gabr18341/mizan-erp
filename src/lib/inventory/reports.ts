@@ -261,7 +261,8 @@ export type ReportView =
   | { kind: "balances"; rows: BalanceRow[]; truncated: boolean; next: unknown }
   | { kind: "valuation"; rows: ValuationRow[]; truncated: boolean; next: unknown; exact: boolean; totals: { value: string; items: number; inTransit: string | null; /** T012: sold and not delivered: outside the value */ reserved: string | null; /** T013: bought, not arrived: on an account of its own, outside the value */ purchases: string | null } }
   | { kind: "item-card"; item: { code: string; name: string; baseUnit: string }; from: string; to: string; opening: string; /** T012: the balance of this moment */ now: { physical: string; reserved: string; available: string } | null; rows: CardRow[];
-      totals: { in: string; out: string; closing: string }; costVisible: boolean; truncated: boolean; next: unknown }
+      totals: { in: string; out: string; closing: string }; costVisible: boolean; truncated: boolean; next: unknown;
+      /** T013 PR 5b: changes of the item's value without a move; only who sees costs has any, on the first page */ changes: ValueChange[] }
   | { kind: "low-stock"; itemLevel: boolean; rows: LowRow[]; truncated: boolean }
   | { kind: "expiry"; days: number | null; rows: ExpiryRow[]; truncated: boolean }
   | { kind: "negative-stock"; rows: NegativeRow[]; truncated: boolean }
@@ -271,6 +272,16 @@ export type ReportView =
       truncated: boolean; costVisible: boolean }
   | { kind: "write-offs"; from: string; to: string; rows: WriteOffRow[]; totals: { writtenOff: number; reversed: number; value?: string;
       byReason: { reason: string; writtenOff: number; reversed: number; value?: string }[] }; truncated: boolean; costVisible: boolean };
+
+/** A change of an item's cost that no move made (T013 PR 5b). `number` and the ids only for who reads purchases. */
+export type ValueChange = { date: string; sourceType: string; undo: boolean; amount: string; avgBefore: string; avgAfter: string; number: string | null; sourceId: string | null; invoiceId: string | null };
+/** What a change says: the key of its words (inventoryCost.reports.change.<key>); a source the app does not know is «تغيّرت التكلفة». */
+export const changeWord = (c: Pick<ValueChange, "sourceType" | "undo">) =>
+  c.sourceType === "expense_distribution" ? (c.undo ? "expense_distribution_undo" : "expense_distribution") : c.sourceType === "purchase_claim" ? (c.undo ? "purchase_claim_undo" : "purchase_claim") : c.sourceType === "purchase_return" && !c.undo ? "purchase_return" : "other";
+
+/** The page of the document behind a change, for who was given its ids; a distribution has none of its own and stands on its purchase's. */
+export const changeHref = (companyId: string, c: ValueChange): string | null => (!c.sourceId ? null : c.sourceType === "purchase_claim" ? `/${companyId}/purchases/claims/${c.sourceId}` : c.sourceType === "purchase_return" ? `/${companyId}/purchases/returns/${c.sourceId}`
+  : c.invoiceId ? `/${companyId}/purchases/invoices/${c.invoiceId}` : null);
 
 /** Maps an RPC answer to the view; cost fields are taken only when `costView` AND present (never invented, never shown as zero). */
 export function toView(kind: InventoryReport, raw: unknown, costView: boolean): ReportView {
@@ -299,6 +310,8 @@ export function toView(kind: InventoryReport, raw: unknown, costView: boolean): 
         now: now && { physical: plainNum(now.physical ?? 0), reserved: plainNum(now.reserved ?? 0), available: plainNum(now.available ?? 0) },
         item: { code: txt(it.code), name: txt(it.name_ar), baseUnit: txt(it.base_unit) },
         totals: { in: plainNum(tt.in ?? 0), out: plainNum(tt.out ?? 0), closing: plainNum(tt.closing ?? 0) },
+        changes: costVisible ? arr(d.value_changes).map((c) => ({ date: txt(c.date), sourceType: txt(c.source_type), undo: c.undo === true, amount: plainNum(c.amount), avgBefore: plainNum(c.avg_before), avgAfter: plainNum(c.avg_after),
+          number: str(c.number), sourceId: str(c.source_id), invoiceId: str(c.invoice_id) })) : [],
         rows: rows.map((r) => ({ key: txt(r.move_id), date: txt(r.move_date), moveType: txt(r.move_type), warehouse: txt(r.warehouse_code), batch: r.batch_no ? txt(r.batch_no) : null,
           qty: plainNum(r.qty), balance: plainNum(r.balance), sourceType: txt(r.source_type), sourceId: txt(r.source_id),
           ...(costVisible && has(r, "cost_amount") ? { cost: { unitCost: str(r.unit_cost_base), amount: str(r.cost_amount), diff: str(r.cost_diff_amount), rounding: str(r.rounding_amount) } } : {}) })) };
@@ -349,10 +362,10 @@ export const rowCount = (v: ReportView): number => v.rows.length;
 // ------------------------------------------------------------------------------------------------ the CSV table
 /** A column of the export: a label key (inventoryReports.columns.<key>, or inventoryCost.reports.<key> when `cost`). */
 export type CsvColumn = { key: string; cost?: boolean };
-export type CsvTable = { columns: CsvColumn[]; rows: (string | null)[][]; totals: (string | null)[][] };
+export type CsvTable = { columns: CsvColumn[]; rows: (string | null)[][]; totals: (string | null)[][]; /** a second table under the first, with headings of its own */ under?: { columns: CsvColumn[]; rows: (string | null)[][] } };
 
 /** Words of the cells that are codes in the data (move types, statuses, reasons, levels), already translated by the caller. */
-export type CsvWords = { moveType: (t: string) => string; status: (s: string) => string; reason: (r: string) => string; level: (l: string) => string; kind: (k: string) => string; neverSold: string;
+export type CsvWords = { moveType: (t: string) => string; status: (s: string) => string; reason: (r: string) => string; level: (l: string) => string; kind: (k: string) => string; neverSold: string; /** what a change of the cost says (T013 PR 5b) */ change?: (c: ValueChange) => string;
   /** a count in words (inventoryReports.totals.<key> with {count}: «سطرا زيادة», «حركة عكس واحدة») */
   count: (key: "gains" | "losses" | "writtenOff" | "reversed", n: number) => string };
 
@@ -377,7 +390,8 @@ export function toTable(v: ReportView, w: CsvWords, dayOf: (ts: string) => strin
       return { columns, rows: v.rows.map((r) => [dayOf(r.date), w.moveType(r.moveType), r.warehouse, r.batch, r.qty, r.balance,
         ...(cost ? [r.cost?.amount ?? null, r.cost?.diff ?? null] : [])]),
         totals: [[null, w.kind("opening"), null, null, null, v.opening, ...pad], [null, w.kind("in"), null, null, v.totals.in, null, ...pad],
-          [null, w.kind("out"), null, null, v.totals.out, null, ...pad], [null, w.kind("closing"), null, null, null, v.totals.closing, ...pad]] };
+          [null, w.kind("out"), null, null, v.totals.out, null, ...pad], [null, w.kind("closing"), null, null, null, v.totals.closing, ...pad]],
+        ...(v.changes.length > 0 ? { under: { columns: ["changeDate", "changeWhat", "changeAmount", "avgBefore", "avgAfter"].map((key) => ({ key, cost: true })), rows: v.changes.map((c) => [day(c.date), w.change?.(c) ?? "", c.amount, c.avgBefore, c.avgAfter]) } } : {}) };
     }
     case "low-stock":
       return { columns: ["code", "item", "level", "warehouse", "minStock", "qty", "shortage"].map((key) => ({ key })),

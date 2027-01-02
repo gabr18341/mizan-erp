@@ -4,7 +4,7 @@ import { inventoryService, reportService, stockService } from "@/features/invent
 import { platformService } from "@/features/platform/service";
 import { csvResponse } from "@/lib/export/csv";
 import { currentBranchId } from "@/lib/branch/current-branch";
-import { REPORT_DEFS, checkChoices, csvFileName, isInventoryReport, queryFromSearch, toCsv, toTable } from "@/lib/inventory/reports";
+import { REPORT_DEFS, changeWord, checkChoices, csvFileName, isInventoryReport, queryFromSearch, toCsv, toTable } from "@/lib/inventory/reports";
 import type { CsvWords } from "@/lib/inventory/reports";
 
 // GET /api/inventory/reports/<report>?company=<id>&branch=…&<the report's filters>&format=csv
@@ -54,11 +54,13 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/inventor
   }
 
   const t = await getTranslations("inventoryReports");
+  const changes = res.view.kind === "item-card" && res.view.changes.length > 0 ? await getTranslations("inventoryCost.reports") : null;
   const words: CsvWords = {
     moveType: (m) => (t.has(`moveTypes.${m}`) ? t(`moveTypes.${m}`) : m),
     status: (s) => t(`values.${s}`), reason: (r) => t(`values.${reasonKey(r)}`), level: (l) => t(l === "item" ? "values.levelItem" : "values.levelWarehouse"),
     kind: (k) => (["opening", "in", "out", "closing", "gains", "losses", "net", "allTransfers", "byReason"].includes(k) ? t(`totals.${k === "gains" ? "gainsShort" : k === "losses" ? "lossesShort" : k}`) : t(`values.${k}`)),
     neverSold: t("values.neverSold"),
+    change: (c) => (changes ? changes(`change.${changeWord(c)}`, { number: c.number ?? "" }).trim() : ""),
     count: (key, n) => t(`totals.${key}`, { count: n }),
   };
   const dayOf = (ts: string) => (ts ? new Intl.DateTimeFormat("en-GB", { timeZone: COMPANY_TZ, day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(ts)) : "");
@@ -68,6 +70,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/inventor
   const header = table.columns.map((c) => (c.cost ? (tc ? tc(c.key) : "") : t(`columns.${c.key}`)));
   const rows = [...table.rows, ...table.totals];
   if (res.capped) rows.push([t("states.csvCapped")]);
+  if (table.under && changes) rows.push([], table.under.columns.map((c) => changes(c.key)), ...table.under.rows); // T013 PR 5b: after the moves, an empty line, then the changes of cost
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: COMPANY_TZ }).format(new Date());
   return csvResponse(toCsv(header, rows), csvFileName(report, today));
 }

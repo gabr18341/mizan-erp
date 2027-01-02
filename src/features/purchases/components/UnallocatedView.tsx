@@ -35,6 +35,7 @@ export async function UnallocatedView({ companyId, branch, report, problem, sear
           <FilterBar><TextInput label={t("search")} name="q" defaultValue={search} maxLength={100} hint={t("searchHint")} /></FilterBar>
           <Row>
             <Button type="submit" variant="primary">{t("show")}</Button>
+            <Button variant="ghost" href={hrefWithBranch(`/${companyId}/purchases/reports?group=import`, branch)}>{t("toReport")}</Button>
             {search ? <Button variant="ghost" href={hrefWithBranch(path, branch)}>{t("clear")}</Button> : null}
             {report && report.rows.length > 0 ? <CsvDownload fileName={`${t("file")}-${report.dateTo}.csv`} header={[t("date"), t("number"), t("kind"), t("branch"), t("description"), t("currency"), t("amountCurrency"), t("onAccount"), t("distributed"), t("remaining"), t("available")]}
               rows={[...report.rows.map((e) => [day(e.date), e.number, `${e.code} ${name(e)}`, e.branch, e.description ?? "", e.currency, e.amountCurrency, e.amount, e.distributed, e.remaining, e.available]),

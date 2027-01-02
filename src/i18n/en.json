@@ -2475,7 +2475,22 @@
       "netValue": "Net",
       "woValue": "Net written-off value",
       "reservedValue": "Sold and not delivered (outside this value): <value></value>",
-      "purchasesInTransitValue": "Purchases on the way (outside this value): <value></value>"
+      "purchasesInTransitValue": "Purchases on the way (outside this value): <value></value>",
+      "changes": "Cost changes without a move",
+      "changeDate": "Date",
+      "changeWhat": "What happened",
+      "changeAmount": "Amount",
+      "avgBefore": "Average before",
+      "avgAfter": "Average after",
+      "changeOne": "The cost is one for all warehouses.",
+      "change": {
+        "expense_distribution": "Expense distributed {number}",
+        "expense_distribution_undo": "Distribution cancelled {number}",
+        "purchase_claim": "Freight of missing goods, claim {number}",
+        "purchase_claim_undo": "Claim cancelled {number}",
+        "purchase_return": "Supplier's credit {number}",
+        "other": "The cost changed"
+      }
     },
     "vouchers": {
       "unitCost": "Unit cost",
@@ -2485,6 +2500,100 @@
       "costMissing": "no cost",
       "lineCost": "Line cost",
       "receiptIntro": "The cost is the item's current average cost unless you type another."
+    },
+    "shipment": {
+      "title": "Cost of the shipment",
+      "of": "Cost of shipment {number}",
+      "paper": "Cost of a shipment",
+      "internal": "Internal paper: it shows what the goods cost",
+      "eyebrow": "Purchase invoice",
+      "rate": "The invoice's rate",
+      "state": "Receiving",
+      "facts": "The invoice",
+      "sources": "Where the cost came from",
+      "source": "Source",
+      "amount": "Amount",
+      "ofGoods": "Of the goods' value",
+      "goods": "The goods, at the invoice's rate",
+      "extra": "Costs recorded on the invoice",
+      "otherBranch": "An expense of another branch",
+      "total": "Total",
+      "items": "Cost of each item",
+      "item": "Item",
+      "qty": "Quantity",
+      "buy": "Purchase cost",
+      "expenses": "Expenses",
+      "cost": "Cost",
+      "unitCost": "Cost of one unit",
+      "claimed": "Left by a claim",
+      "fromLost": "Freight of missing goods",
+      "credit": "Supplier's credit",
+      "left": "Returned to the supplier",
+      "nothing": "Nothing of it is left",
+      "where": "Where it went",
+      "all": "The whole cost of the shipment",
+      "sum": {
+        "kept": "Cost of what we kept",
+        "onTheWay": "of it on the way",
+        "claimsOpen": "Open claims, not answered yet",
+        "claimsAccepted": "Accepted by the supplier",
+        "lost": "Loss",
+        "claimsRefused": "of it refused by the supplier",
+        "credit": "Supplier's credit",
+        "returned": "Returned to the supplier",
+        "cents": "Rounding"
+      },
+      "onlyDistributed": "The sheet counts distributed expenses alone.",
+      "toUnallocated": "Import expenses not distributed",
+      "average": "The item's average in stock may differ: older goods are in it.",
+      "states": {
+        "none": "Not received",
+        "partial": "Partly received",
+        "done": "Received",
+        "short": "Received short",
+        "closed": "Closed; nothing of it arrived"
+      },
+      "unit": "Unit"
+    },
+    "imports": {
+      "internal": "Internal paper: it shows what the goods cost",
+      "state": "State",
+      "states": {
+        "all": "All",
+        "open": "Not distributed",
+        "distributed": "Distributed"
+      },
+      "by": "Show by",
+      "bys": {
+        "kind": "Kind",
+        "supplier": "Supplier",
+        "invoice": "Shipment",
+        "month": "Month"
+      },
+      "expenses": "Expenses",
+      "distributed": "Distributed",
+      "remaining": "Remaining",
+      "count": "Count",
+      "total": "Total",
+      "none": "Not distributed yet",
+      "noSupplier": "No supplier (paid in cash or by a journal)",
+      "hidden": "A shipment of a branch you cannot see",
+      "list": "The expenses one by one",
+      "number": "Number",
+      "entry": "Entry",
+      "date": "Date",
+      "kind": "Kind",
+      "supplier": "Supplier",
+      "amount": "Amount",
+      "currency": "Currency",
+      "amountCurrency": "Amount in its currency",
+      "shipments": "Its shipments",
+      "partial": "{shown} of {count} are shown here.",
+      "previous": "Previous",
+      "next": "Next",
+      "empty": "No import expenses in this period.",
+      "who": "Import expenses are seen by who sees costs and records purchases or closes periods.",
+      "intro": "In pounds. The branch is the expense's own; distributed means by the end of the period."
     }
   },
   "inventory": {
@@ -7441,7 +7550,8 @@
         "day": "Day",
         "supplier": "Supplier",
         "item": "Item",
-        "aging": "Supplier aging"
+        "aging": "Supplier aging",
+        "import": "Imports"
       },
       "col": {
         "name": "Supplier",
@@ -8249,7 +8359,8 @@
       "otherShort": "Other movements on these accounts",
       "netShort": "Net on these accounts",
       "previous": "Previous",
-      "next": "Next"
+      "next": "Next",
+      "toReport": "Report of import expenses"
     },
     "newExpense": {
       "title": "Record a new expense",

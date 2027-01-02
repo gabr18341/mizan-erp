@@ -29,8 +29,9 @@ import { EmptyState, LoadingState } from "@/components/ui/states";
 import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { fmtRate } from "@/features/accounting/components/format-lite";
 import { hrefWithBranch } from "@/lib/branch/current-branch";
+import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import { categoryOptions } from "@/lib/inventory/category-tree";
-import { REPORT_DEFS, WRITE_OFF_REASONS, reportsFor } from "@/lib/inventory/reports";
+import { REPORT_DEFS, WRITE_OFF_REASONS, changeHref, changeWord, reportsFor } from "@/lib/inventory/reports";
 import type { InventoryReport, ReportQuery, ReportView } from "@/lib/inventory/reports";
 import { receiptsHref } from "@/lib/inventory/receipts";
 import { slipHref, slipId } from "@/lib/inventory/slips";
@@ -62,6 +63,8 @@ const money = (v: string) => {
   const [i, f = ""] = s.split(".");
   return `${i}.${(f + "00").slice(0, 2)}`;
 };
+/** an average to four decimals (T013 PR 5b) */
+const avg4 = (v: string) => fmtRate(unitsToFixed(parseUnits(v, 4) ?? BigInt(0), 4));
 const M = ({ v }: { v: string }) => <Amount value={money(v)} />;
 const code = (c: string) => <Text variant="code" as="span">{unbroken(c)}</Text>;
 /** an item's name and code as one value on one line (screenshot review: one cell, not two stacked boxes) */
@@ -126,7 +129,7 @@ export async function ReportScreenView({ kind, ctx, query, errors, raw = {}, rea
       {read === null ? null : read.status === "needItem" ? <EmptyState>{t("filters.needItem")}</EmptyState>
         : read.status === "itemNotFound" ? <Alert tone="warning">{t("filters.itemNotFound", { code: read.code })}</Alert>
         : read.status === "error" ? <PageState tone="error">{read.message}</PageState>
-        : read.status === "ok" ? <Body view={read.view} ctx={ctx} t={t} tc={tc} item={read.item} warehouses={warehouses} /> : null}
+        : read.status === "ok" ? <Body oneWarehouse={!!query.warehouseId} view={read.view} ctx={ctx} t={t} tc={tc} item={read.item} warehouses={warehouses} /> : null}
       {read?.status === "ok" && REPORT_DEFS[kind].paged ? <Row noPrint><Pagination label={t("states.pages")} firstHref={firstHref} nextHref={nextHref} firstLabel={t("states.first")} nextLabel={t("states.next")} /></Row> : null}
       <PrintReportHeader {...letterhead} title={title} scope={[...printScope(t, tp("period"), ctx, query, read, warehouses, categories), ...(nextHref || firstHref ? [{ term: tp("part"), value: tp("partValue") }] : []), { term: tp("printedAt"), value: <bdi dir="ltr">{printedAt}</bdi> }]} />
     </Stack>
@@ -244,7 +247,7 @@ function Note({ children }: { children: ReactNode }) {
   return <Text variant="meta">{children}</Text>;
 }
 
-function Body({ view, ctx, t, tc, item, warehouses }: { view: ReportView; ctx: ReportScreenCtx; t: T; tc: TC | null; warehouses: WarehouseOption[]; item: { code: string; nameAr: string; nameEn: string | null } | null }) {
+function Body({ view, ctx, t, tc, item, warehouses, oneWarehouse }: { /** the report is of one warehouse */ oneWarehouse: boolean; view: ReportView; ctx: ReportScreenCtx; t: T; tc: TC | null; warehouses: WarehouseOption[]; item: { code: string; nameAr: string; nameEn: string | null } | null }) {
   const col = (k: string) => t(`columns.${k}`);
   const empty = view.rows.length === 0 ? <EmptyState>{t(`empty.${view.kind}`)}</EmptyState> : null;
   const label = t(`kinds.${view.kind}.title`);
@@ -326,6 +329,21 @@ function Body({ view, ctx, t, tc, item, warehouses }: { view: ReportView; ctx: R
           </Card>
           <Capped show={view.truncated} count={view.rows.length} t={t} paged />
           {empty ?? <Card><DataTable label={label} rows={view.rows} rowKey={(r) => r.key} columns={columns} /></Card>}
+          {cost && view.changes.length > 0 ? (
+            <Card>
+              <Stack>
+                <Heading>{tc("changes")}</Heading>
+                <DataTable label={tc("changes")} rows={view.changes.map((c, i) => ({ ...c, key: String(i) }))} rowKey={(c) => c.key} rowAttrs={(c) => ({ "data-testid": `change-${c.sourceType}` })} columns={[
+                  { key: "date", header: tc("changeDate"), cell: (c) => fmtIsoDate(c.date) },
+                  { key: "what", header: tc("changeWhat"), kind: "name", cell: (c) => { const to = changeHref(ctx.companyId, c), word = tc(`change.${changeWord(c)}`, { number: c.number ?? "" }).trim(); return to ? <Link href={hrefWithBranch(to, ctx.branchId)}>{word}</Link> : word; } },
+                  { key: "amount", header: tc("changeAmount"), kind: "num", cell: (c) => <M v={c.amount} /> },
+                  { key: "before", header: tc("avgBefore"), kind: "num", cell: (c) => <Amount value={avg4(c.avgBefore)} /> },
+                  { key: "after", header: tc("avgAfter"), kind: "num", cell: (c) => <Amount value={avg4(c.avgAfter)} /> },
+                ]} />
+                {oneWarehouse ? <Note>{tc("changeOne")}</Note> : null}
+              </Stack>
+            </Card>
+          ) : null}
           <Note>{t("notes.baseUnit")}</Note>
         </Stack>
       );
