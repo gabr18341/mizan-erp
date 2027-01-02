@@ -4,7 +4,6 @@ import { DataTable } from "@/components/ui/DataTable";
 import { Restricted } from "@/components/ui/Restricted";
 import { Tabs } from "@/components/ui/Tabs";
 import { Stack } from "@/components/ui/layout";
-import { Text } from "@/components/ui/text";
 import type { ItemProfitability, SalesSummary, SummaryGroup } from "@/types/sales";
 import { moneyOn } from "@/lib/print/money";
 import { qty } from "./format";
@@ -25,8 +24,6 @@ export async function SalesReports({ base, active, query, summary, profit, profi
   const [t, tm, locale] = await Promise.all([getTranslations("sales.reports"), getTranslations("sales.methods"), getLocale()]);
   const money = moneyOn(locale === "en"); // the page's table is the printed one
   const tabs = REPORT_TABS.filter((g) => g !== "profit" || profitAllowed).map((g) => ({ id: g, label: t(`group.${g}`), href: `${base}?group=${g}${query}` }));
-  // a cost distributed after the sale is in the item's cost already: the line says how much of it that is
-  const costCell = (cost: number, late?: number) => (late ? <div><bdi dir="ltr">{money(cost)}</bdi><Text variant="meta">{t("lateOf", { amount: money(late) })}</Text></div> : <bdi dir="ltr">{money(cost)}</bdi>);
   let body;
   if (held && !problem) body = null; // a refused date is said at its field
   else if (active === "profit") {
@@ -38,10 +35,10 @@ export async function SalesReports({ base, active, query, summary, profit, profi
         { key: "item", header: t("key"), kind: "name", cell: (r) => <bdi>{r.label} ({r.code})</bdi> },
         { key: "qty", header: t("qty"), kind: "num", cell: (r) => <bdi dir="ltr">{qty(r.qty)}</bdi> },
         { key: "sales", header: t("sales"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.sales)}</bdi> },
-        { key: "cost", header: t("cost"), kind: "num", cell: (r) => costCell(r.cost, r.late_cost) },
+        { key: "cost", header: t("cost"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.cost)}</bdi> },
         { key: "margin", header: t("margin"), kind: "num", cell: (r) => <bdi dir="ltr">{money(r.margin)}</bdi> },
         { key: "pct", header: t("marginPct"), kind: "num", cell: (r) => (r.margin_pct === null ? "—" : <bdi dir="ltr">{r.margin_pct}%</bdi>) },
-      ]} footer={{ item: t("total"), sales: <bdi dir="ltr">{money(profit.totals.sales)}</bdi>, cost: costCell(profit.totals.cost, profit.totals.late_cost),
+      ]} footer={{ item: t("total"), sales: <bdi dir="ltr">{money(profit.totals.sales)}</bdi>, cost: <bdi dir="ltr">{money(profit.totals.cost)}</bdi>,
         margin: <bdi dir="ltr">{money(profit.totals.margin)}</bdi> }} />
     );
   } else if (!summary) body = <PageState tone="error">{problem ?? t("failed")}</PageState>;

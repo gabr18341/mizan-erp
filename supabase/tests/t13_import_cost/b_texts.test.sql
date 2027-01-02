@@ -7,9 +7,6 @@ create or replace function tests.ico_sums(v jsonb) returns text language sql imm
 create or replace function tests.ico_line(v jsonb, p_no int) returns text language sql immutable as $$
   select concat_ws(' ', trim_scale((l ->> 'goods')::numeric), trim_scale((l ->> 'extra')::numeric + (select coalesce(sum((s ->> 'amount')::numeric), 0) from jsonb_array_elements(l -> 'shares') s) + (l ->> 'from_lost')::numeric),
     trim_scale((l ->> 'claimed')::numeric), trim_scale((l ->> 'total')::numeric), l ->> 'kept', coalesce(l ->> 'unit_cost', '-')) from jsonb_array_elements(v -> 'lines') l where (l ->> 'line_no')::int = p_no $$;
--- an item in the answer of item profitability: quantity, cost, late cost; the totals: cost, late cost («-»: the key is absent)
-create or replace function tests.ico_p(v jsonb, p_item uuid) returns text language sql immutable as $$ select concat_ws(' ', trim_scale((x ->> 'qty')::numeric), trim_scale((x ->> 'cost')::numeric), coalesce(trim_scale((x ->> 'late_cost')::numeric)::text, '-')) from jsonb_array_elements(v -> 'rows') x where x ->> 'key' = p_item::text $$;
-create or replace function tests.ico_pt(v jsonb) returns text language sql immutable as $$ select concat_ws(' ', trim_scale((v #>> '{totals,cost}')::numeric), coalesce(trim_scale((v #>> '{totals,late_cost}')::numeric)::text, '-')) $$;
 -- the changes of value of a card: source, undo, amount on stock, average before and after; null when the key is absent
 create or replace function tests.ico_ch(v jsonb) returns text language sql immutable as $$ select string_agg(format('%s%s %s: %s -> %s', x ->> 'source_type', case when (x ->> 'undo')::boolean then ' undone' else '' end, trim_scale((x ->> 'amount')::numeric), trim_scale(round((x ->> 'avg_before')::numeric, 4)), trim_scale(round((x ->> 'avg_after')::numeric, 4))), ' | ' order by o)
   from jsonb_array_elements(v -> 'value_changes') with ordinality u(x, o) $$;

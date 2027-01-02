@@ -215,7 +215,7 @@ select id, number, status, customer_id, invoice_date, total, balance_due from pu
 -- @check report_sales_summary | as=owner | budget_ms=3000 | kind=report
 select public.report_sales_summary(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date));
 
--- @check report_item_profitability | as=owner | budget_ms=3000 | kind=report | calls=9
+-- @check report_item_profitability | as=owner | budget_ms=3000 | kind=report
 select public.report_item_profitability(perf.k('company'), jsonb_build_object('from', current_date - 364, 'to', current_date));
 
 -- @check report_ar_aging | as=owner | budget_ms=3000 | kind=report

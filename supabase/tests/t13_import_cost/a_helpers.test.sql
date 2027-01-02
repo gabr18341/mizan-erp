@@ -1,10 +1,8 @@
--- T013 PR 5b: helpers (their texts and refusals are in b_texts) of the tests of the cost sheet, the report of import expenses, the late cost in item profitability and the changes of value on the item card (t13_import_cost); no test here.
+-- T013 PR 5b: helpers (their texts and refusals are in b_texts) of the tests of the cost sheet, the report of import expenses and the changes of value on the item card (t13_import_cost); no test here.
 create or replace function tests.ico(r jsonb, p_inv uuid, p_user text default 'user')
 returns jsonb language plpgsql as $$ declare v jsonb; begin perform tests.as_user(tests.tr_k(r, p_user)); v := public.report_import_costs(tests.tr_k(r, 'company'), p_inv); perform tests.as_postgres(); return v; end $$;
 create or replace function tests.ixe(r jsonb, p_filters jsonb default '{}', p_user text default 'user')
 returns jsonb language plpgsql as $$ declare v jsonb; begin perform tests.as_user(tests.tr_k(r, p_user)); v := public.report_import_expenses(tests.tr_k(r, 'company'), p_filters); perform tests.as_postgres(); return v; end $$;
-create or replace function tests.ico_prof(r jsonb, p_filters jsonb default '{}', p_user text default 'user')
-returns jsonb language plpgsql as $$ declare v jsonb; begin perform tests.as_user(tests.tr_k(r, p_user)); v := public.report_item_profitability(tests.tr_k(r, 'company'), jsonb_build_object('from', tests.dd_today() - 60, 'to', tests.dd_today()) || p_filters); perform tests.as_postgres(); return v; end $$;
 create or replace function tests.ico_card(r jsonb, p_item uuid, p_filters jsonb default '{}', p_user text default 'user')
 returns jsonb language plpgsql as $$ declare v jsonb; begin perform tests.as_user(tests.tr_k(r, p_user)); v := public.report_item_card(tests.tr_k(r, 'company'), jsonb_build_object('item_id', p_item, 'from', tests.dd_today() - 60, 'to', tests.dd_today()) || p_filters); perform tests.as_postgres(); return v; end $$;
 

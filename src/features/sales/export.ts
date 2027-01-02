@@ -58,10 +58,9 @@ export function summaryTable(group: SummaryGroup, s: SalesSummary, w: { reports:
  */
 export function profitTable(p: ItemProfitability, w: { reports: Tr }, costView: boolean): ExportTable {
   const cost = costView && p.rows.every((r) => r.cost !== undefined && r.cost !== null);
-  const late = cost && p.rows.some((r) => r.late_cost !== undefined), of = (v: number | undefined) => (late ? [v ?? null] : []); // T013 PR 5b: the column only when some item has it
-  const header = [w.reports("key"), w.reports("qty"), w.reports("sales"), ...(cost ? [w.reports("cost"), ...(late ? [w.reports("late")] : []), w.reports("margin"), w.reports("marginPct")] : [])];
-  const rows: CsvCell[][] = p.rows.map((r) => [`${r.label} (${r.code})`, r.qty, r.sales, ...(cost ? [r.cost, ...of(r.late_cost), r.margin, r.margin_pct] : [])]);
-  rows.push([w.reports("total"), null, p.totals.sales, ...(cost ? [p.totals.cost, ...of(p.totals.late_cost), p.totals.margin, p.totals.margin_pct] : [])]);
+  const header = [w.reports("key"), w.reports("qty"), w.reports("sales"), ...(cost ? [w.reports("cost"), w.reports("margin"), w.reports("marginPct")] : [])];
+  const rows: CsvCell[][] = p.rows.map((r) => [`${r.label} (${r.code})`, r.qty, r.sales, ...(cost ? [r.cost, r.margin, r.margin_pct] : [])]);
+  rows.push([w.reports("total"), null, p.totals.sales, ...(cost ? [p.totals.cost, p.totals.margin, p.totals.margin_pct] : [])]);
   return { header, rows };
 }
 

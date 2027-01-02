@@ -5542,9 +5542,7 @@
       "to": "To",
       "apply": "Show",
       "failed": "The report could not be loaded.",
-      "shifts": "Shift reports (Z)",
-      "lateOf": "of it {amount} recorded after the goods had left",
-      "late": "Of it late cost"
+      "shifts": "Shift reports (Z)"
     },
     "errors": {
       "DRAFT_NOT_OWN": "Another member created this draft — they or the branch manager can continue it",

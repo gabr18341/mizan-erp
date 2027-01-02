@@ -40,7 +40,7 @@ bank data or another company's rows. Cost columns only with `inventory.cost.view
 | Screen | Export today | Permission | Gated columns | Gap |
 |---|---|---|---|---|
 | Sales reports: by day, branch, cashier, item, category, customer, payment method | `GET /api/sales/export/summary?group=…` | `sales.post` or `reports` | none | none (added by T14) |
-| Sales reports: item profitability | `GET /api/sales/export/summary?group=profit` | `reports` AND `inventory.cost.view` | cost, margin; late cost, only when an item has some (T013 PR 5b) | none (added by T14) |
+| Sales reports: item profitability | `GET /api/sales/export/summary?group=profit` | `reports` AND `inventory.cost.view` | cost, margin | none (added by T14) |
 | Debts (receivables aging) | `GET /api/sales/export/ar-aging` | `sales.customers.view` | none | none (added by T14) |
 | Customer statement | `GET /api/sales/export/statement?customer=…&from=&to=` | `sales.customers.view` | none | none (added by T14) |
 | Customers list | `GET /api/sales/export/customers?q=&status=&branch=` | `sales.customers.view` or `.manage` | balance: `sales.customers.view`; never the national ID | none (added by T15) |
