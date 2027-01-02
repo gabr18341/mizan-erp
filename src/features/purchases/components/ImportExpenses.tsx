@@ -19,8 +19,8 @@ import { moneyOn } from "@/lib/print/money";
 import { IMPORT_GROUPS, IMPORT_STATES } from "@/types/import-costs";
 import type { ImportExpenseRow, ImportExpensesReport, ImportGroup, ImportState } from "@/types/import-costs";
 import { importGroupLabel, kindLabel } from "../cost-sheet";
-import { expenseHref } from "./Distributions";
-import type { OpensExpense } from "./Distributions";
+import { expenseHref } from "../expense-href";
+import type { OpensExpense } from "../expense-href";
 import { day } from "./format";
 
 export const IMPORT_EXPENSES_SHOWN = 200;

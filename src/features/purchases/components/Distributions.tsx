@@ -14,15 +14,12 @@ import { requestsOf } from "@/lib/purchases/distribute";
 import type { DistributionRow, DistributionSource } from "@/types/distributions";
 import type { PurchaseInvoiceDetail } from "@/types/purchases";
 import { DistributeButton, ImportButton } from "./DistributeButtons";
+import { expenseHref } from "../expense-href";
+import type { OpensExpense } from "../expense-href";
 import { day, money } from "./format";
 
-export type OpensExpense = { /** may open a journal; a voucher; a supplier's bill */ journals: boolean; vouchers: boolean; bills: boolean };
-/** The page of an expense, or null for who may not open it. */
-export function expenseHref(companyId: string, s: { sourceType: string; sourceId: string; entryId: string }, opens: OpensExpense): string | null {
-  if (s.sourceType === "voucher") return opens.vouchers ? `/${companyId}/accounting/vouchers/${s.sourceId}` : null;
-  if (s.sourceType === "purchase_expense" && opens.bills) return `/${companyId}/purchases/expenses/${s.sourceId}`;
-  return opens.journals ? `/${companyId}/accounting/journals/${s.entryId}` : null;
-}
+export { expenseHref };
+export type { OpensExpense };
 const cents = (v: number) => parseUnits(String(v), 2) ?? BigInt(0);
 const sum = (xs: number[]) => money(unitsToFixed(xs.reduce((s, v) => s + cents(v), BigInt(0)), 2));
 
