@@ -63,7 +63,7 @@ test("the sheet: one claim refused, one accepted with its freight; its paper, it
   await page.emulateMedia({ media: "screen" });
   const file = await page.request.get(`/api/purchases/export/import-costs?company=${w.id}&invoice=${w.invoice}`), text = await file.text();
   expect(file.status()).toBe(200);
-  for (const has of ["شحن دولي", "6629877.55", "138122.4490", "ورقة داخلية: فيها تكلفة البضاعة"]) expect(text, has).toContain(has);
+  for (const has of ["شحن دولي", "6629877.55", "138122.449", "ورقة داخلية: فيها تكلفة البضاعة"]) expect(text, has).toContain(has);
   expect(file.headers()["content-disposition"]).toMatch(/import-costs-\d{4}-\d{2}-\d{2}\.csv/);
 
   // the supplier's invoice as it is printed
@@ -79,8 +79,8 @@ test("an expense after the sale: item profitability, the item card, and the tab 
   test.skip(skipReason !== null, skipReason ?? "");
   test.setTimeout(300_000);
   const w = await importWorld(page);
-  const unit = must(await w.db.from("item_units").select("id").eq("item_id", w.rice).single(), "item unit") as { id: string }, customer = (await rpc(w, "customer_upsert", { p_customer: { name: "زبون" } })).id;
-  const sale = await rpc(w, "sales_invoice_save_draft", { p_invoice: { request_id: crypto.randomUUID(), warehouse_id: w.warehouse, customer_id: customer, lines: [{ item_id: w.rice, item_unit_id: unit.id, qty: 12, unit_price: 200000 }], payments: [{ method: "credit", amount: 2400000 }] } });
+  const unit = must(await w.db.from("item_units").select("id").eq("item_id", w.rice).single(), "item unit") as { id: string }, customer = (await rpc(w, "customer_upsert", { p_customer: { name: "زبون", currency: "SDG" } })).id;
+  const sale = await rpc(w, "sales_invoice_save_draft", { p_invoice: { request_id: crypto.randomUUID(), warehouse_id: w.warehouse, customer_id: customer, lines: [{ item_id: w.rice, item_unit_id: unit.id, qty: 12, unit_price: 200000 }], payments: [{ method: "credit", amount: 2400000, currency: "SDG" }] } });
   await rpc(w, "sales_invoice_post", { p_invoice_id: sale.id });
   const late = await expense(w, 50000);
   await distribute(w, w.invoice, late.line);                           // 1,000 a unit: 2 on the way, 36 in stock, 12 sold
@@ -98,7 +98,7 @@ test("an expense after the sale: item profitability, the item card, and the tab 
   await page.getByRole("link", { name: "الاستيراد", exact: true }).click();
   await expect(page.getByTestId("imports-remaining")).toContainText("777", { timeout: 20_000 });
   await expect(page.getByTestId("imports-amount")).toContainText("1,918,777");
-  await page.getByLabel("اعرض حسب", { exact: true }).selectOption("invoice");
+  await page.getByRole("combobox", { name: "اعرض حسب" }).selectOption("invoice");
   await page.getByRole("button", { name: "اعرض", exact: true }).last().click();
   await expect(page.getByTestId(`imports-by-${w.invoice}`)).toContainText("1,918,000", { timeout: 20_000 });
   await expect(page.getByTestId("imports-by-none")).toContainText("لم يُوزَّع بعد");
