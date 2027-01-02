@@ -71,8 +71,10 @@ begin
   return next ok(strpos(z::text, '5122') = 0 and strpos(z::text, tests.dst_acc(r, '5122')::text) = 0, '... its kind is nowhere in the answer');
   -- two cartons of twelve at 1,200: the cost is of one carton
   n := tests.lat_buy(r, jsonb_build_array(tests.pin_l(bi, 2, 1200, jsonb_build_object('unit_id', r ->> 'carton'))));
-  perform tests.frt_exp(r, n, 120); perform tests.clm_new(r, n, jsonb_build_array(jsonb_build_array(1, 6, jsonb_build_object('unit_id', r ->> 'piece'))));
+  perform tests.frt_exp(r, n, 120); d := tests.clm_new(r, n, jsonb_build_array(jsonb_build_array(1, 6, jsonb_build_object('unit_id', r ->> 'piece'))));
   return next is((tests.ico_line(tests.ico(r, n), 1), tests.ico(r, n) #>> '{lines,0,short}', tests.ico_broken(r, n)), ('2400 120 -600 1920 1.5 1280.0000'::text, '0.5'::text, null::text), 'in the unit of the invoice: a carton and a half kept, 1,280 the carton');
+  perform tests.clm_cancel(r, d);
+  return next is((tests.ico_line(tests.ico(r, n), 1), tests.ico_sums(tests.ico(r, n)), tests.ico_broken(r, n)), ('2400 120 0 2520 2 1260.0000'::text, 'goods 2400, distributed 120, all 2520, kept 2520, on_the_way 2520'::text, null::text), 'the claim cancelled: as before it');
 end $$;
 
 create or replace function tests.test_icx_05_refusals()
