@@ -31,7 +31,7 @@ import type { DocumentPlace } from "@/lib/branch/document-default";
 import type { Currency } from "@/types/purchases";
 import type { CashBoxRef } from "@/types/sales";
 import { postSupplierPaymentAction, supplierDebtsAction } from "../actions";
-import { apItemCap, apItemKey, autoAllocations, badNumber, centsText, checkPlan, oldestFirst, typed } from "../purchase-model";
+import { apItemCap, apItemKey, askedDebt, autoAllocations, badNumber, centsText, checkPlan, DEBT_PARAM, oldestFirst, typed } from "../purchase-model";
 import type { Allocation, ApItem } from "../purchase-model";
 import type { BankChange } from "../supplier-identity-model";
 import { askSurplus } from "../surplus";
@@ -58,15 +58,17 @@ type Upload = { state: "none" } | { state: "uploading" } | { state: "ready"; pat
  * M6: a supplier whose bank data changed in the last 30 days (`bankChange`, from the page) is warned about before paying - the day, the
  * member who changed it and the data now - so the account is confirmed with the supplier first; bank data entered for the first time in
  * those days is said calmly (an information line in its own words, no warning). The payment is never refused for either.
+ * Opened from a document (`document`, a debt's own id): that debt is the one picked, with what it still owes as the amount, and it is named in the
+ * request; one that is not among his open debts is ignored. From a pound box for a dollar debt the amount is asked for (the server says the figure).
  * T014-3: above what he is owed the server refuses and the form asks whether the surplus is an advance; «مقدّم على حسابه» is that yes already.
  */
-function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSupplier, initialItems, back }: {
+function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSupplier, initialItems, document: wanted, back, onPaid }: {
   companyId: string; suppliers: { id: string; label: string; currency: Currency; bankChange?: BankChange }[];
   boxes: CashBoxRef[];
   /** the document's branch (R42) and the branches' names: the form starts on that branch's own, or on none and says so */
   place: DocumentPlace;
   initialSupplier?: string;
-  initialItems?: ApItem[] | null; back?: string | null;
+  initialItems?: ApItem[] | null; /** the debt it was opened for («سدّد المورد» of an invoice or a bill) */ document?: string; back?: string | null; onPaid?: () => void;
 }) {
   const created = useFormCreated();
   const t = useTranslations("purchases.pay");
@@ -85,16 +87,18 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   const usable = boxes.filter((b) => b.currency === cur || b.currency === "SDG");
   // until a box is chosen or an amount typed: a box of the document's branch, there the supplier's currency before pounds
   const here = usable.filter((b) => b.branchId === place.branchId);
-  const boxOf = useSettledChoice((here.find((b) => b.currency === cur) ?? here[0])?.id ?? "");
+  /** the debt it was opened for, until another supplier is chosen or it is paid */
+  const [asked, setAsked] = useState(() => (first === initialSupplier ? askedDebt(initialItems, wanted) : null));
+  const boxOf = useSettledChoice((here.find((b) => b.currency === cur) ?? here[0])?.id ?? "", asked !== null);
   const boxId = boxOf.value;
   const box = usable.find((b) => b.id === boxId) ?? null;
   const invoicesOnly = cur === "USD" && box?.currency === "SDG";
   const [items, setItems] = useState<{ supplier: string; list: ApItem[] | null | "loading" }>({ supplier: first, list: initialItems === undefined ? null : initialItems });
-  const [mode, setMode] = useState<Mode>("auto");
-  const [amount, setAmount] = useState("");
+  const [mode, setMode] = useState<Mode>(asked ? "pick" : "auto");
+  const [amount, setAmount] = useState(asked && !invoicesOnly ? asked.amount : "");
   const [discount, setDiscount] = useState("");
   const [reference, setReference] = useState("");
-  const [picked, setPicked] = useState<{ key: string; amount: string }[]>([]);
+  const [picked, setPicked] = useState<{ key: string; amount: string }[]>(asked ? [asked] : []);
   const [upload, setUpload] = useState<Upload>({ state: "none" });
   const [errors, setErrors] = useErrorState<PurchaseErrors>(NO_PURCHASE_ERRORS);
   const [expected, setExpected] = useState<string | null>(null);
@@ -104,8 +108,38 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   const [pending, setPending] = useState(false);
   const cash = useNegativeCash();
 
+  // the page is kept alive and read again («سدّد المورد» pressed again, another branch): its debts replace the ones shown. Not by a new form: the
+  // request of an answer that was lost is this form's, and so is what he typed. What the form filled in follows, what he wrote stays, and it is said.
+  const [read, setRead] = useState(initialItems);
+  const [news, setNews] = useState<string | null>(null);
+  if (read !== initialItems && !pending) {
+    setRead(initialItems);
+    const now = askedDebt(initialItems, wanted);
+    const mine = items.supplier === first && supplierId === first;
+    if (mine && asked) {
+      const row = picked.length === 1 && picked[0].key === asked.key && picked[0].amount === asked.amount;
+      const untouched = row && mode === "pick" && discount === "" && amount === (invoicesOnly ? "" : asked.amount);
+      if (now || initialItems || untouched) setItems({ supplier: first, list: initialItems ?? null });
+      if (now && now.amount !== asked.amount) {
+        setAsked(now);
+        if (untouched || (row && invoicesOnly)) setPicked([now]);
+        if (untouched && !invoicesOnly) setAmount(now.amount);
+        setNews(t(untouched ? "debtChanged" : "debtChangedKept", { was: money(asked.amount, cur), now: money(now.amount, cur) }));
+      } else if (!now && (initialItems || untouched)) {
+        setAsked(null); setMode("auto"); setPicked([]); setAmount(""); setDiscount("");
+        boxOf.release();
+        setNews(initialItems ? t("debtGone") : null);
+      }
+      setExpected(null);
+    } else if (mine && picked.length === 0 && discount === "") {
+      setItems({ supplier: first, list: initialItems ?? null });
+      // it could not be read when the page was opened for it
+      if (now && !paid && amount === "" && mode === "auto") { setAsked(now); setMode("pick"); setPicked([now]); if (!invoicesOnly) setAmount(now.amount); boxOf.settle(); setNews(null); }
+    }
+  }
+
   const debts = items.supplier === supplierId && Array.isArray(items.list) ? oldestFirst(items.list) : [];
-  const picking = mode === "pick" && !invoicesOnly;
+  const picking = mode === "pick" && (!invoicesOnly || asked !== null);
   const plan = checkPlan(debts, picking ? picked : [], amount, discount);
   // the earned discount as typed, normalised once (I-2): a value that is not a number is refused on its field, never dropped
   const discountText = typed(discount);
@@ -116,16 +150,38 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
     setItems((x) => (x.supplier === id ? { supplier: id, list: res?.ok ? res.data.items : null } : x));
   }
   function edited() { setErrors(NO_PURCHASE_ERRORS); setExpected(null); }
+  /** the amount is the one the form filled in, or would have */
+  const filled = asked !== null && amount === (invoicesOnly ? "" : asked.amount);
+  /** what an amount and a discount pay on that debt, at most what it owes */
+  const share = (a: string, d: string) => { const s = autoAllocations(debts.filter((x) => apItemKey(x) === asked?.key), typed(a), typed(d))?.allocations[0]?.amount, most = asked?.amount ?? ""; return s && Number(s) < Number(most) ? s : most; };
+  /** a part payment typed above is a part of that debt: its line follows until it is edited itself, or another debt is ticked */
+  function retype(a: string, d: string) {
+    edited();
+    boxOf.settle();
+    setAmount(a);
+    setDiscount(d);
+    if (asked && !invoicesOnly && picked.length === 1 && picked[0].key === asked.key && (picked[0].amount === share(amount, discount) || plan.problems[asked.key] === "exceeds")) setPicked([{ key: asked.key, amount: share(a, d) }]);
+  }
+  function chooseBox(id: string) {
+    edited();
+    // dollars filled in are not pounds: they go with a dollar box and come back with one
+    const pounds = cur === "USD" && usable.find((b) => b.id === id)?.currency === "SDG";
+    if (asked && filled) setAmount(pounds ? "" : asked.amount);
+    if (asked && pounds && mode === "account") setMode("pick"); // no advance from there
+    boxOf.choose(id);
+  }
   function chooseSupplier(id: string) {
     edited();
+    setNews(null);
     setPicked([]);
+    if (asked) { setAsked(null); setMode("auto"); if (filled) { setAmount(""); boxOf.release(); } }
     setSupplierId(id);
     setItems({ supplier: id, list: "loading" });
     void load(id);
     const c = suppliers.find((s) => s.id === id)?.currency ?? "SDG";
     const next = boxes.filter((b) => b.currency === c || b.currency === "SDG");
     // a box that does not fit his currency: under a typed amount no other takes its place, the person chooses one
-    if (!next.some((b) => b.id === boxOf.kept)) boxOf.refit(amount.trim() !== "" || discount.trim() !== "");
+    if (!next.some((b) => b.id === boxOf.kept)) boxOf.refit((amount.trim() !== "" && !filled) || discount.trim() !== "");
   }
   async function attach(file: File) {
     const problem = attachmentProblem(file);
@@ -140,7 +196,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
 
   /** absent = the server's oldest-first plan; [] = on account; else named. A discount always names its debts (carry 6). */
   function allocations(): Allocation[] | undefined | "bad" {
-    if (invoicesOnly) return undefined;
+    if (invoicesOnly && !picking) return undefined;
     if (mode === "account") return withDiscount ? "bad" : [];
     if (picking) {
       const byKey = new Map(debts.map((d) => [apItemKey(d), d]));
@@ -162,7 +218,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
     if (!(Number(typed(amount)) > 0)) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { amount: t("amountRequired") } });
     if (badNumber(discount)) return setErrors({ ...NO_PURCHASE_ERRORS, fields: { discount_earned: t("discountInvalid") } });
     if (invoicesOnly && Number(discountText) > 0) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("discountNotHere") });
-    if (picking && (picked.length === 0 || Object.keys(plan.problems).length > 0 || plan.rest === null)) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("fixSplit") });
+    if (picking && (picked.length === 0 || Object.keys(plan.problems).length > 0 || (plan.rest === null && !invoicesOnly))) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("fixSplit") });
     if (withDiscount && (picking ? plan.discountUncovered : false)) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("discountUncovered") });
     const allocs = allocations();
     if (allocs === "bad") return setErrors({ ...NO_PURCHASE_ERRORS, form: t("discountOnAccount") });
@@ -191,6 +247,9 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
       // what the server left unallocated, not the figure he was asked about: the debt may have changed while the question was open
       const left = yes && Number(d?.unallocated ?? 0) > 0 ? money(String(d!.unallocated), d!.currency ?? cur) : null;
       setPaid(true);
+      setNews(null);
+      if (asked) { setAsked(null); setMode("auto"); }
+      onPaid?.();
       const doc = { id: String(d?.id ?? ""), label: String(d?.number ?? ""), href: d?.id ? carryBranch(`/${companyId}/purchases/payments/${d.id}`, window.location.search) : undefined };
       if (d?.replayed === true) notify.warning(te("recorded.again", { number: String(d.number ?? "") }), doc, { op: "again", testId: "payment-done" });
       else notify.success(left ? t("doneAdvance", { number: String(d?.number ?? ""), left }) : t("done", { number: String(d?.number ?? "") }), { doc, testId: "payment-done" });
@@ -198,13 +257,15 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
       setAmount(""); setDiscount(""); setReference(""); setPicked([]); setUpload({ state: "none" });
       void load(supplierId);
       // the next payment on this page is no longer the invoice's («سدّد» of an invoice, ?at=): back to the shell's branch
-      if (new URLSearchParams(window.location.search).has(AT_PARAM)) router.replace(`${window.location.pathname}?${withoutPlace(window.location.search)}`, { scroll: false });
+      const at = new URLSearchParams(withoutPlace(window.location.search)), from = new URLSearchParams(window.location.search);
+      at.delete(DEBT_PARAM);
+      if (from.has(AT_PARAM) || from.has(DEBT_PARAM)) router.replace(`${window.location.pathname}?${at}`, { scroll: false });
       router.refresh();
       return;
     }
     if (ids.refused(res)) return;
     const exp = (res?.ok === false ? ((res.detail as { errors?: { field?: string; code?: string; expected?: unknown }[] } | undefined)?.errors ?? []) : [])
-      .find((x) => x.field === "amount" && x.code === "not_fully_allocated");
+      .find((x) => (x.field === "amount" && x.code === "not_fully_allocated") || (invoicesOnly && x.field === "allocations" && x.code === "exceeds_amount"));
     setExpected(exp && (typeof exp.expected === "number" || typeof exp.expected === "string") ? String(exp.expected) : null);
     setErrors(res ? purchaseErrorsOf(tp, te, res, { currency: box?.currency ?? cur, shown: ["amount", "cash_account_id", "supplier_id", "discount_earned"] })
       : { ...NO_PURCHASE_ERRORS, form: te(stale ? "staleVersion" : "network") });
@@ -216,12 +277,13 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   return (
     <Card>
       <Form onSubmit={submit}>
-        <LeaveGuard when={(amount.trim() !== "" || picked.length > 0) && !pending} messages={ui.leave} />
+        <LeaveGuard when={(filled ? picked.length !== 1 || picked[0].key !== asked?.key || picked[0].amount !== asked.amount : amount.trim() !== "" || picked.length > 0) && !pending} messages={ui.leave} />
         {paid && back ? <Actions><Button href={back}>{t("returnBack")}</Button></Actions> : null}
         <RecordedBefore answer={ids.earlier} list={`/${companyId}/purchases/payments`} open={(id) => `/${companyId}/purchases/payments/${id}`} />
         <ErrorAlert error={errors.form} refusal={errors.refusal} testId="purchase-error" />
         <SearchSelect label={t("supplier")} options={suppliers.map((s) => ({ value: s.id, label: s.label }))} messages={ui.select} value={supplierId}
           onChange={chooseSupplier} error={errors.fields.supplier_id} />
+        {news ? <Alert tone="warning"><span data-testid="debt-refreshed">{news}</span></Alert> : null}
         {bankChange ? (
           <Alert tone={bankChange.kind === "entered" ? "info" : "warning"}>
             {bankChange.kind === "entered" ? (
@@ -239,19 +301,19 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
             ) : <><br />{t("bankNowNone")}</>}
           </Alert>
         ) : null}
-        <Select label={t("box")} value={boxId} onChange={(e) => { edited(); boxOf.choose(e.target.value); }} error={errors.fields.cash_account_id} hint={at.boxHint(boxId, usable)}
+        <Select label={t("box")} value={boxId} onChange={(e) => chooseBox(e.target.value)} error={errors.fields.cash_account_id} hint={at.boxHint(boxId, usable)}
           options={[...(boxId || usable.length === 0 ? [] : [{ value: "", label: at.chooseBox }]), ...usable.map((b) => ({ value: b.id, label: at.label(`${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}`, b.branchId) }))]} />
         {usable.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox")}</Alert> : null}
         <TextInput label={t("amount", { currency: box?.currency ?? cur })} inputMode="decimal" dir="ltr" autoComplete="off" value={amount}
-          onChange={(e) => { edited(); boxOf.settle(); setAmount(e.target.value); }} error={errors.fields.amount} />
+          onChange={(e) => retype(e.target.value, discount)} error={errors.fields.amount} />
         {expected ? <Button type="button" onClick={() => { boxOf.settle(); setAmount(expected); edited(); }}>{t("useExpected", { amount: expected })}</Button> : null}
         {invoicesOnly ? <Alert tone="info">{t("invoicesOnly")}</Alert> : (
-          <>
-            <TextInput label={t("discount", { currency: cur })} hint={t("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}
-              onChange={(e) => { edited(); boxOf.settle(); setDiscount(e.target.value); }} error={errors.fields.discount_earned} />
-            <RadioGroup legend={t("modeLabel")} name="pay-mode" value={mode} onChange={(v) => { edited(); setMode(v as Mode); }}
-              options={[{ value: "auto", label: t("modeAuto") }, { value: "pick", label: t("modePick") }, { value: "account", label: t("modeAccount") }]} />
-          </>
+          <TextInput label={t("discount", { currency: cur })} hint={t("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}
+            onChange={(e) => retype(amount, e.target.value)} error={errors.fields.discount_earned} />
+        )}
+        {invoicesOnly && !asked ? null : (
+          <RadioGroup legend={t("modeLabel")} name="pay-mode" value={mode} onChange={(v) => { edited(); setMode(v as Mode); }}
+            options={[{ value: "auto", label: t("modeAuto") }, { value: "pick", label: t("modePick") }, ...(invoicesOnly ? [] : [{ value: "account", label: t("modeAccount") }])]} />
         )}
         <Stack>
           <Heading>{t("debts")}</Heading>
@@ -274,7 +336,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
                 ]} />
             )}
           {items.list !== "loading" && debts.some((d) => d.effective_due_date) ? <Text variant="meta" testId="pay-order-note">{t("orderNote")}</Text> : null}
-          {picking ? <Text testId="pay-reconcile">{plan.rest === null ? t("overAssigned", { assigned: money(plan.assigned, cur) }) : t("reconcile", { assigned: money(plan.assigned, cur), rest: money(plan.rest, cur) })}</Text> : null}
+          {picking && !invoicesOnly ? <Text testId="pay-reconcile">{plan.rest === null ? t("overAssigned", { assigned: money(plan.assigned, cur) }) : t("reconcile", { assigned: money(plan.assigned, cur), rest: money(plan.rest, cur) })}</Text> : null}
           {mode === "account" && !invoicesOnly ? <Text variant="meta">{t("advanceNote")}</Text> : null}
           {mode === "auto" && !invoicesOnly ? <Text variant="meta">{t("autoNote")}</Text> : null}
         </Stack>
@@ -292,7 +354,12 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   );
 }
 
-/** SupplierPaymentForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2). */
-export function SupplierPaymentForm(props: Parameters<typeof SupplierPaymentFormBody>[0]) {
-  return <FreshForm><SupplierPaymentFormBody {...props} /></FreshForm>;
+/**
+ * SupplierPaymentForm that opens empty on the next visit after a successful create (FreshForm, final fix wave 2), and starts over when the page,
+ * kept alive, is opened for another document or for none. The address losing a document that was just paid is no such opening.
+ */
+export function SupplierPaymentForm(props: Omit<Parameters<typeof SupplierPaymentFormBody>[0], "onPaid">) {
+  const [of, setOf] = useState({ document: props.document, paid: false, n: 0 });
+  if (of.document !== props.document) setOf({ document: props.document, paid: false, n: of.paid && !props.document ? of.n : of.n + 1 });
+  return <FreshForm key={of.n}><SupplierPaymentFormBody {...props} onPaid={() => setOf((x) => ({ ...x, paid: true }))} /></FreshForm>;
 }

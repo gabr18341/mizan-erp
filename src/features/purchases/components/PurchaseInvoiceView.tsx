@@ -16,7 +16,7 @@ import { Heading, PageHeader, Text } from "@/components/ui/text";
 import { DocumentAttachments } from "@/features/attachments/components/DocumentAttachments";
 import type { DocumentAttachment } from "@/types/attachments";
 import type { InvoiceOpen, PurchaseInvoiceDetail } from "@/types/purchases";
-import { fractionToPercent, invoiceDueShown, warehouseNames, warehousesDiffer } from "../purchase-model";
+import { DEBT_PARAM, fractionToPercent, invoiceDueShown, warehouseNames, warehousesDiffer } from "../purchase-model";
 import type { ClaimFigures, ClaimImport, ClaimRow } from "@/types/claims";
 import type { DistributionRow } from "@/types/distributions";
 import { CloseRestButton } from "./ClaimButtons";
@@ -169,7 +169,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
         {posted && later && can.returns ? <CloseRestButton companyId={companyId} userId={userId} known={Object.fromEntries(claims.map((c) => [c.requests[0], c.number]))} invoice={{ id: inv.id, currency: cur, ...(inv.importOf?.isImport ? { importOf: { rate: String(inv.exchangeRate ?? 0), cif: inv.importOf.incoterm === "CIF", credit: claimBasis?.credit ?? null, kept: claimBasis?.kept ?? true } } : {}) }}
           lines={inv.lines.filter((l) => (l.receipt?.open ?? 0) > 0).map((l) => ({ lineId: l.id, itemName: l.itemName, unitId: l.unitId, unitName: l.unitName, open: l.receipt!.open, ...claimBasis?.lines[l.id] }))} /> : null}
         {/* paid from a box of the invoice's own branch; the shell stays where the person is */}
-        {inv.status === "posted" && can.pay && Number(open ?? inv.balanceDue) > 0 ? <Button icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new?supplier=${inv.supplierId}&${AT_PARAM}=${inv.branchId}`, branch)}>{t("pay")}</Button> : null}
+        {inv.status === "posted" && can.pay && Number(open ?? inv.balanceDue) > 0 ? <Button icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new?supplier=${inv.supplierId}&${AT_PARAM}=${inv.branchId}&${DEBT_PARAM}=${inv.id}`, branch)}>{t("pay")}</Button> : null}
       </Actions>
       <InvoiceDocActions companyId={companyId} number={inv.number} invoiceId={inv.id} status={inv.status} later={later} distributed={(distributions ?? []).filter((d) => d.status === "posted").map((d) => d.number)} supplierId={inv.supplierId} canPost={can.post} canCancel={can.cancel}
         canPrices={can.prices} canItems={can.items} names={inv.lines.map((l) => [`${l.itemId}:${l.unitId}`, `${l.itemName} — ${l.unitName}`])} usdRate={usdRate} />

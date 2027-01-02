@@ -228,6 +228,17 @@ export function apItemCap(d: ApItem): bigint {
   return owed < open ? owed : open;
 }
 
+/** `?debt=<uuid>`: the debt a payment was asked for from its own page («سدّد المورد» of an invoice or of a bill), by the id the payment names it with. */
+export const DEBT_PARAM = "debt";
+/** That debt as the payment form starts on it, with the whole cents it owes, when it is among the open debts the form holds; else null and the form starts as it always did. */
+export function askedDebt(items: ApItem[] | null | undefined, id: string | undefined): { key: string; amount: string } | null {
+  const d = id ? items?.find((x) => (x.kind === "invoice" ? x.invoice_id : x.credit_id) === id) : undefined;
+  if (!d) return null;
+  // whole cents, never above what is owed: the cap is rounded, and a dollar debt paid in pounds may keep a fraction of a cent (99.9999)
+  const whole = [d.owed, d.open].map((v) => (parseUnits(String(v), 6) ?? ZERO) / pow10(4)).reduce((a, b) => (a < b ? a : b));
+  return whole > ZERO ? { key: apItemKey(d), amount: centsText(whole) } : null;
+}
+
 /** The oldest debt first, as the server orders them: due date (none last), date, a credit line before an invoice, then the id. Before the id the server asks who was posted
  *  first, which this list does not carry: the number (none last) stands for it. One text a debt, compared by code point (collate "C"). */
 const place = (d: ApItem) => `${d.due_date ?? "\uffff"}${d.doc_date}${d.kind}${d.number ?? "\uffff"}\0${apItemKey(d)}`;

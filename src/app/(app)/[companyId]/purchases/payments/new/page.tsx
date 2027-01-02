@@ -1,11 +1,13 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
 import { Alert } from "@/components/ui/Alert";
 import { Stack } from "@/components/ui/layout";
 import { PageHeader } from "@/components/ui/text";
 import { SupplierPaymentForm } from "@/features/purchases/components/SupplierPaymentForm";
 import { money } from "@/features/purchases/components/format";
+import { DEBT_PARAM } from "@/features/purchases/purchase-model";
 import { purchasesService } from "@/features/purchases/service";
 import { BANK_CHANGE_DAYS, bankChangeNotice, zonedDay } from "@/features/purchases/supplier-identity-model";
 import { salesService } from "@/features/sales/service";
@@ -64,6 +66,7 @@ async function NewPayment({ params, searchParams }: { params: Promise<{ companyI
       {!aging ? <Alert tone="info">{t("agingUnknown")}</Alert> : null}
       {/* T7-F fix 1: keyed on ?supplier= (the address, not the list's first): another supplier's «ادفع» on the kept-alive page opens on him */}
       <SupplierPaymentForm key={wanted ?? ""} companyId={companyId} suppliers={list} boxes={scopedBoxes} place={place} initialSupplier={first} initialItems={items?.ok ? items.data.items : null}
+        document={z.uuid().safeParse(sp[DEBT_PARAM]).data}
         back={safeReturnPath(sp[RETURN_PARAM], companyId)} />
     </Stack>
   );

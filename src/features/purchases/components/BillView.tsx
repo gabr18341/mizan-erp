@@ -13,7 +13,7 @@ import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import type { EntryDistributions } from "@/types/distributions";
 import type { ExpenseBill } from "@/types/import-expense";
 import type { InvoiceOpen } from "@/types/purchases";
-import { postedDueDate } from "../purchase-model";
+import { DEBT_PARAM, postedDueDate } from "../purchase-model";
 import { BillCancel, BillImageLink } from "./BillActions";
 import { DistributedNote } from "./DistributedNote";
 import { day, money } from "./format";
@@ -60,7 +60,7 @@ export async function BillView({ companyId, branch, bill: b, owed, spread, userI
       {can.journals ? <Text variant="meta"><Link href={hrefWithBranch(`/${companyId}/accounting/journals/${b.entryId}`, branch)}>{t("entry")}</Link></Text> : null}
       {posted && can.post && (paid || distributed) ? <Text testId="bill-held">{distributed ? t("heldDistributed") : t("heldPaid")}</Text> : null}
       <Actions>
-        {posted && can.pay && (open === null || Number(open) > 0) ? <Button icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new?supplier=${b.supplierId}&${AT_PARAM}=${b.branchId}`, branch)}>{ti("pay")}</Button> : null}
+        {posted && can.pay && (open === null || Number(open) > 0) ? <Button icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new?supplier=${b.supplierId}&${AT_PARAM}=${b.branchId}${owed.state !== "unknown" && owed.debt ? `&${DEBT_PARAM}=${owed.debt}` : ""}`, branch)}>{ti("pay")}</Button> : null}
         {can.post ? <BillCancel companyId={companyId} expenseId={b.id} number={b.number} userId={userId} shown={posted && !paid && !distributed} known={b.cancelRequestId} /> : null}
       </Actions>
     </Stack>

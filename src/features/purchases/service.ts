@@ -349,10 +349,10 @@ export const purchasesService = {
     if (!res.ok) return { state: res.code === "INSUFFICIENT_PERMISSION" ? "none" : "unknown" };
     const aging = res.data as ApAging | null;
     if (!aging || !Array.isArray(aging.rows)) return { state: "unknown" };
-    if (aging.branch_scoped !== false) return { state: "none" };
     // an invoice with nothing left is not among the items (and a supplier owed nothing has no row)
-    const item = aging.rows[0]?.items?.find(isIt);
-    return { state: "known", open: item ? centsText(apItemCap(item)) : "0.00" };
+    const item = aging.rows[0]?.items?.find(isIt), id = item?.invoice_id ?? item?.credit_id, debt = id ? { debt: id } : {};
+    if (aging.branch_scoped !== false) return { state: "none", ...debt };
+    return { state: "known", open: item ? centsText(apItemCap(item)) : "0.00", ...debt };
   },
   /** One supplier's open debts (the payment form): his row of the aging, with its items. */
   async supplierDebts(companyId: string, supplierId: string): Promise<ActionResult<{ row: ApAgingRow | null; items: ApItem[]; /** of the member's branches alone */ branchScoped: boolean }>> {
