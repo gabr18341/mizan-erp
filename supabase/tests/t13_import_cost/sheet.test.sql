@@ -84,8 +84,8 @@ begin
   i := (tests.pin_posted(r, tests.pin_pl(r, 's1', jsonb_build_array(tests.pin_l(x, 3, 10)))) ->> 'id')::uuid; perform tests.as_postgres(); v := tests.lat_buy(r, jsonb_build_array(tests.pin_l(x, 10, 100)));
   return next is(tests.lat_errs(tests.ico_err(r, i)), 'VALIDATION_FAILED invoice_id/not_later', 'goods that came in with their invoice');
   return next is((tests.ico_err(r, gen_random_uuid()) ->> 'code', tests.ico_err(r, null) ->> 'code'), ('NOT_FOUND'::text, 'NOT_FOUND'::text), 'one that is not there');
-  f := tests.dst_print(r); perform tests.ico(r, v); perform tests.ixe(r); perform tests.ico_card(r, x);
-  return next is(tests.dst_print(r), f, 'the three reports write nothing');
+  f := tests.dst_print(r); perform tests.ico(r, v); perform tests.ixe(r); perform tests.ico_prof(r); perform tests.ico_card(r, x);
+  return next is(tests.dst_print(r), f, 'the four reports write nothing');
   perform tests.pin_cancel(r, 'user', v); z := tests.ico_err(r, v);
   return next is(z #> '{detail,errors,0}', '{"field": "invoice_id", "code": "not_posted", "status": "cancelled"}'::jsonb, 'a cancelled purchase');
 end $$;

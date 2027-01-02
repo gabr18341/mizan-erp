@@ -123,7 +123,7 @@ If an RPC answers PGRST202 run `notify pgrst, 'reload schema';` (harmless).
 ## 5. Known limits and rollback
 
 - A purchase whose goods came in with it has no sheet (`not_later`): the next part of T013.
-- **Item profitability is unchanged in this release**: an expense distributed after the sale stands on 5111 and not in that report, as today. It comes in the next part of T013.
+- **Item profitability is unchanged in this release**: an expense distributed after the sale stands on 5111 and not in that report, as today. It comes with `docs/ops/apply-t013-5c.md`.
 - «مصاريف الاستيراد» and the sheet hold distributed amounts as they stand; the page says where the rest waits.
 - **No rollback by migration** (`docs/ops/rollback.md`). The app can go back in Vercel at any time: it does not call the two new functions, and reads the other two as the first row of §0's table says.
 - The apply files are built for this commit only: a migration changed afterwards is refused by its md5. Build them again, and take the values of this page again.

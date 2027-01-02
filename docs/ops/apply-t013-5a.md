@@ -54,7 +54,7 @@ select x.fn, md5(p.prosrc) as found from (values
 -- P4 no claim has a freight yet: 0
 select count(*) from public.purchase_claims where includes_expenses or freight_amount <> 0;
 
--- P5 receipts undone before today that gave a late cost back: expected 0 rows. If there are any, keep the list and GO ON: the books are right; once item profitability reads the trace (the part after 5b), it keeps that amount too much.
+-- P5 receipts undone before today that gave a late cost back: expected 0 rows. If there are any, keep the list and GO ON: the books are right; once PR 5c is there, item profitability keeps that amount too much.
 -- One insert by hand for each, decided by the controller (the part of a price credit is in `back` too and must be taken out first).
 select e.company_id, n.number, e.entry_date, sum(l.credit - l.debit) as back
   from public.journal_entries e join public.receipt_notes n on n.company_id = e.company_id and n.id = e.source_id join public.journal_lines l on l.company_id = e.company_id and l.entry_id = e.id

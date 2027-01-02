@@ -6,7 +6,7 @@ import type { ClaimWorld } from "./claims-world";
 import { SUPABASE_URL, dbSkipReason, probeSupabase, readBody } from "./support";
 
 // What a shipment cost, and the reports (T013 PR 5b), against a real database (CI: local stack; elsewhere it names why it skips): the sheet with a refused and an accepted claim, its print and its file;
-// the supplier's own invoice paper, which says nothing of it; an expense after the sale on the item card and in the tab «الاستيراد»; a phone; a storekeeper who reads none of it.
+// the supplier's own invoice paper, which says nothing of it; an expense after the sale in item profitability, on the item card and in the tab «الاستيراد»; a phone; a storekeeper who reads none of it.
 let skipReason: string | null = "BLOCKER: Supabase was not probed";
 test.beforeAll(async () => { skipReason = dbSkipReason(await probeSupabase()); });
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Khartoum" }).format();
@@ -75,7 +75,7 @@ test("the sheet: one claim refused, one accepted with its freight; its paper, it
   for (const never of ["6,629,877.55", "138,122.45", "1,868,000", "138,125", "تكلفة الشحنة", "شحن دولي", "ناقل سري", "ورقة داخلية"]) expect(his, never).not.toContain(never);
 });
 
-test("an expense after the sale: the item card, and the tab by shipment", async ({ page }) => {
+test("an expense after the sale: item profitability, the item card, and the tab by shipment", async ({ page }) => {
   test.skip(skipReason !== null, skipReason ?? "");
   test.setTimeout(300_000);
   const w = await importWorld(page);
@@ -84,6 +84,9 @@ test("an expense after the sale: the item card, and the tab by shipment", async 
   await rpc(w, "sales_invoice_post", { p_invoice_id: sale.id });
   const late = await expense(w, 50000);
   await distribute(w, w.invoice, late.line);                           // 1,000 a unit: 2 on the way, 36 in stock, 12 sold
+  await page.goto(`/${w.id}/sales/reports?group=profit`);
+  await expect(main(page)).toContainText("منها 12,000 ج.س سُجّلت بعد خروج البضاعة", { timeout: 20_000 });
+  await expect(main(page)).toContainText("1,660,320");                 // 12 at 137,360, and the 12,000
   const code = (must(await w.db.from("items").select("code").eq("id", w.rice).single(), "item") as { code: string }).code;
   await page.goto(`/${w.id}/inventory/reports/item-card?item=${code}`);
   const change = page.getByTestId("change-expense_distribution");
