@@ -176,6 +176,36 @@ describe("after a distribution is cancelled: and the expense?", () => {
     expect(act.cancel.mock.invocationCallOrder[0]).toBeLessThan(act.bill.mock.invocationCallOrder[0]);
     expect(act.warning.mock.calls.map((c) => c[0])).toEqual(["أُلغي التوزيع، وبقي المصروف IEX-1 غير موزّع.", "أُلغي التوزيع، ولم يصل جواب إلغاء المصروف EXP-1: افتحه لترى هل أُلغي."]);
   });
+  /** every sentence of the window */
+  const said = (f: Driven) => f.elements().flatMap((e) => [e.props.children].flat()).filter((x) => typeof x === "string").join(" | ");
+  const W = ar.purchases.distributions;
+  it("says what becomes of each as it is chosen: kept, cancelled, and both ways at once", async () => {
+    act.docs.mockResolvedValue(docs(false));
+    const f = driveForm(<Undo />); await settle();
+    expect(said(f)).toContain("وينتظر المصروف (");
+    expect(said(f)).not.toMatch(/سند الصرف EXP-1|فاتورة المصروف IEX-1/);
+    radios(f)[0].props.onChange("cancel"); // the bill alone
+    expect(said(f)).toContain(W.cancelBodySome);
+    expect(said(f)).toContain(W.thenCancelled.purchase_expense.replace("{number}", "IEX-1"));
+    expect(said(f)).not.toMatch(/وينتظر المصروف \(|سند الصرف EXP-1/);
+    radios(f)[1].props.onChange("cancel");
+    expect(said(f)).toContain(W.cancelBodyAll);
+    expect(said(f)).toContain(W.thenCancelled.voucher.replace("{number}", "EXP-1"));
+    for (const i of [0, 1]) radios(f)[i].props.onChange("keep");
+    expect(said(f)).toContain("وينتظر المصروف (");
+    expect(said(f)).not.toMatch(/سند الصرف EXP-1|فاتورة المصروف IEX-1/);
+  });
+  it("one that was paid stays, and is said to wait, whatever becomes of the other", async () => {
+    act.docs.mockResolvedValue(docs(true));
+    const f = driveForm(<Undo />); await settle();
+    expect(said(f)).toContain(W.paidStays);
+    radios(f)[0].props.onChange("cancel");
+    expect(said(f)).toContain(W.cancelBodySome);
+    expect(said(f)).toContain(W.paidStays);
+  });
+  it("the sentences stand in both languages", () => {
+    for (const m of [ar, en]) for (const x of [m.purchases.distributions.cancelBodyAll, m.purchases.distributions.cancelBodySome, m.purchases.distributions.thenCancelled.voucher, m.purchases.distributions.thenCancelled.purchase_expense]) expect(x.length).toBeGreaterThan(20);
+  });
   it("a distribution that is not cancelled cancels nothing else", async () => {
     act.docs.mockResolvedValue(docs(false)); act.cancel.mockResolvedValue(fail("IN_USE", { reason: "has_claims", number: "CLM-1" }));
     const f = driveForm(<Undo />); await settle();

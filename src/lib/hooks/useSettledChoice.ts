@@ -7,8 +7,8 @@ import { useState } from "react";
  * amount is typed it is settled: nothing but the person's own choice moves it, or 500 typed on a pound box would become 500 dollars, and a
  * retry after a lost answer, on another box, would be a second payment under a new request id.
  */
-export function useSettledChoice(fallback: string) {
-  const [kept, setKept] = useState<{ value: string; byHand: boolean } | null>(null);
+export function useSettledChoice(fallback: string, /** the form opens with an amount already in it */ settled = false) {
+  const [kept, setKept] = useState<{ value: string; byHand: boolean } | null>(settled ? { value: fallback, byHand: false } : null);
   const value = kept?.value ?? fallback;
   return {
     value,
