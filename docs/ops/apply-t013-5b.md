@@ -7,7 +7,7 @@ Owner/controller runbook for the three migrations of branch `t013/pr5b-cost-repo
 |---|---|---|---|---|
 | `20270207000001_import_costs.sql` | 10,066 | `140ec1951cd3f239e490b5012bad3103` | `20270206000002` | `20270207000001` |
 | `20270207000002_import_expenses_report.sql` | 10,589 | `38ef59cf7869d6cd56b41b050713aef4` | `20270207000001` | `20270207000002` |
-| `20270207000003_late_cost_reports.sql` | 17,306 | `09f0606e01f1650e2a2080c499f0a377` | `20270207000002` | `20270207000003` |
+| `20270207000003_late_cost_reports.sql` | 17,485 | `0676fe5f583c3bb76aac6be41a9974be` | `20270207000002` | `20270207000003` |
 
 **Ledger counts.** Production has one old row, `20261215174432`, with no file in the repository: 180 before, 183 after the three.
 
@@ -20,7 +20,7 @@ What they do:
 
 | function | md5(prosrc) before | after | `proconfig` before | after |
 |---|---|---|---|---|
-| `public.report_item_profitability(uuid,jsonb)` | `6bd8c966c5704f1109e1bc5ffd6cae64` | `f1df85b07e49c3702fef85ec43bb6f48` | `search_path=""`, `statement_timeout=15s` | **the same and `plan_cache_mode=force_custom_plan`** |
+| `public.report_item_profitability(uuid,jsonb)` | `6bd8c966c5704f1109e1bc5ffd6cae64` | `fc695a4efa9c95cef088a8ef1e0b9cfa` | `search_path=""`, `statement_timeout=15s` | **the same and `plan_cache_mode=force_custom_plan`** |
 | `public.report_item_card(uuid,jsonb)` | `b3378d8e8913af0a71a45f964cfb4ba9` | `8d2e72ab0050fe5a2f83f6947a13b26d` | `search_path=""`, `statement_timeout=15s` | the same |
 | `public.report_import_costs(uuid,uuid)` | not there | `7f88750708357cdbcfca81ebd11a73a9` | | `search_path=""`, `statement_timeout=15s` |
 | `public.report_import_expenses(uuid,jsonb)` | not there | `3762e374411ee89ac012d9bc724eb514` | | `search_path=""`, `statement_timeout=15s` |
@@ -80,7 +80,7 @@ select (select count(*) || ' ' || md5(coalesce(string_agg(md5(e::text), '' order
 | before | 412 `b0c1194f6a936301ab402d183f6fa679` | 2136 `11b085067fb9caf353f895a8c2335267` | 448 `7d8379417cf6c63325539bf7db270a4f` |
 | after file 1 | 413 `b3d9bc830b8cdb01e54842e3208e71f1` | the same | the same |
 | after file 2 | 414 `beb53d775a713656c790ea3ed916bbd5` | the same | the same |
-| after all three | 414 `596730b5d5c3994f24e07a85ceafd3b5` | the same | the same |
+| after all three | 414 `9f6aff7921c908b27073ec03957387e7` | the same | the same |
 
 ## 2. The apply (self-checking apply files)
 
@@ -101,7 +101,7 @@ select count(*), max(version) from supabase_migrations.schema_migrations;   -- 1
 
 -- A2 the four bodies: 0 rows
 select x.fn, md5(p.prosrc) as found from (values
-  ('public.report_item_profitability(uuid,jsonb)', 'f1df85b07e49c3702fef85ec43bb6f48'),
+  ('public.report_item_profitability(uuid,jsonb)', 'fc695a4efa9c95cef088a8ef1e0b9cfa'),
   ('public.report_item_card(uuid,jsonb)', '8d2e72ab0050fe5a2f83f6947a13b26d'),
   ('public.report_import_costs(uuid,uuid)', '7f88750708357cdbcfca81ebd11a73a9'),
   ('public.report_import_expenses(uuid,jsonb)', '3762e374411ee89ac012d9bc724eb514')) as x(fn, expected)
