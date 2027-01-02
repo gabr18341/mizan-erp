@@ -91,7 +91,7 @@ node scripts/ops/build-apply-files.mjs --glob 'supabase/migrations/20270207*' --
 Expect exactly 3 lines with the md5 of the first table (about 11, 12 and 19 KB). Run each WHOLE, in order, each in its own Run: `Success. No rows returned`.
 
 Rehearsed on the local harness (PostgreSQL 16) with these very files and this page's own SQL, on three companies with 4 claims, 5 distributions, 12 changes of value and 49 entries: files 2 and 3 first are refused, an altered text is
-refused, the three are applied (48, 33 and 43 ms, the connection included), a second Run of each is refused, and no claim, answer, distribution, entry or change of value differs.
+refused, the three are applied (38, 34 and 37 ms, the connection included), a second Run of each is refused, and no claim, answer, distribution, entry or change of value differs.
 
 ## 3. After the apply (read-only)
 
