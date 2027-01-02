@@ -3,6 +3,9 @@
 -- Decisions:
 --  A. Item profitability: the sum of cogs_amount of item_value_shifts by item (distributions, claims, undone receipts), by its own day and branch, joins the item's cost: the ledger's 5111 of that
 --     month. late_cost on the row and in the totals. An item that was not sold in the month may stand there with a quantity of 0 and a margin below zero.
+--     Goods sent back to a supplier: their share of an expense goes to 5111 with the return and is not read here, as before (the accountant's answer), so what an undo gives back of it is not read
+--     either. An undo beyond what its source itself had put on 5111: the smaller of that and (units of the item sent back to any supplier between the two x the source's amount a unit) is left
+--     out, all of it when nothing else left; the rest is the sold units'. Exact when one kind left or the item had no other stock; with other stock and both kinds it is the convention «the returned units first».
 --  B. A supplier's price credit (purchase_return) is NOT read: the accountant's answer. The trace of an undone receipt leaves the credit's part out for the same reason.
 --  C. plan_cache_mode = force_custom_plan on this function alone: from the sixth call of a session the server keeps one plan for any values, and it is two to four times slower (before this file
 --     too). The answer and its order are the same with any plan. The item card and the two new reports do not have the fault.
@@ -35,10 +38,26 @@ begin
   ret as (
     select r.id, r.exchange_rate from public.sales_returns r
      where r.company_id = p_company_id and r.branch_id = any (v_a.o_branches) and r.return_date between v_a.o_from and v_a.o_to),
-/*T13-5b>*/  late as (                           -- a cost that reached goods already sold, in the month of its entry: what distributions, claims and undone receipts put on 5111 or took off it
-    select h.item_id, sum(h.cogs_amount) as c from public.item_value_shifts h
+/*T13-5b>*/  late as (                           -- a cost that reached goods already gone, in the month of its entry: what distributions, claims and undone receipts put on 5111 or took off it
+    select h.item_id, sum(h.cogs_amount + coalesce(b.amount, 0)) as c from public.item_value_shifts h
+      left join lateral (                       -- «the returned units first»: of what an undo takes off 5111 beyond the source's own, the part of units sent back to a supplier since stays out, as it did on its way in
+        select greatest(case when o.pool_qty + o.own_transit_qty + r.came - r.q <= h.pool_qty + h.own_transit_qty then - h.cogs_amount - w.own      -- nothing else left: all of it is theirs
+                             else least(- h.cogs_amount - w.own, round(r.q * w.amount / nullif(o.received_qty + w.awaited, 0), 2)) end, 0) as amount
+          from public.item_value_shifts o
+          cross join lateral (select coalesce(- sum(m.qty) filter (where m.source_type = 'purchase_return'), 0) as q, coalesce(sum(m.qty) filter (where m.source_type <> 'purchase_return'), 0) as came
+                                from public.stock_moves m where m.company_id = p_company_id and m.item_id = h.item_id and m.created_at > o.created_at and m.created_at < h.created_at
+                                                            and m.move_type in ('purchase_return', 'purchase_receipt', 'opening', 'opening_reversal', 'manual_receipt')) r
+          cross join lateral (select sum(s.amount) as amount, sum(s.open_qty) as awaited, sum(case when s.arrived_qty = 0 then 0 when v.q = 0 then s.cogs_amount else round(s.cogs_amount * (s.arrived_qty - v.q) / s.arrived_qty, 2) end) as own
+                                from public.purchase_cost_spreads s join public.purchase_line_receipts x on x.company_id = s.company_id and x.line_id = s.line_id and x.item_id = h.item_id
+                                cross join lateral (select coalesce(sum(n.base_qty), 0) as q      -- arrived before the source, their receipt undone before its undo: their part of its own went back with them
+                                                      from public.receipt_note_lines n join public.stock_moves i on i.company_id = n.company_id and i.id = n.stock_move_id and i.created_at < o.created_at
+                                                      join public.stock_moves u on u.company_id = n.company_id and u.item_id = n.item_id and u.move_type = 'purchase_return' and u.source_type = 'receipt_note' and u.source_line_id = n.id
+                                                                               and u.created_at > o.created_at and u.created_at < h.created_at
+                                                     where n.company_id = p_company_id and n.invoice_line_id = s.line_id) v
+                               where s.company_id = p_company_id and s.source_type = h.source_type and s.source_id = h.source_id and not s.undo) w
+         where o.company_id = p_company_id and o.source_type = h.source_type and o.source_id = h.source_id and o.item_id = h.item_id and not o.undo and r.q > 0) b on h.undo and h.cogs_amount < 0
      where h.company_id = p_company_id and h.source_type in ('expense_distribution', 'purchase_claim', 'receipt_note') and h.shift_date between v_a.o_from and v_a.o_to
-       and h.branch_id = any (v_a.o_branches) group by h.item_id having sum(h.cogs_amount) <> 0),
+       and h.branch_id = any (v_a.o_branches) group by h.item_id having sum(h.cogs_amount + coalesce(b.amount, 0)) <> 0),
 /*<T13-5b*/  f as (
     select l.item_id, l.base_qty as q, round(l.net * inv.exchange_rate, 2) as s, 0::numeric as c
       from inv join public.sales_invoice_lines l on l.company_id = p_company_id and l.invoice_id = inv.id
