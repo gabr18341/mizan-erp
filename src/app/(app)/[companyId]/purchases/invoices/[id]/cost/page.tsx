@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { RouteSkeleton } from "@/components/Loaders";
-import { PageState } from "@/components/ui/Alert";
+import { Alert } from "@/components/ui/Alert";
 import { CostSheet } from "@/features/purchases/components/CostSheet";
 import { purchasesService } from "@/features/purchases/service";
 import { errorMessage } from "@/lib/actions/error-message";
@@ -27,7 +27,7 @@ async function Cost({ params, searchParams }: { params: Promise<{ companyId: str
     if (res.code === "NOT_FOUND") notFound();
     const code = (res.detail as { errors?: { code?: string }[] } | undefined)?.errors?.[0]?.code;
     const [tc, te] = await Promise.all([getTranslations("purchases.claims.errors"), getTranslations("errors")]);
-    return <PageState tone="error">{code === "not_posted" ? tc("invoice_id.not_posted") : code === "not_later" ? tc("invoice_id.not_later") : errorMessage(te, res) ?? te("UNKNOWN")}</PageState>;
+    return <Alert tone="warning">{code === "not_posted" ? tc("invoice_id.not_posted") : code === "not_later" ? tc("invoice_id.not_later") : errorMessage(te, res) ?? te("UNKNOWN")}</Alert>;
   }
   return <CostSheet companyId={companyId} branch={currentBranchId(sp, shell.branches)} costs={res.data} letterhead={await companyLetterhead(companyId, { branchId: res.data.invoice.branchId })} unallocated={readsUnallocated(shell.can)} />;
 }

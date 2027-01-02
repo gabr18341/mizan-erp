@@ -3,7 +3,8 @@
 --   ich_01 twenty-five imports, a fixed seed      ich_02 twenty-five more, another seed, a price credit early in half of them      (by hand, more: select tests.ich_random('any@x.test', seed, number, credits))
 -- What the cost of sales moved by in this step, in the ledger and in the report: the same, but for the part of a price credit (the accountant: it is no part of item profitability). So once the purchase has
 -- a credit, the steps that carry its part with them (the credit, a receipt undone, a claim and its cancel) are not compared; example 7's
--- second case pins them (ltx_02). The difference that a move itself puts there, goods going back at another cost than the average, is not in the report either and is taken off the ledger's side. Nor is a count: what it finds missing stands on the cost of sales and is no sale.
+-- second case pins them (ltx_02). The difference that a move itself puts there, goods going back at another cost than the average, is not in the report either and is taken off the ledger's side. Nor is a count, nor goods sent
+-- back: what is found missing, and what the returned goods cost us above his credit, stand on the cost of sales and are no sale (the reports before this PR leave them out too).
 create or replace function tests.ich_cogs(r jsonb) returns numeric[] language plpgsql as $$
 begin return array[tests.clm_bal(r, 'cogs') - (select coalesce(sum(k.cost_diff_amount), 0) from public.stock_move_costs k where k.company_id = tests.tr_k(r, 'company')), (tests.ico_prof(r, '{"limit": 5000}') #>> '{totals,cost}')::numeric]; end $$;
 -- the card of each item: its changes of value = the shifts of its three sources that moved stock's value; each has a number; one average leads to the next only when nothing moved between, so that is not asked
@@ -41,7 +42,7 @@ begin
       h := g; ops := ops || jsonb_build_array(o); stp := stp + 1; cl := cl + (o ->> 0 in ('C', 'CF'))::int; an := an + (o ->> 0 in ('A', 'Z'))::int; cds := cds + (o ->> 0 = 'D')::int; cr := cr or o ->> 0 = 'D';
       tr := tr + (o ->> 0 = 'V' and exists (select 1 from public.item_value_shifts where source_type = 'receipt_note' and source_id = (h -> 'docs' -> (o ->> 1)::int ->> 'id')::uuid))::int;
       b := tests.ich_cogs(r); w := coalesce(tests.ico_broken(r, (h ->> 'inv')::uuid), tests.ixe_broken(r), tests.ich_card(h));
-      if w is null and o ->> 0 <> 'N' and not (cr and o ->> 0 in ('D', 'V', 'C', 'CF', 'X', 'P')) then cmp := cmp + 1; w := case when b[1] - a[1] <> b[2] - a[2] then format('the cost of sales: the ledger %s, item profitability %s', b[1] - a[1], b[2] - a[2]) end; end if;
+      if w is null and o ->> 0 not in ('N', 'P') and not (cr and o ->> 0 in ('D', 'V', 'C', 'CF', 'X')) then cmp := cmp + 1; w := case when b[1] - a[1] <> b[2] - a[2] then format('the cost of sales: the ledger %s, item profitability %s', b[1] - a[1], b[2] - a[2]) end; end if;
       if w is not null then return jsonb_build_object('bad', jsonb_build_object('why', w, 'lines', ln, 'stock', st, 'rate', rt, 'ops', ops)); end if;
       a := b;
     end loop;

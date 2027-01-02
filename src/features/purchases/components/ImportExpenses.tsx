@@ -2,7 +2,7 @@
 // of all the expenses, whatever the page. Its words are in the server-only namespace inventoryCost.
 import { getLocale, getTranslations } from "next-intl/server";
 import { BranchEmpty } from "@/components/BranchNote";
-import { PageState } from "@/components/ui/Alert";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
@@ -54,7 +54,7 @@ export async function ImportExpenses({ companyId, branch, base, period, state, b
           </Form>
         </Card>
       </NoPrint>
-      {problem ? <PageState tone="error">{problem}</PageState> : !report || !sums ? null : sums.count === 0 ? <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty> : (
+      {problem ? <Alert tone="warning">{problem}</Alert> : !report || !sums ? null : sums.count === 0 ? <BranchEmpty scope={scope}>{t("empty")}</BranchEmpty> : (
         <>
           <FactGrid columns={3} items={[
             { label: t("expenses"), icon: "wallet", value: m(sums.amount, "SDG", "imports-amount") }, { label: t("distributed"), icon: "swap", value: m(sums.distributed, "SDG", "imports-distributed") },

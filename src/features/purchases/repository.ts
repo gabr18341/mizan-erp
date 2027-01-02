@@ -666,8 +666,8 @@ export const purchasesRepo = {
     const d = res.data as unknown as ImportExpensesData;
     const sums = (x: ImportAmounts): ImportAmounts => ({ count: n(x.count), amount: n(x.amount), distributed: n(x.distributed), remaining: n(x.remaining) });
     return ok({
-      totals: sums(d.totals), groups: d.groups.map((g) => ({ ...sums(g), key: g.key, name: g.code ? kindName(g) : g.name ?? g.number ?? null })),
-      rows: d.rows.map((r) => ({ journalLineId: r.journal_line_id, entryId: r.entry_id, number: r.number, documentNumber: r.document_number, sourceType: r.source_type, sourceId: r.source_id, date: r.date, kind: kindName(r), supplier: r.supplier, currency: r.currency,
+      totals: sums(d.totals), groups: (d.groups ?? []).map((g) => ({ ...sums(g), key: g.key, name: g.code ? kindName(g) : g.name ?? g.number ?? null })),
+      rows: (d.rows ?? []).map((r) => ({ journalLineId: r.journal_line_id, entryId: r.entry_id, number: r.number, documentNumber: r.document_number, sourceType: r.source_type, sourceId: r.source_id, date: r.date, kind: kindName(r), supplier: r.supplier, currency: r.currency,
         amountCurrency: n(r.amount_currency), amount: n(r.amount), distributed: n(r.distributed), remaining: n(r.remaining), invoices: r.invoices.map((i) => ({ id: i.id ?? null, number: i.number ?? null, amount: n(i.amount) })) })),
     });
   },
