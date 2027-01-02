@@ -119,6 +119,96 @@ describe("the form opened from a document", () => {
   });
 });
 
+describe("the page kept alive is read again: what is owed on the document changed meanwhile", () => {
+  const now = (owed: number | null, list = items) => list.flatMap((d) => (d.invoice_id !== NEW ? [d] : owed === null ? [] : [{ ...d, owed }]));
+  const again = (f: Driven, list: ApItem[] | null) => { f.reprops({ initialItems: list }); f.elements(); };
+  const notice = (f: Driven) => f.elements().find((e) => e.props["data-testid"] === "debt-refreshed")?.props.children as string | undefined;
+  const rowSays = (f: Driven) => (f.elements().find((e) => "rows" in e.props)!.props.rows as ApItem[]).find((d) => d.invoice_id === NEW)?.owed;
+  it("the amount filled in follows, and the form says so; what was written beside it stays", async () => {
+    const f = open({ document: NEW });
+    f.change(P.reference, "BK-1");
+    again(f, now(150.5));
+    expect([amountField(f).value, rowSays(f), f.value(P.reference)]).toEqual(["150.50", 150.5, "BK-1"]);
+    expect(notice(f)).toMatch(/250\.50.*150\.50/);
+    await f.submit();
+    expect(sent()).toMatchObject([{ amount: "150.50", allocations: [{ documentId: NEW, amount: "150.50" }] }]);
+  });
+  it("read again with the same figures: nothing is said, nothing moves", () => {
+    const f = open({ document: NEW });
+    f.change(amountField(f).label, "100");
+    again(f, now(250.5));
+    expect([amountField(f).value, notice(f)]).toEqual(["100", undefined]);
+  });
+  it("an amount he typed is never replaced: it is said, and refused while it is above what is left", async () => {
+    const f = open({ document: NEW });
+    f.change(amountField(f).label, "200");
+    again(f, now(150.5));
+    expect([amountField(f).value, rowSays(f)]).toEqual(["200", 150.5]);
+    expect(notice(f)).toMatch(/250\.50.*150\.50/);
+    await f.submit();
+    expect(sent()).toEqual([]);
+    f.change(amountField(f).label, "150"); // its line follows again
+    await f.submit();
+    expect(sent()).toMatchObject([{ amount: "150", allocations: [{ documentId: NEW, amount: "150.00" }] }]);
+  });
+  it("nothing is left on it: nothing chosen, no amount, and it is said; the next one is not sent to an older debt unasked", async () => {
+    const f = open({ document: NEW });
+    f.change(amountField(f).label, "200");
+    again(f, now(null));
+    expect([amountField(f).value, mode(f)!.value, ticked(f), notice(f)]).toEqual(["", "auto", [], P.debtGone]);
+    await f.submit();
+    expect(sent()).toEqual([]);
+  });
+  it("the debts could not be read again: an old figure does not stay filled in", () => {
+    const f = open({ document: NEW });
+    again(f, null);
+    expect([amountField(f).value, mode(f)!.value]).toEqual(["", "auto"]);
+    again(f, now(150.5));
+    expect([amountField(f).value, ticked(f).length]).toEqual(["150.50", 1]);
+  });
+  it("an answer that was lost, then the page read again: the same press is the same request", async () => {
+    const f = open({ document: NEW });
+    f.change(amountField(f).label, "100");
+    act.pay.mockResolvedValueOnce(undefined);
+    await f.submit();
+    again(f, now(150.5)); // it was recorded
+    await f.submit();
+    const [a, b] = act.pay.mock.calls.map(([x]) => x);
+    expect(b).toEqual(a);
+  });
+  it("just paid: the page read again says nothing of a change", async () => {
+    const f = open({ document: NEW });
+    f.change(amountField(f).label, "100");
+    await f.submit();
+    f.reprops({ document: undefined });
+    again(f, now(150.5));
+    expect([amountField(f).value, mode(f)!.value, notice(f), rowSays(f)]).toEqual(["", "auto", undefined, 150.5]);
+  });
+  it("opened from elsewhere: the row is the new one too, the amount and the request as they were", async () => {
+    const f = open();
+    f.change(amountField(f).label, "10");
+    again(f, now(150.5));
+    expect([rowSays(f), amountField(f).value, notice(f)]).toEqual([150.5, "10", undefined]);
+    await f.submit();
+    expect(sent()[0]).not.toHaveProperty("allocations");
+  });
+});
+
+describe("a debt with a fraction of a cent", () => {
+  const list = items.map((d) => (d.invoice_id === NEW ? { ...d, owed: "99.9999", open: "99.9999" } : d));
+  it("the amount is never above what is owed", async () => {
+    const f = open({ document: NEW, initialItems: list });
+    expect(amountField(f).value).toBe("99.99");
+    await f.submit();
+    expect(sent()).toMatchObject([{ amount: "99.99", allocations: [{ amount: "99.99" }] }]);
+    const g = open({ document: NEW, initialItems: list });
+    g.change(amountField(g).label, "100");
+    await g.submit();
+    expect(sent()[1]).toMatchObject({ amount: "100", allocations: [{ amount: "99.99" }] });
+    expect(mode(open({ document: NEW, initialItems: list.map((d) => ({ ...d, owed: "0.009" })) }))!.value).toBe("auto");
+  });
+});
+
 describe("opened from elsewhere, or naming what is not among his open debts: as it was", () => {
   it.each([["nothing named", undefined, items], ["not among them", OTHER, items], ["nothing left on it", OPENING, items], ["debts not read", NEW, null], ["no debts", NEW, []]] as const)("%s", async (_, document, list) => {
     const f = open({ document, initialItems: list as ApItem[] | null });

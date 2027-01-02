@@ -108,6 +108,36 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   const [pending, setPending] = useState(false);
   const cash = useNegativeCash();
 
+  // the page is kept alive and read again («سدّد المورد» pressed again, another branch): its debts replace the ones shown. Not by a new form: the
+  // request of an answer that was lost is this form's, and so is what he typed. What the form filled in follows, what he wrote stays, and it is said.
+  const [read, setRead] = useState(initialItems);
+  const [news, setNews] = useState<string | null>(null);
+  if (read !== initialItems && !pending) {
+    setRead(initialItems);
+    const now = askedDebt(initialItems, wanted);
+    const mine = items.supplier === first && supplierId === first;
+    if (mine && asked) {
+      const row = picked.length === 1 && picked[0].key === asked.key && picked[0].amount === asked.amount;
+      const untouched = row && mode === "pick" && discount === "" && amount === (invoicesOnly ? "" : asked.amount);
+      if (now || initialItems || untouched) setItems({ supplier: first, list: initialItems ?? null });
+      if (now && now.amount !== asked.amount) {
+        setAsked(now);
+        if (untouched || (row && invoicesOnly)) setPicked([now]);
+        if (untouched && !invoicesOnly) setAmount(now.amount);
+        setNews(t(untouched ? "debtChanged" : "debtChangedKept", { was: money(asked.amount, cur), now: money(now.amount, cur) }));
+      } else if (!now && (initialItems || untouched)) {
+        setAsked(null); setMode("auto"); setPicked([]); setAmount(""); setDiscount("");
+        boxOf.release();
+        setNews(initialItems ? t("debtGone") : null);
+      }
+      setExpected(null);
+    } else if (mine && picked.length === 0 && discount === "") {
+      setItems({ supplier: first, list: initialItems ?? null });
+      // it could not be read when the page was opened for it
+      if (now && !paid && amount === "" && mode === "auto") { setAsked(now); setMode("pick"); setPicked([now]); if (!invoicesOnly) setAmount(now.amount); boxOf.settle(); setNews(null); }
+    }
+  }
+
   const debts = items.supplier === supplierId && Array.isArray(items.list) ? oldestFirst(items.list) : [];
   const picking = mode === "pick" && (!invoicesOnly || asked !== null);
   const plan = checkPlan(debts, picking ? picked : [], amount, discount);
@@ -123,14 +153,14 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   /** the amount is the one the form filled in, or would have */
   const filled = asked !== null && amount === (invoicesOnly ? "" : asked.amount);
   /** what an amount and a discount pay on that debt, at most what it owes */
-  const share = (a: string, d: string) => autoAllocations(debts.filter((x) => apItemKey(x) === asked?.key), typed(a), typed(d))?.allocations[0]?.amount ?? asked?.amount ?? "";
+  const share = (a: string, d: string) => { const s = autoAllocations(debts.filter((x) => apItemKey(x) === asked?.key), typed(a), typed(d))?.allocations[0]?.amount, most = asked?.amount ?? ""; return s && Number(s) < Number(most) ? s : most; };
   /** a part payment typed above is a part of that debt: its line follows until it is edited itself, or another debt is ticked */
   function retype(a: string, d: string) {
     edited();
     boxOf.settle();
     setAmount(a);
     setDiscount(d);
-    if (asked && !invoicesOnly && picked.length === 1 && picked[0].key === asked.key && picked[0].amount === share(amount, discount)) setPicked([{ key: asked.key, amount: share(a, d) }]);
+    if (asked && !invoicesOnly && picked.length === 1 && picked[0].key === asked.key && (picked[0].amount === share(amount, discount) || plan.problems[asked.key] === "exceeds")) setPicked([{ key: asked.key, amount: share(a, d) }]);
   }
   function chooseBox(id: string) {
     edited();
@@ -142,6 +172,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   }
   function chooseSupplier(id: string) {
     edited();
+    setNews(null);
     setPicked([]);
     if (asked) { setAsked(null); setMode("auto"); if (filled) { setAmount(""); boxOf.release(); } }
     setSupplierId(id);
@@ -216,6 +247,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
       // what the server left unallocated, not the figure he was asked about: the debt may have changed while the question was open
       const left = yes && Number(d?.unallocated ?? 0) > 0 ? money(String(d!.unallocated), d!.currency ?? cur) : null;
       setPaid(true);
+      setNews(null);
       if (asked) { setAsked(null); setMode("auto"); }
       onPaid?.();
       const doc = { id: String(d?.id ?? ""), label: String(d?.number ?? ""), href: d?.id ? carryBranch(`/${companyId}/purchases/payments/${d.id}`, window.location.search) : undefined };
@@ -251,6 +283,7 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
         <ErrorAlert error={errors.form} refusal={errors.refusal} testId="purchase-error" />
         <SearchSelect label={t("supplier")} options={suppliers.map((s) => ({ value: s.id, label: s.label }))} messages={ui.select} value={supplierId}
           onChange={chooseSupplier} error={errors.fields.supplier_id} />
+        {news ? <Alert tone="warning"><span data-testid="debt-refreshed">{news}</span></Alert> : null}
         {bankChange ? (
           <Alert tone={bankChange.kind === "entered" ? "info" : "warning"}>
             {bankChange.kind === "entered" ? (

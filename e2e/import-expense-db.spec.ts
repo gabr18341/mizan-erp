@@ -176,6 +176,21 @@ test("«سدّد المورد» inside a bill or an invoice pays THAT one, thoug
   }
   const older = (await bills(w)).find((b) => Number(b.amount) === 500)!;
   await expect(page.getByTestId(`debt-${older.number}`)).toContainText("500");
+
+  // the page kept alive: opened for it, left, 100 of it paid elsewhere, opened again from its page with no reload between
+  await page.goto(`/${w.id}/purchases/expenses/${older.id}`);
+  const pay = page.getByRole("link", { name: "سدّد المورد" }), amount = page.getByLabel(/^المبلغ/);
+  await clickHydrated(pay);
+  await expect(amount).toHaveValue("500.00", { timeout: 20_000 });
+  await page.goBack();
+  await expect(page.getByTestId("bill-open")).toBeVisible({ timeout: 20_000 });
+  const entry = must(await w.db.from("purchase_expenses").select("journal_entry_id").eq("id", older.id).single(), "entry") as { journal_entry_id: string };
+  const owing = must(await w.db.from("journal_lines").select("id").eq("entry_id", entry.journal_entry_id).eq("party_id", w.agent).single(), "line") as { id: string };
+  await rpc(w, "supplier_payment_post", { p_payment: { request_id: crypto.randomUUID(), supplier_id: w.agent, cash_account_id: w.box, currency: "SDG", amount: 100, allocations: [{ document_type: "supplier_credit", document_id: owing.id, amount: 100 }] } });
+  await pay.click();
+  await expect(amount).toHaveValue("400.00", { timeout: 20_000 });
+  await expect(page.getByTestId(`debt-${older.number}`)).toContainText("400");
+  await expect(page.getByTestId("debt-refreshed")).toContainText("تغيّر الباقي على هذا الدين");
 });
 
 test("the answer is lost, the page reloaded, the same press: one bill, one voucher, one cancel", async ({ page }) => {
