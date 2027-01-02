@@ -122,10 +122,22 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
   function edited() { setErrors(NO_PURCHASE_ERRORS); setExpected(null); }
   /** the amount is the one the form filled in, or would have */
   const filled = asked !== null && amount === (invoicesOnly ? "" : asked.amount);
+  /** what an amount and a discount pay on that debt, at most what it owes */
+  const share = (a: string, d: string) => autoAllocations(debts.filter((x) => apItemKey(x) === asked?.key), typed(a), typed(d))?.allocations[0]?.amount ?? asked?.amount ?? "";
+  /** a part payment typed above is a part of that debt: its line follows until it is edited itself, or another debt is ticked */
+  function retype(a: string, d: string) {
+    edited();
+    boxOf.settle();
+    setAmount(a);
+    setDiscount(d);
+    if (asked && !invoicesOnly && picked.length === 1 && picked[0].key === asked.key && picked[0].amount === share(amount, discount)) setPicked([{ key: asked.key, amount: share(a, d) }]);
+  }
   function chooseBox(id: string) {
     edited();
     // dollars filled in are not pounds: they go with a dollar box and come back with one
-    if (asked && filled) setAmount(cur === "USD" && usable.find((b) => b.id === id)?.currency === "SDG" ? "" : asked.amount);
+    const pounds = cur === "USD" && usable.find((b) => b.id === id)?.currency === "SDG";
+    if (asked && filled) setAmount(pounds ? "" : asked.amount);
+    if (asked && pounds && mode === "account") setMode("pick"); // no advance from there
     boxOf.choose(id);
   }
   function chooseSupplier(id: string) {
@@ -260,15 +272,15 @@ function SupplierPaymentFormBody({ companyId, suppliers, boxes, place, initialSu
           options={[...(boxId || usable.length === 0 ? [] : [{ value: "", label: at.chooseBox }]), ...usable.map((b) => ({ value: b.id, label: at.label(`${b.name}${b.currency !== "SDG" ? ` (${b.currency})` : ""}`, b.branchId) }))]} />
         {usable.length === 0 ? <Alert tone="warning" action={<FixLink fix={{ id: "cash" }} />}>{t("noBox")}</Alert> : null}
         <TextInput label={t("amount", { currency: box?.currency ?? cur })} inputMode="decimal" dir="ltr" autoComplete="off" value={amount}
-          onChange={(e) => { edited(); boxOf.settle(); setAmount(e.target.value); }} error={errors.fields.amount} />
+          onChange={(e) => retype(e.target.value, discount)} error={errors.fields.amount} />
         {expected ? <Button type="button" onClick={() => { boxOf.settle(); setAmount(expected); edited(); }}>{t("useExpected", { amount: expected })}</Button> : null}
         {invoicesOnly ? <Alert tone="info">{t("invoicesOnly")}</Alert> : (
-            <TextInput label={t("discount", { currency: cur })} hint={t("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}
-              onChange={(e) => { edited(); boxOf.settle(); setDiscount(e.target.value); }} error={errors.fields.discount_earned} />
+          <TextInput label={t("discount", { currency: cur })} hint={t("discountHint")} inputMode="decimal" dir="ltr" autoComplete="off" value={discount}
+            onChange={(e) => retype(amount, e.target.value)} error={errors.fields.discount_earned} />
         )}
         {invoicesOnly && !asked ? null : (
-            <RadioGroup legend={t("modeLabel")} name="pay-mode" value={mode} onChange={(v) => { edited(); setMode(v as Mode); }}
-              options={[{ value: "auto", label: t("modeAuto") }, { value: "pick", label: t("modePick") }, ...(invoicesOnly ? [] : [{ value: "account", label: t("modeAccount") }])]} />
+          <RadioGroup legend={t("modeLabel")} name="pay-mode" value={mode} onChange={(v) => { edited(); setMode(v as Mode); }}
+            options={[{ value: "auto", label: t("modeAuto") }, { value: "pick", label: t("modePick") }, ...(invoicesOnly ? [] : [{ value: "account", label: t("modeAccount") }])]} />
         )}
         <Stack>
           <Heading>{t("debts")}</Heading>

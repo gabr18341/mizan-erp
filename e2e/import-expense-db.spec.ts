@@ -139,12 +139,43 @@ test("from the window: one paid from a box, and a bill with tax; distributed, pa
   await clickHydrated(page.getByTestId(`distribution-${d.number}`).getByRole("button", { name: "ألغِ التوزيع" }));
   const undo = page.getByRole("dialog", { name: `إلغاء التوزيع ${d.number}` });
   await expect(undo.getByText("سُدّد: يبقى.", { exact: false })).toBeVisible({ timeout: 20_000 });
+  await expect(undo.getByTestId("cancel-body")).toContainText("وينتظر المصروف (");
+  await expect(undo.getByTestId("then-cancelled")).toHaveCount(0);
   await undo.getByText("ألغِه أيضًا").click();
+  await expect(undo.getByTestId("cancel-body")).toContainText("وما لا يُلغى من مصاريفه ينتظر التوزيع من جديد");
+  await expect(undo.getByTestId("then-cancelled")).toContainText("يعود مبلغه إلى الخزينة أو البنك");
   await undo.getByLabel("السبب").fill("تجربة");
   await undo.getByRole("button", { name: "ألغِ التوزيع" }).click();
   await expect(undo).toBeHidden({ timeout: 20_000 });
   await expect.poll(async () => (await spent(w))[0].status, { timeout: 20_000 }).toBe("cancelled");
   expect((await bills(w))[0].status).toBe("posted");
+});
+
+test("«سدّد المورد» inside a bill or an invoice pays THAT one, though an older debt of the same supplier stands", async ({ page }) => {
+  test.skip(skipReason !== null, skipReason ?? "");
+  test.setTimeout(300_000);
+  const w = await world(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const acc = must(await w.db.from("accounts").select("id").eq("company_id", w.id).eq("code", "5123").single(), "account") as { id: string };
+  for (const amount of [500, 300]) await rpc(w, "import_expense_post", { p_expense: { request_id: crypto.randomUUID(), account_id: acc.id, currency: "SDG", amount, payee: { type: "supplier", supplier_id: w.agent, branch_id: w.branch } } });
+  const bill = (await bills(w)).find((b) => Number(b.amount) === 300)!;
+  const line = { item_id: w.rice, unit_id: w.unit, qty: 1, unit_cost: 75 };
+  const draft = await rpc(w, "purchase_invoice_save_draft", { p_invoice: { request_id: crypto.randomUUID(), warehouse_id: w.warehouse, supplier_id: w.agent, lines: [line] } });
+  const invoice = await rpc(w, "purchase_invoice_post", { p_invoice_id: draft.id, p_request_id: crypto.randomUUID() });
+  for (const [path, number, owed] of [[`expenses/${bill.id}`, bill.number, "300.00"], [`invoices/${String(draft.id)}`, String(invoice.number), "75.00"]]) {
+    await page.goto(`/${w.id}/purchases/${path}`);
+    await clickHydrated(page.getByRole("link", { name: "سدّد المورد" }));
+    await expect(page.getByLabel(/^المبلغ/)).toHaveValue(owed, { timeout: 20_000 });
+    await expect(page.getByTestId(`debt-${number}`).getByRole("checkbox")).toBeChecked();
+    await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await page.getByRole("button", { name: "سدّد", exact: true }).click();
+    await expect(page.getByTestId("payment-done")).toBeVisible({ timeout: 20_000 });
+    await expect(page).not.toHaveURL(/debt=/);
+    await expect(page.getByTestId(`debt-${number}`)).toHaveCount(0, { timeout: 20_000 }); // paid whole
+  }
+  const older = (await bills(w)).find((b) => Number(b.amount) === 500)!;
+  await expect(page.getByTestId(`debt-${older.number}`)).toContainText("500");
 });
 
 test("the answer is lost, the page reloaded, the same press: one bill, one voucher, one cancel", async ({ page }) => {

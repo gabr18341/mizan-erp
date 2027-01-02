@@ -77,6 +77,23 @@ describe("the form opened from a document", () => {
     h.change(P.supplier, OTHER, "value");
     expect([ticked(h), mode(h)!.value, amountField(h).value]).toEqual([[], "auto", ""]);
   });
+  it("a part of it, and a discount: what is paid on it follows, until its own line is edited", async () => {
+    const f = open({ document: NEW });
+    const line = () => f.elements().filter((e) => typeof e.props.label === "string" && (e.props.label as string).startsWith("يُسدّد من"))[0].props as { value: string; onChange: (e: unknown) => void };
+    f.change(amountField(f).label, "١٠٠");
+    expect(line().value).toBe("100.00");
+    f.change(P.discount.replace("{currency}", "SDG"), "10");
+    expect(line().value).toBe("110.00");
+    await f.submit();
+    expect(sent()).toMatchObject([{ amount: "100", discountEarned: "10", allocations: [{ documentId: NEW, amount: "110.00" }] }]);
+    const g = open({ document: NEW });
+    g.change(amountField(g).label, "900"); // above what it owes: the rest is his to place
+    expect(g.elements().filter((e) => e.props.value === "250.50")).toHaveLength(1);
+    const h = open({ document: NEW });
+    h.change(h.elements().find((e) => typeof e.props.label === "string" && (e.props.label as string).startsWith("يُسدّد من"))!.props.label as string, "50");
+    h.change(amountField(h).label, "200");
+    expect(h.elements().filter((e) => e.props.value === "50")).toHaveLength(1);
+  });
   it("recorded: the next payment on this page is no longer the document's, and its address says so", async () => {
     location.search = `?supplier=${SUP}&at=b&debt=${NEW}&branch=b`;
     const f = open({ document: NEW });
@@ -140,8 +157,9 @@ describe("a dollar supplier", () => {
     f.change(P.box, "usd");
     expect(amountField(f).value).toBe("250.50");
     f.change(amountField(f).label, "90");
+    mode(f)!.onChange("account");
     f.change(P.box, "sdg");
-    expect(amountField(f).value).toBe("90");
+    expect([amountField(f).value, mode(f)!.value]).toEqual(["90", "pick"]);
   });
   it("the shell's branch changed under it: the box of the filled amount stays", () => {
     const f = open({ ...usd, boxes: [box("usd", "USD")] });
