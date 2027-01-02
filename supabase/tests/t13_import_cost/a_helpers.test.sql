@@ -1,26 +1,12 @@
--- T013 PR 5b: helpers of the tests of the cost sheet, the report of import expenses, the late cost in item profitability and the changes of value on the item card (t13_import_cost); no test here.
+-- T013 PR 5b: helpers (their texts and refusals are in b_texts) of the tests of the cost sheet, the report of import expenses, the late cost in item profitability and the changes of value on the item card (t13_import_cost); no test here.
 create or replace function tests.ico(r jsonb, p_inv uuid, p_user text default 'user')
 returns jsonb language plpgsql as $$ declare v jsonb; begin perform tests.as_user(tests.tr_k(r, p_user)); v := public.report_import_costs(tests.tr_k(r, 'company'), p_inv); perform tests.as_postgres(); return v; end $$;
-create or replace function tests.ico_err(r jsonb, p_inv uuid, p_user text default 'user') returns jsonb language plpgsql as $$ begin return tests.dst_call(r, p_user, format('select public.report_import_costs(%L, %L)', r ->> 'company', p_inv)); end $$;
 create or replace function tests.ixe(r jsonb, p_filters jsonb default '{}', p_user text default 'user')
 returns jsonb language plpgsql as $$ declare v jsonb; begin perform tests.as_user(tests.tr_k(r, p_user)); v := public.report_import_expenses(tests.tr_k(r, 'company'), p_filters); perform tests.as_postgres(); return v; end $$;
-create or replace function tests.ixe_err(r jsonb, p_filters jsonb, p_user text default 'user') returns jsonb language plpgsql as $$ begin return tests.dst_call(r, p_user, format('select public.report_import_expenses(%L, %L::jsonb)', r ->> 'company', p_filters)); end $$;
 create or replace function tests.ico_prof(r jsonb, p_filters jsonb default '{}', p_user text default 'user')
 returns jsonb language plpgsql as $$ declare v jsonb; begin perform tests.as_user(tests.tr_k(r, p_user)); v := public.report_item_profitability(tests.tr_k(r, 'company'), jsonb_build_object('from', tests.dd_today() - 60, 'to', tests.dd_today()) || p_filters); perform tests.as_postgres(); return v; end $$;
 create or replace function tests.ico_card(r jsonb, p_item uuid, p_filters jsonb default '{}', p_user text default 'user')
 returns jsonb language plpgsql as $$ declare v jsonb; begin perform tests.as_user(tests.tr_k(r, p_user)); v := public.report_item_card(tests.tr_k(r, 'company'), jsonb_build_object('item_id', p_item, 'from', tests.dd_today() - 60, 'to', tests.dd_today()) || p_filters); perform tests.as_postgres(); return v; end $$;
--- the foot of a sheet, what is not 0: «key amount, ...»; one line of it: goods, expenses, left by a claim, total, units kept, one unit
-create or replace function tests.ico_sums(v jsonb) returns text language sql immutable as $$
-  select string_agg(k || ' ' || trim_scale((v -> 'sums' ->> k)::numeric), ', ' order by o) from unnest(array['goods', 'extra', 'distributed', 'all', 'kept', 'on_the_way', 'claims_open', 'claims_accepted', 'claims_refused', 'lost', 'credit', 'returned', 'cents']) with ordinality u(k, o) where (v -> 'sums' ->> k)::numeric <> 0 $$;
-create or replace function tests.ico_line(v jsonb, p_no int) returns text language sql immutable as $$
-  select concat_ws(' ', trim_scale((l ->> 'goods')::numeric), trim_scale((l ->> 'extra')::numeric + (select coalesce(sum((s ->> 'amount')::numeric), 0) from jsonb_array_elements(l -> 'shares') s) + (l ->> 'from_lost')::numeric),
-    trim_scale((l ->> 'claimed')::numeric), trim_scale((l ->> 'total')::numeric), l ->> 'kept', coalesce(l ->> 'unit_cost', '-')) from jsonb_array_elements(v -> 'lines') l where (l ->> 'line_no')::int = p_no $$;
--- an item in the answer of item profitability: quantity, cost, late cost; the totals: cost, late cost («-»: the key is absent)
-create or replace function tests.ico_p(v jsonb, p_item uuid) returns text language sql immutable as $$ select concat_ws(' ', trim_scale((x ->> 'qty')::numeric), trim_scale((x ->> 'cost')::numeric), coalesce(trim_scale((x ->> 'late_cost')::numeric)::text, '-')) from jsonb_array_elements(v -> 'rows') x where x ->> 'key' = p_item::text $$;
-create or replace function tests.ico_pt(v jsonb) returns text language sql immutable as $$ select concat_ws(' ', trim_scale((v #>> '{totals,cost}')::numeric), coalesce(trim_scale((v #>> '{totals,late_cost}')::numeric)::text, '-')) $$;
--- the changes of value of a card: source, undo, amount on stock, average before and after; null when the key is absent
-create or replace function tests.ico_ch(v jsonb) returns text language sql immutable as $$ select string_agg(format('%s%s %s: %s -> %s', x ->> 'source_type', case when (x ->> 'undo')::boolean then ' undone' else '' end, trim_scale((x ->> 'amount')::numeric), trim_scale(round((x ->> 'avg_before')::numeric, 4)), trim_scale(round((x ->> 'avg_after')::numeric, 4))), ' | ' order by o)
-  from jsonb_array_elements(v -> 'value_changes') with ordinality u(x, o) $$;
 
 -- SHEET = LEDGER: every entry of the invoice, its notes, distributions, claims, their answers and its returns, each reversal with its original. p_v: another answer than the function's (a planted one)
 create or replace function tests.ico_broken(r jsonb, p_inv uuid, p_v jsonb default null)
@@ -66,8 +52,8 @@ begin
       v := tests.ixe(r, b || jsonb_build_object('group_by', g));
       if (v #>> '{totals,remaining}')::numeric <> (tests.dst_rep(r, b) ->> 'remaining')::numeric then return format('%s .. %s: remaining %s, not %s', z.a, z.b, v #>> '{totals,remaining}', tests.dst_rep(r, b) ->> 'remaining'); end if;
       foreach w in array array[v -> 'groups'] || case when (v #>> '{totals,count}')::int <= 200 then array[v -> 'rows'] else '{}' end loop
-        if (select row(coalesce(sum((x ->> 'amount')::numeric), 0), coalesce(sum((x ->> 'distributed')::numeric), 0), coalesce(sum((x ->> 'remaining')::numeric), 0))::text from jsonb_array_elements(w) x)
-           <> row((v #>> '{totals,amount}')::numeric, (v #>> '{totals,distributed}')::numeric, (v #>> '{totals,remaining}')::numeric)::text then return format('by %s, %s .. %s: %s against %s', g, z.a, z.b, w, v -> 'totals'); end if;
+        if (select (coalesce(sum((x ->> 'amount')::numeric), 0), coalesce(sum((x ->> 'distributed')::numeric), 0), coalesce(sum((x ->> 'remaining')::numeric), 0)) from jsonb_array_elements(w) x)
+           <> ((v #>> '{totals,amount}')::numeric, (v #>> '{totals,distributed}')::numeric, (v #>> '{totals,remaining}')::numeric) then return format('by %s, %s .. %s: %s against %s', g, z.a, z.b, w, v -> 'totals'); end if;
       end loop;
       if exists (select 1 from jsonb_array_elements(v -> 'rows') x where (x ->> 'distributed')::numeric <> (select coalesce(sum((i ->> 'amount')::numeric), 0) from jsonb_array_elements(x -> 'invoices') i)) then return 'a row and its shipments'; end if;
     end loop;
