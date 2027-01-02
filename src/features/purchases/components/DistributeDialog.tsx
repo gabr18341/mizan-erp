@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useNegativeCash } from "@/components/NegativeCash";
 import { Alert, ErrorAlert } from "@/components/ui/Alert";
@@ -303,15 +303,19 @@ export function CancelDistributionDialog({ at, row, requests, open, onClose, onA
       onDone();
     });
   }
+  /** what it used and is not cancelled with it waits to be distributed again */
+  const going = (id: string) => docs.some((d) => d.id === id && !d.paid) && too.includes(id);
+  const waiting = row.sources.filter((s) => s.hidden || !going(s.sourceId)).length;
   return (
     <ConfirmDialog open={open} tone="danger" title={t("cancelTitle", { number: row.number })} onClose={onClose} onConfirm={run} pending={pending} stall={{ message: ui.stalled }} confirmLabel={t("expenseCancel")} cancelLabel={t("back")}
       reason={{ label: t("why"), value: reason, onChange: (v) => { if (!lost) setReason(v); }, required: true, maxLength: 400, error: errors.reason }} notices={<ErrorAlert error={errors.form} refusal={errors.refusal} />}>
       {still}
       <RecordedBefore answer={earlier} />
-      <Text>{t("cancelBody", { amount: money(row.amount) })}</Text>
+      <Text testId="cancel-body">{waiting === row.sources.length ? t("cancelBody", { amount: money(row.amount) }) : t(waiting > 0 ? "cancelBodySome" : "cancelBodyAll")}</Text>
       {docs.map((d) => (d.paid ? <Text key={d.id}>{t("andExpense", { number: d.number })} {t("paidStays")}</Text>
-        : <RadioGroup key={d.id} legend={t("andExpense", { number: d.number })} name={`too-${d.id}`} value={too.includes(d.id) ? "cancel" : "keep"} disabled={lost || pending} onChange={(v) => setToo((xs) => (v === "cancel" ? [...xs.filter((x) => x !== d.id), d.id] : xs.filter((x) => x !== d.id)))}
-          options={[{ value: "keep", label: t("keepExpense") }, { value: "cancel", label: t("cancelExpense") }]} />))}
+        : <Fragment key={d.id}><RadioGroup legend={t("andExpense", { number: d.number })} name={`too-${d.id}`} value={too.includes(d.id) ? "cancel" : "keep"} disabled={lost || pending} onChange={(v) => setToo((xs) => (v === "cancel" ? [...xs.filter((x) => x !== d.id), d.id] : xs.filter((x) => x !== d.id)))}
+          options={[{ value: "keep", label: t("keepExpense") }, { value: "cancel", label: t("cancelExpense") }]} />
+          {going(d.id) ? <Text testId="then-cancelled">{t(`thenCancelled.${d.type}`, { number: d.number })}</Text> : null}</Fragment>))}
     </ConfirmDialog>
   );
 }

@@ -61,8 +61,8 @@ export type OrderDetail = OrderRow & {
   /** T013: an invoice that is not cancelled names one of its lines: its items cannot change any more */ invoiced?: boolean;
   notes: string | null; closeReason: string | null; supplierPhone: string | null; supplierActive: boolean; warehouseName: string; warehouseAddress?: string | null; warehouseActive: boolean; lines: OrderLine[] };
 
-/** What is still owed on a purchase invoice now (purchasesService.invoiceOpen), in its currency. */
-export type InvoiceOpen = { state: "known"; open: string } | { state: "none" } | { state: "unknown" };
+/** What is still owed on a purchase invoice now (purchasesService.invoiceOpen), in its currency. `debt`: the id a payment names it with, while it is among the open debts this member reads. */
+export type InvoiceOpen = { state: "known"; open: string; debt?: string } | { state: "none"; debt?: string } | { state: "unknown" };
 
 export type InvoiceStatus = "draft" | "posted" | "cancelled";
 /** `balanceDue` is frozen at the post (what went on the supplier's account that day): never what is still owed (purchasesService.invoiceOpen). */

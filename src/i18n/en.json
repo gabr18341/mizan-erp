@@ -8104,6 +8104,12 @@
       "wentToLoss": "Nothing of the shipment is kept, so the whole amount is a loss: {loss}.",
       "cancelTitle": "Cancel distribution {number}",
       "cancelBody": "Each part comes back from where it is now, and the expense ({amount}) waits to be distributed again. The cancel is dated today.",
+      "cancelBodyAll": "Each part comes back from where it is now, and nothing is left waiting to be distributed again. The cancel is dated today.",
+      "cancelBodySome": "Each part comes back from where it is now, and the expenses that are not cancelled wait to be distributed again. The cancel is dated today.",
+      "thenCancelled": {
+        "voucher": "After the distribution, voucher {number} is cancelled too, and its amount goes back to the box or bank it was paid from. If it cannot be cancelled it stays, not distributed.",
+        "purchase_expense": "After the distribution, expense bill {number} is cancelled too, and what we owe the supplier falls by its total. If it cannot be cancelled it stays, not distributed."
+      },
       "cancelledNow": "Distribution {number} is cancelled; its expense is not distributed again.",
       "why": "Reason",
       "theseGoods": "these goods",
@@ -8176,7 +8182,7 @@
       "andExpense": "And expense {number}?",
       "keepExpense": "Keep it, not distributed",
       "cancelExpense": "Cancel it too",
-      "paidStays": "It was paid: it stays.",
+      "paidStays": "It was paid: it stays. It waits to be distributed again.",
       "cancelledShort": "Distribution {number} is cancelled.",
       "expenseCancelledToo": "Expense {number} is cancelled too.",
       "expenseStays": "The distribution is cancelled, and expense {number} stays, not distributed.",
