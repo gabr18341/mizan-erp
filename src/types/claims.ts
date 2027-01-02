@@ -30,4 +30,4 @@ export type ClaimableLine = { lineId: string; itemName: string; unitId: string; 
 /** Of an import: what its line still carries of distributed expenses (SDG), and what its goods are worth. Text, as the database holds them; quantities in the base unit. */
 export type ClaimFigures = { expenseTransit: string; factor: string; /** still awaited */ baseOpen: string; /** bought */ ordered: string; /** returned or claimed before */ taken: string; /** in the invoice's currency */ net: string };
 /** Of its invoice: the rate its freight is asked at, whether its terms are CIF, and the price credits that no return or claim has taken off yet, on what is held of it still. */
-export type ClaimImport = { rate: string; cif: boolean; credit: { left: string; held: string } | null };
+export type ClaimImport = { rate: string; cif: boolean; credit: { left: string; held: string } | null; /** some of a line that has nothing left to come is still ours: that line is not among the dialog's */ kept: boolean };

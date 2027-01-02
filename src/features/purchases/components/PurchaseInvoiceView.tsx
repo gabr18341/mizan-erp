@@ -40,7 +40,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
   /** T013: what was claimed of it from the supplier */
   claims?: ClaimRow[];
   /** of an import with something still to come: what a claim with its freight asks is reckoned from it (T013 PR 5a) */
-  claimBasis?: { lines: Record<string, ClaimFigures>; credit: ClaimImport["credit"] } | null;
+  claimBasis?: { lines: Record<string, ClaimFigures>; credit: ClaimImport["credit"]; kept: boolean } | null;
   /** T013 PR 4a: the expenses distributed over it, and which of their pages he may open */
   distributions?: DistributionRow[] | null; opens?: OpensExpense; /** in the distribution window: pay a new expense from a box; type a rate */ may?: { pay: boolean; rate: boolean };
   /** who is signed in: whose unanswered requests are kept */
@@ -166,7 +166,7 @@ export async function PurchaseInvoiceView({ companyId, branch, inv, owed, can, u
         {inv.status === "draft" && can.post ? <Button icon="receipt" href={hrefWithBranch(`/${companyId}/purchases/invoices/new?draft=${inv.id}`, branch)}>{t("editDraft")}</Button> : null}
         {posted && can.returns && (!later || inv.lines.some((l) => (l.receipt?.received ?? 0) > 0)) ? <Button icon="swap" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}`, branch)}>{t("returnGoods")}</Button> : null}
         {posted && can.returns ? <Button icon="percent" href={hrefWithBranch(`/${companyId}/purchases/returns/new?invoice=${inv.id}&kind=price_credit`, branch)}>{t("creditNote")}</Button> : null}
-        {posted && later && can.returns ? <CloseRestButton companyId={companyId} userId={userId} known={Object.fromEntries(claims.map((c) => [c.requests[0], c.number]))} invoice={{ id: inv.id, currency: cur, ...(inv.importOf?.isImport ? { importOf: { rate: String(inv.exchangeRate ?? 0), cif: inv.importOf.incoterm === "CIF", credit: claimBasis?.credit ?? null } } : {}) }}
+        {posted && later && can.returns ? <CloseRestButton companyId={companyId} userId={userId} known={Object.fromEntries(claims.map((c) => [c.requests[0], c.number]))} invoice={{ id: inv.id, currency: cur, ...(inv.importOf?.isImport ? { importOf: { rate: String(inv.exchangeRate ?? 0), cif: inv.importOf.incoterm === "CIF", credit: claimBasis?.credit ?? null, kept: claimBasis?.kept ?? true } } : {}) }}
           lines={inv.lines.filter((l) => (l.receipt?.open ?? 0) > 0).map((l) => ({ lineId: l.id, itemName: l.itemName, unitId: l.unitId, unitName: l.unitName, open: l.receipt!.open, ...claimBasis?.lines[l.id] }))} /> : null}
         {/* paid from a box of the invoice's own branch; the shell stays where the person is */}
         {inv.status === "posted" && can.pay && Number(open ?? inv.balanceDue) > 0 ? <Button icon="cash" href={hrefWithBranch(`/${companyId}/purchases/payments/new?supplier=${inv.supplierId}&${AT_PARAM}=${inv.branchId}`, branch)}>{t("pay")}</Button> : null}

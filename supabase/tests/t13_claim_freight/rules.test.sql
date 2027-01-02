@@ -30,6 +30,9 @@ begin
     return next is(got, '20.00 + 0.00 = 50000.00 | 20.00 0.00 50000.00 | open f ; 1156:50000.00:0.00,1144:2500.00:0.00,1141:7500.00:0.00,1144:0.00:60000.00 ; false ; 0.00 ; amount,currency,invoice_id,invoice_number,lines', 'the claim of before: ' || q.e::text);
   end loop;
   v := tests.lat_buy(r, jsonb_build_array(tests.pin_l(x, 10, 100))); return next is(tests.clm_post(r, tests.clm_pl(v, '[[1, 2]]', '{"includes_expenses": false}')) ->> 'amount', '200.00', 'false is no question on a local purchase');
+  -- nothing arrived and all of it claimed without the freight: no goods are left for it, and it is a loss (the dialog says so: withOffLoss)
+  v := tests.frt_buy(r, jsonb_build_array(tests.pin_l(x, 10, 10))); perform tests.frt_exp(r, v, 50000); k := tests.clm_new(r, v, '[[1, 10]]');
+  return next is(tests.clx_e(k), '1156:250000.00:0.00,5113:50000.00:0.00,1144:0.00:300000.00', 'all of it lost and the freight not asked for: 50,000 to the losses');
   return next is(tests.dst_broken(r), null, 'the invariants');
 end $$;
 
@@ -54,6 +57,10 @@ begin
   h := tests.dsh_run(tests.his_new(r, '[[0, 10, 100]]', 0), '[["R",1,10],["S",0,5],["E",100,"quantity"],["B",0,10,100],["V",0]]'); n := (h #>> '{docs,0,id}')::uuid; f := tests.dst_print(r);
   return next is((tests.clm_err(r, b, 'km_u') ->> 'code', tests.clm_err(r, b, 'cash_u') ->> 'code', tests.clm_err(r, b, 'accb') ->> 'code'), ('INSUFFICIENT_PERMISSION'::text, 'INSUFFICIENT_PERMISSION'::text, 'BRANCH_OUT_OF_SCOPE'::text), 'not the storekeeper, not the cashier, not another branch''s accountant');
   return next is(tests.dst_print(r), f, 'nothing written');
+  -- the right is asked before the invoice is looked for: who may not claim learns nothing of what exists
+  foreach u in array array['km_u', 'cash_u'] loop
+    return next is((tests.clm_err(r, b || jsonb_build_object('invoice_id', gen_random_uuid()), u), tests.clm_err(r, b, u) ->> 'code'), (tests.clm_err(r, b, u), 'INSUFFICIENT_PERMISSION'::text), u || ': the same refusal for an invoice that is not there');
+  end loop;
   foreach u in array array['user', 'acc', 'accb', 'km_u', 'cash_u'] loop
     perform tests.as_user(tests.tr_k(r, u));
     o := o || format('%s %s %s, ', u, (select count(*) from public.purchase_claims where freight_amount > 0), (select count(*) from public.item_value_shifts where source_id = n)); perform tests.as_postgres();

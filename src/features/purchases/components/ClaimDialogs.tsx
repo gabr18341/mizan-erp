@@ -127,9 +127,9 @@ export function CloseRestDialog({ companyId, requests, invoice, lines: now, open
           <Checkbox label={t("withExpenses")} checked={withExpenses} disabled={lost} onChange={(e) => { setErrors(NO_PURCHASE_ERRORS); setAsked(e.target.checked); }} />
           {!asks ? null : <>
             {imported?.cif ? <Text variant="meta">{t("withCif")}</Text> : null}
-            {!withExpenses ? <Text variant="meta">{t("withOff")}</Text> : asks.carries ? <Text variant="meta">{t("withOn", { amount: money(asks.freight, invoice.currency), total: money(asks.total, invoice.currency) })}</Text> : <Alert tone="warning">{t("withNone")}</Alert>}
+            {!withExpenses ? <Text variant="meta">{t(asks.spreads ? "withOff" : "withOffLoss")}</Text> : asks.carries ? <Text variant="meta">{t("withOn", { amount: money(asks.freight, invoice.currency), total: money(asks.total, invoice.currency) })}</Text> : <Alert tone="warning">{t("withNone")}</Alert>}
           </>}
-          {withExpenses && outcome === "rejected" ? <Alert tone="warning">{t("withRefused")}</Alert> : null}
+          {asks && withExpenses && outcome === "rejected" ? <Alert tone="warning">{t(asks.spreads ? "withRefused" : "withRefusedLoss")}</Alert> : null}
         </Stack>
       ) : null}
       <RadioGroup legend={t("supplierSaid")} name="claim-outcome" value={outcome} disabled={lost} onChange={(v) => setOutcome(v as typeof outcome)}

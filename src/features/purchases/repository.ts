@@ -804,7 +804,7 @@ export const purchasesRepo = {
    * What «أغلق الباقي» needs to say what a claim with its freight asks (T013 PR 5a): of each line what it still carries of distributed expenses and what its goods are worth, and the
    * price credits not taken off yet, as private.purchase_currency_share reckons them. An import has no line tax.
    */
-  async claimBasis(companyId: string, inv: { id: string; lines: { id: string; factor: number; baseQty: number; net: number }[] }): Promise<{ lines: Record<string, ClaimFigures>; credit: ClaimImport["credit"] }> {
+  async claimBasis(companyId: string, inv: { id: string; lines: { id: string; factor: number; baseQty: number; net: number }[] }): Promise<{ lines: Record<string, ClaimFigures>; credit: ClaimImport["credit"]; kept: boolean }> {
     const db = await createServerClient(), ids = inv.lines.map((l) => l.id);
     const [costs, state, credits, back] = await Promise.all([
       db.from("purchase_line_costs").select("line_id,expense_transit::text").eq("company_id", companyId).in("line_id", ids),
@@ -820,15 +820,16 @@ export const purchasesRepo = {
     const taken = (id: string) => millionths(openOf.get(id)?.short_qty) + (back.data ?? []).filter((b) => b.original_line_id === id).reduce((a, b) => a + millionths(b.base_qty), BigInt(0));
     const lines = Object.fromEntries(inv.lines.filter((l) => costOf.has(l.id) && openOf.has(l.id)).map((l): [string, ClaimFigures] => [l.id, { expenseTransit: String(costOf.get(l.id)), factor: String(l.factor), baseOpen: String(openOf.get(l.id)!.open_qty),
       ordered: String(l.baseQty), taken: unitsToFixed(taken(l.id), 6), net: String(l.net) }]));
+    const kept = inv.lines.some((l) => openOf.has(l.id) && millionths(openOf.get(l.id)?.open_qty) === BigInt(0) && millionths(l.baseQty) > taken(l.id));
     const given = (credits.data ?? []).reduce((a, c) => a + piastres(c.subtotal) + piastres(c.tax_total), BigInt(0));
-    if (given === BigInt(0)) return { lines, credit: null };
+    if (given === BigInt(0)) return { lines, credit: null, kept };
     const claims = await db.from("purchase_claims").select("goods_amount").eq("company_id", companyId).eq("invoice_id", inv.id).neq("status", "cancelled");
     if (claims.error) readFailed("purchase claims", claims.error);
     // what was taken, at its first value and as it was netted: the difference is what the credits have been taken off by already
     const first = inv.lines.reduce((a, l) => a + roundDiv(piastres(l.net) * taken(l.id), millionths(l.baseQty)), BigInt(0));
     const netted = [...(back.data ?? []).map((b) => b.net), ...(claims.data ?? []).map((c) => c.goods_amount)].reduce<bigint>((a, v) => a + piastres(v), BigInt(0));
     const left = given - (first - netted), held = inv.lines.reduce((a, l) => a + piastres(l.net), BigInt(0)) - first;
-    return { lines, credit: { left: unitsToFixed(left > BigInt(0) ? left : BigInt(0), 2), held: unitsToFixed(held, 2) } };
+    return { lines, credit: { left: unitsToFixed(left > BigInt(0) ? left : BigInt(0), 2), held: unitsToFixed(held, 2) }, kept };
   },
   /**
    * What a purchase received by notes brought in, line by line and batch by batch, less what went back of it (base quantities): a return names the batch it takes, and

@@ -290,7 +290,7 @@ describe("a claim on an import, with its freight", () => {
   beforeEach(() => { tab.clear(); page.known = {}; act.send.mockReset(); act.success.mockReset(); act.warning.mockReset(); (globalThis as { driven?: boolean }).driven = true; return () => { (globalThis as { driven?: boolean }).driven = false; }; });
   const c = ar.purchases.claims, box = c.withExpenses, qtyOf = c.qtyOf.replace("{item}", "سكر");
   const line = (expenseTransit: string, open = 5) => ({ lineId: "A", itemName: "سكر", unitId: "u", unitName: "كيلو", open, expenseTransit, factor: "1", baseOpen: String(open), ordered: "100", taken: "0", net: "1000.00" });
-  const importOf = { rate: "2500", cif: true, credit: null };
+  const importOf = { rate: "2500", cif: true, credit: null, kept: false };
   const at = (over: object = {}) => ({ companyId: "c", invoice: { id: "inv", currency: "USD" as const, importOf: { ...importOf, ...over } }, onClose: () => {}, onDone: () => {} });
   const texts = (f: ReturnType<typeof driveForm>) => f.elements().map((e) => e.props.children).filter((x): x is string => typeof x === "string").map((x) => x.replace(/[\u2066-\u2069\u200e\u200f]/g, ""));
   const ticked = (f: ReturnType<typeof driveForm>) => f.elements().find((e) => e.props.label === box)?.props as { checked: boolean; disabled: boolean } | undefined;
@@ -349,6 +349,21 @@ describe("a claim on an import, with its freight", () => {
     act.send.mockResolvedValueOnce(ok({ id: "k", number: "CLM-1", replayed: true }));
     await f.submit();
     expect(act.send.mock.calls[0][0]).toEqual(body);
+  });
+  it("with no goods left to spread it over, the freight is said to be a loss, the box empty or «رفض» chosen; with some left, spread; by the lines of today", () => {
+    const whole = (ordered: string) => ({ ...line("50000.00", 10), ordered });
+    const refuse = (g: ReturnType<typeof driveForm>) => (g.elements().find((e) => "legend" in e.props)!.props.onChange as (v: string) => void)("rejected");
+    const says = (f: ReturnType<typeof driveForm>, ...keys: (keyof typeof c)[]) => expect((["withOff", "withOffLoss", "withRefused", "withRefusedLoss"] as const).filter((k) => texts(f).includes(c[k]))).toEqual(keys);
+    const f = driveForm(<CloseRestDialog {...at({ cif: false })} lines={[whole("10")]} open />);
+    says(f, "withOffLoss");
+    f.change(qtyOf, "9"); says(f, "withOff"); // one is awaited still
+    f.change(qtyOf, "10"); says(f, "withOffLoss");
+    refuse(f); tick(f, true); says(f, "withRefusedLoss");
+    f.reprops({ open: false }); f.reprops({ lines: [whole("12")] }); f.reprops({ open: true }); // two arrived meanwhile: what was typed stays, the sentence follows
+    expect(f.value(qtyOf)).toBe("10"); says(f, "withRefused");
+    tick(f, false); says(f, "withOff");
+    const other = driveForm(<CloseRestDialog {...at({ cif: false, kept: true })} lines={[whole("10")]} open />); // another item of the invoice arrived whole: its line is not in the dialog
+    says(other, "withOff"); refuse(other); tick(other, true); says(other, "withRefused");
   });
   it("«رفض» here: the freight is lost with it, and how to spread it instead; in the answer's dialog, what can still be done", () => {
     const f = driveForm(<CloseRestDialog {...at()} lines={[line("55600.00")]} open />);

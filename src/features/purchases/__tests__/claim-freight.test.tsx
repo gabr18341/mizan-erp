@@ -39,29 +39,47 @@ const find = (n: ReactNode | object, has: string): Record<string, unknown> | nul
 
 describe("what a claim with its freight asks, to the cent of the database (the worked examples of pgTAP t13_claim_freight)", () => {
   const line = (over: Partial<ClaimableLine>): ClaimableLine => ({ lineId: "A", itemName: "A", unitId: "u", unitName: "u", open: 1, factor: "1", ...over });
-  const rate = { rate: "2500", cif: true, credit: null };
+  const rate = { rate: "2500", cif: true, credit: null, kept: true };
   it("example 2: two of B, 80.00 and 74,720 pounds", () => {
-    expect(claimAsks([line({ open: 2, baseOpen: "2", ordered: "50", taken: "0", net: "2000.00", expenseTransit: "74720.00" })], { A: "2" }, rate)).toEqual({ freight: "29.89", total: "109.89", carries: true });
+    expect(claimAsks([line({ open: 2, baseOpen: "2", ordered: "50", taken: "0", net: "2000.00", expenseTransit: "74720.00" })], { A: "2" }, rate)).toEqual({ freight: "29.89", total: "109.89", carries: true, spreads: true });
   });
   it("2c: everything", () => {
     const l = (lineId: string, n: string, net: string, e: string) => line({ lineId, open: Number(n), baseOpen: n, ordered: n, taken: "0", net, expenseTransit: e });
-    expect(claimAsks([l("A", "100", "1000.00", "893333.33"), l("B", "50", "2000.00", "1786666.67")], { A: "100", B: "50" }, rate)).toEqual({ freight: "1072.00", total: "4072.00", carries: true });
+    expect(claimAsks([l("A", "100", "1000.00", "893333.33"), l("B", "50", "2000.00", "1786666.67")], { A: "100", B: "50" }, rate)).toEqual({ freight: "1072.00", total: "4072.00", carries: true, spreads: true });
   });
   it("after a price credit of 7.77 at 2,500.55", () => {
-    expect(claimAsks([line({ open: 10, baseOpen: "10", ordered: "10", taken: "0", net: "100.00", expenseTransit: "100000.01" })], { A: "3" }, { rate: "2500.55", cif: true, credit: { left: "7.77", held: "100.00" } })).toEqual({ freight: "12.00", total: "39.67", carries: true });
+    expect(claimAsks([line({ open: 10, baseOpen: "10", ordered: "10", taken: "0", net: "100.00", expenseTransit: "100000.01" })], { A: "3" }, { rate: "2500.55", cif: true, credit: { left: "7.77", held: "100.00" }, kept: true })).toEqual({ freight: "12.00", total: "39.67", carries: true, spreads: true });
   });
   it("the second of three that cost 90.80", () => {
-    expect(claimAsks([line({ open: 2, baseOpen: "2", ordered: "3", taken: "1", net: "90.80", expenseTransit: "1274.97" })], { A: "1" }, rate)).toEqual({ freight: "0.25", total: "30.51", carries: true });
+    expect(claimAsks([line({ open: 2, baseOpen: "2", ordered: "3", taken: "1", net: "90.80", expenseTransit: "1274.97" })], { A: "1" }, rate)).toEqual({ freight: "0.25", total: "30.51", carries: true, spreads: true });
   });
   it("cartons of twelve: by the pieces, not by the carton's rounded part", () => {
-    expect(claimAsks([line({ open: 0.583333, baseOpen: "7", factor: "12", ordered: "12", taken: "5", net: "120.00", expenseTransit: "70000.00" })], { A: "0.5" }, rate)).toEqual({ freight: "24.00", total: "84.00", carries: true });
+    expect(claimAsks([line({ open: 0.583333, baseOpen: "7", factor: "12", ordered: "12", taken: "5", net: "120.00", expenseTransit: "70000.00" })], { A: "0.5" }, rate)).toEqual({ freight: "24.00", total: "84.00", carries: true, spreads: true });
   });
   it("freight alone, and four pounds of it that are no cent; a line without its costs counts 0; nothing typed asks nothing", () => {
     const free = (e: string) => [line({ open: 10, baseOpen: "10", ordered: "10", taken: "0", net: "0.00", expenseTransit: e }), line({ lineId: "B", open: 3 })];
-    expect(claimAsks(free("25000.00"), { A: "4", B: "1" }, rate)).toEqual({ freight: "4.00", total: "4.00", carries: true });
-    expect(claimAsks(free("10.00"), { A: "4" }, rate)).toEqual({ freight: "0.00", total: "0.00", carries: true });
-    expect(claimAsks(free("10.00"), { B: "1" }, rate)).toEqual({ freight: "0.00", total: "0.00", carries: false });
-    expect(claimAsks(free("10.00"), { A: "x" }, rate)).toEqual({ freight: "0.00", total: "0.00", carries: true });
+    expect(claimAsks(free("25000.00"), { A: "4", B: "1" }, rate)).toEqual({ freight: "4.00", total: "4.00", carries: true, spreads: true });
+    expect(claimAsks(free("10.00"), { A: "4" }, rate)).toEqual({ freight: "0.00", total: "0.00", carries: true, spreads: true });
+    expect(claimAsks(free("10.00"), { B: "1" }, rate)).toEqual({ freight: "0.00", total: "0.00", carries: false, spreads: true });
+    expect(claimAsks(free("10.00"), { A: "x" }, rate)).toEqual({ freight: "0.00", total: "0.00", carries: true, spreads: true });
+  });
+});
+
+describe("whether the freight of what is lost has goods to go to, as purchase_claim_post decides it", () => {
+  const line = (lineId: string, open: string, ordered: string, taken: string, factor = "1"): ClaimableLine => ({ lineId, itemName: lineId, unitId: "u", unitName: "u", open: Number(open) / Number(factor), factor, baseOpen: open, ordered, taken, net: "100.00", expenseTransit: "50000.00" });
+  const spreads = (lines: ClaimableLine[], asked: Record<string, string>, kept = false) => claimAsks(lines, asked, { rate: "2500", cif: false, credit: null, kept }).spreads;
+  it("nothing arrived and all of it claimed: a loss; also what was returned or claimed before counts for nothing", () => {
+    expect(spreads([line("A", "10", "10", "0")], { A: "10" })).toBe(false);
+    expect(spreads([line("A", "4", "10", "6")], { A: "4" })).toBe(false);
+    expect(spreads([line("A", "24", "24", "0", "12"), line("B", "3", "3", "0")], { A: "2", B: "3" })).toBe(false);
+  });
+  it("some arrived, some is awaited still, another line is kept, or nothing is typed: it is spread", () => {
+    expect(spreads([line("A", "4", "10", "0")], { A: "4" })).toBe(true);
+    expect(spreads([line("A", "10", "10", "0")], { A: "9" })).toBe(true);
+    expect(spreads([line("A", "10", "10", "0"), line("B", "3", "3", "0")], { A: "10" })).toBe(true);
+    expect(spreads([line("A", "10", "10", "0")], { A: "10" }, true)).toBe(true);
+    expect(spreads([line("A", "10", "10", "0")], { A: "" })).toBe(true);
+    expect(spreads([{ lineId: "A", itemName: "A", unitId: "u", unitName: "u", open: 10 }], { A: "10" })).toBe(true); // its figures are not known: no word of a loss
   });
 });
 
@@ -74,7 +92,15 @@ describe("the page reads what the claim is reckoned from", () => {
     }).client;
     // ten for 100.00: three taken, worth 30.00 at first and 27.00 as they were netted: 3 of the 10 are off already, on 70.00 still held
     expect(await purchasesService.claimBasis("c", { id: "i", lines: [{ id: "l1", factor: 1, baseQty: 10, net: 100 }] }))
-      .toEqual({ lines: { l1: { expenseTransit: "55600.00", factor: "1", baseOpen: "3", ordered: "10", taken: "3.000000", net: "100" } }, credit: { left: "7.00", held: "70.00" } });
+      .toEqual({ lines: { l1: { expenseTransit: "55600.00", factor: "1", baseOpen: "3", ordered: "10", taken: "3.000000", net: "100" } }, credit: { left: "7.00", held: "70.00" }, kept: false });
+  });
+  it("and whether a line with nothing left to come is still ours: that line is not among the dialog's", async () => {
+    const read = async (short: number, back: number) => {
+      at.client = restDouble({ purchase_line_costs: [], purchase_returns: [], purchase_claims: [], purchase_return_lines: back ? [{ company_id: "c", original_line_id: "l2", base_qty: back, net: 1 }] : [],
+        purchase_line_receipts: [{ company_id: "c", invoice_id: "i", line_id: "l1", open_qty: "3", short_qty: 0 }, { company_id: "c", invoice_id: "i", line_id: "l2", open_qty: "0", short_qty: short }] }).client;
+      return (await purchasesService.claimBasis("c", { id: "i", lines: [{ id: "l1", factor: 1, baseQty: 10, net: 100 }, { id: "l2", factor: 1, baseQty: 5, net: 100 }] })).kept;
+    };
+    expect([await read(0, 0), await read(2, 2), await read(5, 0), await read(2, 3)]).toEqual([true, true, false, false]); // arrived whole; one of it left; all claimed; the rest returned
   });
 });
 
