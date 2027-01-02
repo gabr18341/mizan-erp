@@ -7245,6 +7245,8 @@
       "cancelled": "Cancelled",
       "claim": "Claim",
       "claimCreditOf": "Credit note for claim {number}",
+      "goodsValue": "Value of the goods",
+      "freightValue": "Freight and expenses",
       "claimCreditCancelled": "Cancelled: the claim settlement that made it was cancelled.",
       "claimCreditUndo": "It is cancelled by cancelling the settlement on the claim’s page.",
       "onlyArrived": "Only what arrived can go back, from its batch. What did not arrive is closed with a claim on the invoice’s page.",
@@ -7831,6 +7833,10 @@
       "amount": "Amount",
       "tax": "Tax",
       "plusTax": "plus tax {tax}",
+      "freightPart": "Of it freight and expenses",
+      "freightRate": "at the invoice’s rate",
+      "freightLine": "Freight and expenses of the missing quantity",
+      "freightOf": "Of it freight",
       "open": "Open",
       "status": "Status",
       "actions": "Action",
@@ -7850,6 +7856,14 @@
         "missing": "Missing",
         "damaged": "Damaged"
       },
+      "withExpenses": "The claim includes the freight and expenses",
+      "withCif": "The invoice’s terms are CIF: the freight is the supplier’s.",
+      "withOn": "On top of the price of the goods he is asked for {amount}: the freight and expenses of the missing quantity, at the invoice’s rate. {total} in all.",
+      "withOff": "The freight and expenses of what is missing are spread over the goods that arrived.",
+      "withOffLoss": "No goods of this invoice are left to spread the freight over, so the freight and expenses of what is missing are recorded as a loss.",
+      "withNone": "No expense has been distributed on these goods yet. Distribute the shipment’s expenses first: what is distributed after the claim does not enter it.",
+      "withRefused": "The whole amount is recorded as a loss, the freight too. To spread the freight over what arrived instead, clear the box.",
+      "withRefusedLoss": "The whole amount is recorded as a loss, the freight too. Clearing the box does not change that: no goods of this invoice are left to spread the freight over.",
       "answers": "The supplier’s answer",
       "noAnswer": "No answer from the supplier yet.",
       "nothingToAnswer": "No amount of this claim awaits an answer.",
@@ -7882,6 +7896,11 @@
         "accepted": "Claim {number} was recorded, and the supplier accepted it.",
         "rejected": "Claim {number} was recorded, and the supplier refused it."
       },
+      "postedWith": {
+        "open": "Claim {number} was recorded: {amount}, of it {freight} freight and expenses.",
+        "accepted": "Claim {number} was recorded: {amount}, of it {freight} freight and expenses. The supplier accepted it.",
+        "rejected": "Claim {number} was recorded: {amount}, of it {freight} freight and expenses. The supplier refused it."
+      },
       "orderStillOpen": "Purchase order {number} still awaits this quantity. Close it if it is not coming.",
       "openOrder": "Open the order",
       "settle": "Record his answer",
@@ -7891,6 +7910,8 @@
       "amountBeforeTax": "Amount before tax ({currency})",
       "openHint": "{open} is open. For a part, write its amount; the rest stays open.",
       "openHintTax": "{open} is open, plus tax {tax}. For a part, write its amount: its tax follows, and the rest stays open.",
+      "openFreight": "{freight} of it is freight and expenses. A part is shared in proportion.",
+      "openFreightRefused": "The whole amount is recorded as a loss, the freight too. To spread the freight over what arrived: cancel the claim, then record it without the freight.",
       "settled": {
         "accepted": "The supplier’s acceptance of claim {number} was recorded.",
         "rejected": "The supplier’s refusal of claim {number} was recorded."
@@ -7970,6 +7991,11 @@
         },
         "claim_id": {
           "not_open": "This claim is closed."
+        },
+        "includes_expenses": {
+          "import_only": "Only the claim of an import invoice can include the freight and expenses.",
+          "invalid": "Not a valid value.",
+          "unknown": "This feature is not ready on the server yet. Try again in a while."
         },
         "outcome": {
           "invalid": "Choose what the supplier said."
@@ -9678,6 +9704,7 @@
       "outcome": "Supplier’s answer",
       "credit_note": "Credit note",
       "amount_before_tax": "Amount before tax",
+      "freight": "Of it freight and expenses",
       "expenses": "Expenses",
       "replaces": "Replaces",
       "tax": "Tax"

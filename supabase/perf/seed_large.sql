@@ -33,6 +33,7 @@
 --   3g. Import expenses (T013 PR 4a): 1,000 over the last 60 days, and two purchases of 200 lines received in half, one untouched and one with a distribution of five expenses that
 --      stands, for its cancel (perf.k import_purchase, standing_distribution; the five free expenses are perf.import_expense).
 --      And 300 suppliers' bills for such expenses, unpaid, one of them named by a payment (T013 PR 4b; perf.k import_account, bill_supplier, bill_line).
+--   3h. An import in dollars of 200 lines received in half, with an expense distributed over it, for a claim with its freight (T013 PR 5a; perf.k claim_import).
 --   3d. The log's moments (T014-5): the template documents are written in a few long transactions, so thousands of them share one now(). In production every
 --      call is a transaction of its own; here every 12 rows become one, 25 seconds apart, going back from the day's moment.
 --   4. VACUUM ANALYZE.
@@ -681,6 +682,29 @@ begin
   insert into perf.k select 'bill_line', l.id from public.journal_lines l where l.company_id = c and l.entry_id = (r ->> 'entry_id')::uuid and l.party_type = 'supplier';
   perform set_config('request.jwt.claims', '', false);
   insert into perf.log (step, took) values ('import expenses', clock_timestamp() - t0);
+end $$;
+
+-- ======================================================================= 3h. an import whose lost goods are claimed with their freight (T013 PR 5a)
+do $$
+declare
+  c uuid := perf.k('company'); t0 timestamptz := clock_timestamp(); w uuid := perf.k('main_wh'); ln jsonb; r jsonb; v uuid; s uuid; d date := (now() at time zone 'Africa/Khartoum')::date - 5;
+begin
+  perform perf.as_('owner');
+  select x.id into s from public.suppliers x where x.company_id = c and x.currency = 'USD' order by x.code limit 1;
+  select jsonb_agg(jsonb_build_object('item_id', x.id, 'qty', 10, 'unit_cost', round(x.price * 0.0003 + 1, 2)) order by x.n) into ln
+    from perf.item x where x.n in (select 1 + (43 + j * 13) % (select count(*) from perf.item) from generate_series(1, 200) j);
+  v := (public.purchase_invoice_save_draft(c, jsonb_build_object('warehouse_id', w, 'supplier_id', s, 'invoice_date', d, 'supplier_invoice_no', 'CIF-1', 'exchange_rate', 2500, 'receipt_mode', 'later', 'lines', ln)) ->> 'id')::uuid;
+  perform public.purchase_invoice_post(c, v, gen_random_uuid());
+  perform public.purchase_import_set(c, v, '{"is_import": true, "incoterm": "CIF"}');
+  perform public.receipt_note_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', v, 'warehouse_id', w, 'note_date', d, 'lines', (
+    select jsonb_agg(jsonb_build_object('invoice_line_id', x.line_id, 'qty', 5)) from public.purchase_line_receipts x where x.company_id = c and x.invoice_id = v)));
+  r := public.import_expense_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'account_id', perf.k('import_account'), 'currency', 'SDG', 'amount', 500000,
+    'payee', jsonb_build_object('type', 'supplier', 'supplier_id', perf.k('bill_supplier'), 'branch_id', perf.k('main_branch'))));
+  perform public.expense_distribution_post(c, jsonb_build_object('request_id', gen_random_uuid(), 'invoice_id', v, 'sources', jsonb_build_array(jsonb_build_object('basis', 'quantity', 'journal_line_id',
+    (select l.id from public.journal_lines l where l.company_id = c and l.entry_id = (r ->> 'entry_id')::uuid and l.account_id = perf.k('import_account'))))));
+  insert into perf.k values ('claim_import', v);
+  perform set_config('request.jwt.claims', '', false);
+  insert into perf.log (step, took) values ('a claim with its freight', clock_timestamp() - t0);
 end $$;
 
 -- ======================================================================= 4. statistics

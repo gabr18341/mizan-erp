@@ -151,6 +151,8 @@
 #      the cancel of the invoice, and beside a goods return of ANOTHER invoice of the branch, both orders, four times: the sequences PRT, journal, CLM are taken in one order;
 #      (f) the cancel of a settlement beside a cash refund of its credit note, both orders: never both; (g) a claim beside a sale of the last units that arrived, both orders;
 #      (h) goods returned beside the reversal of their receipt note, both orders. Every case: 1144 = the lines, 1156 = the open claims, stock = ledger, no deadlock.
+#      (T013 PR 5a, run after 43e, whose expenses they use) on an import: (i) a claim with its freight beside a distribution on the same shipment, both orders: it asks for what was there
+#      before it; (j) beside the cancel of the distribution it asks for, both orders: one wins, or it goes without that freight; (k) one request twice, accepted.
 #  42. (20270202000005) the first documents of a new year from two tills at one moment: the year is made once, both are posted.
 #  43. (T013 PR 4a) import expenses distributed over a shipment: (a) one expense on two shipments at once, whole and in parts, one request id twice, two expenses of one account; (b) a
 #      distribution beside the reversal of its expense, both orders; (c) beside a receipt note, a claim, the cancel of the invoice, a sale; (d) one cancelled twice, an edit beside a
@@ -3488,6 +3490,32 @@ aj_two "$TO" "$(ed_e $V $E:30)" "$TO" "public.fiscal_period_close('$TC', '$FP')"
 rn_run "public.fiscal_period_reopen('$TC', '$FP', 'سبب')" >/dev/null || fail "43e reopen"
 aj_two "$TO" "public.fiscal_period_close('$TC', '$FP')" "$TO" "$(ed_e $V $E)"; tr_one_wins "period_closed\|PERIOD_CLOSED" "43e close first"; [ $r1 -eq 0 ] || fail "43e: the close goes"
 rn_run "public.fiscal_period_reopen('$TC', '$FP', 'سبب')" >/dev/null || fail "43e reopen 2"; ed_ties "43e"
+# 41i. (T013 PR 5a) a claim that asks for the freight too, beside a distribution on the same shipment. Every expense is committed before its pair starts: one made and distributed in one
+# transaction takes the journal's number before the invoice, and that deadlocks by the test's own fault.
+"${P[@]}" -c "insert into public.exchange_rates (company_id, currency, rate, effective_at) select company, 'USD', 2500, now() - interval '2 minutes' from public.zz_tr" >/dev/null || fail "41i rate"
+SUP41=$PI_SUP
+PI_SUP=$(rn_run "public.supplier_upsert('$TC', '{\"name\":\"مورد الاستيراد\",\"currency\":\"USD\"}'::jsonb) ->> 'id'" | grep -E '^[0-9a-f-]{36}$') || fail "41i supplier"
+cf_buy() { local v; v=$(lt_buy "$@") && rn_run "public.purchase_import_set('$TC', '$v', '{\"is_import\": true, \"incoterm\": \"CIF\"}'::jsonb)" >/dev/null && echo "$v"; }
+cf_e() { cl_e "$@" | sed "s/'outcome'/'includes_expenses',true,'outcome'/"; }   # cl_e, with the freight
+cf_state() { "${P[@]}" -c "select coalesce(string_agg(status || ' ' || freight_amount, ',' order by created_at), '-') from public.purchase_claims where invoice_id = '$1'"; }
+for o in claim distribution; do
+  V=$(cf_buy 27 10) || fail "41i purchase"; E=$(ed_exp 5121 50000) || fail "41i expense"; E2=$(ed_exp 5122 25000) || fail "41i expense 2"; ed_new $V $E >/dev/null || fail "41i distribution"
+  if [ $o = claim ]; then aj_two "$TO" "$(cf_e $V 4)" "$TO" "$(ed_e $V $E2)"; else aj_two "$TO" "$(ed_e $V $E2)" "$TO" "$(cf_e $V 4)"; fi
+  both_go "41i $o first"; [ "$(cf_state $V)" = "open $([ $o = claim ] && echo 8.00 || echo 12.00)" ] || fail "41i $o first: the claim asks for what was distributed before it ($(cf_state $V))"; ed_ties "41i $o"
+done
+# 41j. beside the cancel of the distribution it asks for
+for o in claim cancel; do
+  V=$(cf_buy 27 10) || fail "41j purchase"; E=$(ed_exp 5121 50000) || fail "41j expense"; D=$(ed_new $V $E) || fail "41j distribution"
+  if [ $o = claim ]; then aj_two "$TO" "$(cf_e $V 4)" "$TO" "$(ed_cancel_e $D)"; tr_one_wins has_claims "41j claim first"; [ $r1 -eq 0 ] || fail "41j: the first wins"
+  else aj_two "$TO" "$(ed_cancel_e $D)" "$TO" "$(cf_e $V 4)"; both_go "41j cancel first"; fi
+  [ "$(cf_state $V)" = "open $([ $o = claim ] && echo 8.00 || echo 0.00)" ] || fail "41j $o first ($(cf_state $V))"; ed_ties "41j $o"
+done
+# 41k. one request twice, accepted
+V=$(cf_buy 27 10) || fail "41k purchase"; E=$(ed_exp 5121 50000) || fail "41k expense"; ed_new $V $E >/dev/null || fail "41k distribution"; RQ=$(uuid)
+aj_two "$TO" "$(cf_e $V 4 $RQ accepted)" "$TO" "$(cf_e $V 4 $RQ accepted)"; both_go "41k twice"
+[ "$(cf_state $V)" = "settled 8.00" ] && grep -q '"replayed": true' "$T/t2.out" || fail "41k: one request, one claim ($(cf_state $V))"; ed_ties "41k"
+PI_SUP=$SUP41
+echo "ok - 41i-k: a claim with its freight beside a distribution on the same shipment (it asks for what was there before it), beside the cancel of the distribution it asks for (held, or gone without that freight), one request twice: no deadlock, 1144, 1156 and the stock are what they should be"
 # 43f. eight sessions at once on three shipments of two items and twelve expenses: distributions of one to three expenses, edits, cancels, reversals, notes and their reversals, claims and their
 # cancels, goods returns, price credits, sales. A refusal is right; a deadlock, a waiting too long or any other error is not.
 V=$(lt_buy 28 400) || fail "43f purchase"; V2=$(lt_buy 29 400) || fail "43f purchase 2"; V3=$(lt_buy 28 300) || fail "43f purchase 3"

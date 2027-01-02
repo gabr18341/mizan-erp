@@ -16,7 +16,7 @@ begin
   g := (select w2.id from public.purchase_invoice_lines w2 where w2.invoice_id = w); b := tests.clm_pl(v, '[[1, 1]]'); f := tests.clm_print(r);
   for q in select * from (values
       ('null', 'VALIDATION_FAILED claim/invalid', 'no claim'),
-      ((b - 'request_id' - 'invoice_id' || '{"includes_expenses": true, "freight": 5}')::text, 'VALIDATION_FAILED freight/unknown includes_expenses/unknown request_id/required invoice_id/required', 'unknown keys, the carriage''s own among them; what is required'),
+      ((b - 'request_id' - 'invoice_id' || '{"includes_expenses": true, "freight": 5}')::text, 'VALIDATION_FAILED freight/unknown request_id/required invoice_id/required', 'unknown keys, the carriage''s own among them; what is required'),
       ((b || '{"lines": [], "outcome": "yes", "notes": 5}')::text, 'VALIDATION_FAILED notes/invalid outcome/invalid lines/invalid', 'ref 38: no line'),
       ((b || jsonb_build_object('lines', (select jsonb_agg(b -> 'lines' -> 0) from generate_series(1, 201)), 'notes', repeat('س', 401), 'supplier_ref', 'x'))::text, 'VALIDATION_FAILED notes/too_long supplier_ref/not_allowed lines/too_many_lines', 'too many, too long; a reference without an answer'),
       ((b || jsonb_build_object('invoice_id', gen_random_uuid()))::text, 'NOT_FOUND', 'no such invoice'),

@@ -11,8 +11,8 @@ import type { Database, Json } from "@/types/database";
 import { identityTerm } from "@/lib/search/identity-term";
 import { PURCHASE_INVOICES_EXPORT_CAP, SUPPLIERS_EXPORT_CAP } from "./export";
 import { partyShown } from "@/types/party";
-import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
-import type { ClaimDetail, ClaimLine, ClaimList, ClaimRow, ClaimSettlement } from "@/types/claims";
+import { parseUnits, roundDiv, unitsToFixed } from "@/lib/money/decimal-text";
+import type { ClaimDetail, ClaimFigures, ClaimImport, ClaimLine, ClaimList, ClaimRow, ClaimSettlement } from "@/types/claims";
 import { carried } from "@/lib/purchases/distribute";
 import type { ExpenseBill, ExpenseDoc, NewExpenseForm } from "@/types/import-expense";
 import type { Basis, DistributionRow, DistributionSource, EntryDistributions, OpenExpense, ShareLine, SourceBasis, UnallocatedReport } from "@/types/distributions";
@@ -44,6 +44,8 @@ async function call(run: (db: Db) => PromiseLike<Rpc>): Promise<ActionResult<Jso
 
 const uniq = <T,>(xs: (T | null | undefined)[]) => [...new Set(xs.filter((x): x is T => x !== null && x !== undefined))];
 const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+/** a figure in piastres; a quantity in millionths */
+const piastres = (v: unknown) => parseUnits(String(v ?? 0), 2) ?? BigInt(0), millionths = (v: unknown) => parseUnits(String(v ?? 0), 6) ?? BigInt(0);
 
 /** Names of the items, units, suppliers, warehouses and boxes a list names (one read per kind, no embedding: several FKs reach items). */
 async function itemsOf(db: Db, companyId: string, ids: string[]): Promise<Map<string, ItemRef>> {
@@ -217,9 +219,9 @@ async function paymentsOf(db: Db, companyId: string, entryIds: string[]): Promis
 
 /** the claims one page shows */
 const CLAIMS_SHOWN = 200;
-const CLAIM_COLUMNS = "id,number,status,branch_id,supplier_id,invoice_id,claim_date,currency,goods_amount,freight_amount,tax_amount,open_amount,open_tax,party_snapshot,client_request_id,cancel_request_id";
+const CLAIM_COLUMNS = "id,number,status,branch_id,supplier_id,invoice_id,claim_date,currency,goods_amount,freight_amount,tax_amount,open_amount,open_freight,open_tax,party_snapshot,client_request_id,cancel_request_id";
 type ClaimData = { client_request_id: string; cancel_request_id: string | null; id: string; number: string; status: string; branch_id: string; supplier_id: string; invoice_id: string; claim_date: string; currency: string; goods_amount: number; freight_amount: number;
-  tax_amount: number; open_amount: number; open_tax: number; party_snapshot: Json | null };
+  tax_amount: number; open_amount: number; open_freight: number; open_tax: number; party_snapshot: Json | null };
 async function claimRows(db: Db, companyId: string, rows: ClaimData[]): Promise<ClaimRow[]> {
   if (rows.length === 0) return [];
   const [sup, inv, last] = await Promise.all([
@@ -234,7 +236,7 @@ async function claimRows(db: Db, companyId: string, rows: ClaimData[]): Promise<
   return rows.map((r) => ({
     id: r.id, number: r.number, status: r.status as ClaimRow["status"], branchId: r.branch_id, supplierId: r.supplier_id, supplierName: docSupplier(r.party_snapshot, sup.get(r.supplier_id)).supplierName,
     invoiceId: r.invoice_id, invoiceNumber: numberOf.get(r.invoice_id) ?? null, date: r.claim_date, currency: r.currency as Currency, amount: Number((n(r.goods_amount) + n(r.freight_amount)).toFixed(2)),
-    tax: n(r.tax_amount), open: n(r.open_amount), openTax: n(r.open_tax), lastSettlement: lastOf.get(r.id) ?? null,
+    tax: n(r.tax_amount), open: n(r.open_amount), openTax: n(r.open_tax), freight: n(r.freight_amount), openFreight: n(r.open_freight), lastSettlement: lastOf.get(r.id) ?? null,
     requests: uniq([r.client_request_id, r.cancel_request_id, ...(last.data ?? []).filter((x) => x.claim_id === r.id).flatMap((x) => [x.client_request_id, x.cancel_request_id])]),
   }));
 }
@@ -591,7 +593,7 @@ export const purchasesRepo = {
       id: d.id, number: d.number, kind: d.kind as ReturnRow["kind"], cancelled: d.status === "cancelled", claim: claimOf, supplierId: d.supplier_id, ...docSupplier(d.party_snapshot, sup.get(d.supplier_id)),
       originalInvoiceId: d.original_invoice_id, originalNumber: (inv.data as { number: string | null } | null)?.number ?? null, returnDate: d.return_date,
       currency: d.currency as Currency, total: n(d.total), supplierRef: d.supplier_ref, notes: d.notes, warehouseName: d.warehouse_id ? wh.get(d.warehouse_id)?.name ?? null : null,
-      branchId: d.branch_id, subtotal: n(d.subtotal), discountTotal: n(d.discount_total), taxTotal: n(d.tax_total), inventoryAmount: n(d.inventory_amount), cogsAmount: n(d.cogs_amount),
+      branchId: d.branch_id, subtotal: n(d.subtotal), freightAmount: n(d.freight_amount), discountTotal: n(d.discount_total), taxTotal: n(d.tax_total), inventoryAmount: n(d.inventory_amount), cogsAmount: n(d.cogs_amount),
       lines: ls.map((l) => ({ lineNo: l.line_no, itemName: items.get(l.item_id)?.name ?? "", unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), unitCost: n(l.unit_cost),
         taxAmount: n(l.tax_amount), lineTotal: n(l.line_total), batchNo: l.batch_id ? batches.get(l.batch_id) ?? null : null })),
     };
@@ -777,7 +779,7 @@ export const purchasesRepo = {
     const [head, lines, answers] = await Promise.all([
       db.from("purchase_claims").select(`${CLAIM_COLUMNS},notes,cancel_reason,cancel_date`).eq("company_id", companyId).eq("id", id).maybeSingle(),
       db.from("purchase_claim_lines").select("line_no,item_id,unit_id,qty,reason,net,tax_amount").eq("company_id", companyId).eq("claim_id", id).order("line_no"),
-      db.from("purchase_claim_settlements").select("id,line_no,outcome,settle_date,amount,tax_amount,supplier_ref,status,purchase_return_id").eq("company_id", companyId).eq("claim_id", id).order("line_no"),
+      db.from("purchase_claim_settlements").select("id,line_no,outcome,settle_date,amount,freight_amount,tax_amount,supplier_ref,status,purchase_return_id").eq("company_id", companyId).eq("claim_id", id).order("line_no"),
     ]);
     if (head.error) readFailed("purchase claim", head.error);
     if (lines.error) readFailed("purchase claim lines", lines.error);
@@ -794,9 +796,40 @@ export const purchasesRepo = {
     return {
       ...row, notes: h.notes, cancelReason: h.cancel_reason, cancelDate: h.cancel_date,
       lines: ls.map((l): ClaimLine => ({ lineNo: l.line_no, itemId: l.item_id, itemName: items.get(l.item_id)?.name ?? "", unitName: units.get(l.unit_id)?.name ?? "", qty: n(l.qty), reason: l.reason as ClaimLine["reason"], net: n(l.net), tax: n(l.tax_amount) })),
-      settlements: ss.map((x): ClaimSettlement => ({ id: x.id, lineNo: x.line_no, outcome: x.outcome as ClaimSettlement["outcome"], date: x.settle_date, amount: n(x.amount), tax: n(x.tax_amount), supplierRef: x.supplier_ref,
+      settlements: ss.map((x): ClaimSettlement => ({ id: x.id, lineNo: x.line_no, outcome: x.outcome as ClaimSettlement["outcome"], date: x.settle_date, amount: n(x.amount), freight: n(x.freight_amount), tax: n(x.tax_amount), supplierRef: x.supplier_ref,
         cancelled: x.status === "cancelled", returnId: x.purchase_return_id, returnNumber: x.purchase_return_id ? numberOf.get(x.purchase_return_id) ?? null : null })),
     };
+  },
+  /**
+   * What «أغلق الباقي» needs to say what a claim with its freight asks (T013 PR 5a): of each line what it still carries of distributed expenses and what its goods are worth, and the
+   * price credits not taken off yet, as private.purchase_currency_share reckons them. An import has no line tax.
+   */
+  async claimBasis(companyId: string, inv: { id: string; lines: { id: string; factor: number; baseQty: number; net: number }[] }): Promise<{ lines: Record<string, ClaimFigures>; credit: ClaimImport["credit"]; kept: boolean }> {
+    const db = await createServerClient(), ids = inv.lines.map((l) => l.id);
+    const [costs, state, credits, back] = await Promise.all([
+      db.from("purchase_line_costs").select("line_id,expense_transit::text").eq("company_id", companyId).in("line_id", ids),
+      db.from("purchase_line_receipts").select("line_id,open_qty::text,short_qty").eq("company_id", companyId).eq("invoice_id", inv.id),
+      db.from("purchase_returns").select("subtotal,tax_total").eq("company_id", companyId).eq("original_invoice_id", inv.id).eq("kind", "price_credit"),
+      db.from("purchase_return_lines").select("original_line_id,base_qty,net").eq("company_id", companyId).in("original_line_id", ids),
+    ]);
+    if (costs.error) readFailed("purchase line costs", costs.error);
+    if (state.error) readFailed("purchase line receipts", state.error);
+    if (credits.error) readFailed("purchase price credits", credits.error);
+    if (back.error) readFailed("purchase returned lines", back.error);
+    const openOf = new Map((state.data ?? []).map((r) => [r.line_id, r])), costOf = new Map((costs.data ?? []).map((c) => [c.line_id, c.expense_transit]));
+    const taken = (id: string) => millionths(openOf.get(id)?.short_qty) + (back.data ?? []).filter((b) => b.original_line_id === id).reduce((a, b) => a + millionths(b.base_qty), BigInt(0));
+    const lines = Object.fromEntries(inv.lines.filter((l) => costOf.has(l.id) && openOf.has(l.id)).map((l): [string, ClaimFigures] => [l.id, { expenseTransit: String(costOf.get(l.id)), factor: String(l.factor), baseOpen: String(openOf.get(l.id)!.open_qty),
+      ordered: String(l.baseQty), taken: unitsToFixed(taken(l.id), 6), net: String(l.net) }]));
+    const kept = inv.lines.some((l) => openOf.has(l.id) && millionths(openOf.get(l.id)?.open_qty) === BigInt(0) && millionths(l.baseQty) > taken(l.id));
+    const given = (credits.data ?? []).reduce((a, c) => a + piastres(c.subtotal) + piastres(c.tax_total), BigInt(0));
+    if (given === BigInt(0)) return { lines, credit: null, kept };
+    const claims = await db.from("purchase_claims").select("goods_amount").eq("company_id", companyId).eq("invoice_id", inv.id).neq("status", "cancelled");
+    if (claims.error) readFailed("purchase claims", claims.error);
+    // what was taken, at its first value and as it was netted: the difference is what the credits have been taken off by already
+    const first = inv.lines.reduce((a, l) => a + roundDiv(piastres(l.net) * taken(l.id), millionths(l.baseQty)), BigInt(0));
+    const netted = [...(back.data ?? []).map((b) => b.net), ...(claims.data ?? []).map((c) => c.goods_amount)].reduce<bigint>((a, v) => a + piastres(v), BigInt(0));
+    const left = given - (first - netted), held = inv.lines.reduce((a, l) => a + piastres(l.net), BigInt(0)) - first;
+    return { lines, credit: { left: unitsToFixed(left > BigInt(0) ? left : BigInt(0), 2), held: unitsToFixed(held, 2) }, kept };
   },
   /**
    * What a purchase received by notes brought in, line by line and batch by batch, less what went back of it (base quantities): a return names the batch it takes, and

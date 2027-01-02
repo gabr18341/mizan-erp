@@ -37,7 +37,7 @@ const held = <P extends { requests: ReturnType<typeof useClaimRequests> }>(Dialo
   if (!drawn) { setDrawn(true); return <></>; } // a dialog is fetched at a press: after the page has looked in the tab
   return Dialog({ ...p, requests } as P);
 };
-const CloseRestDialog = held(dialogs.CloseRestDialog), UndoDialog = held(dialogs.UndoDialog);
+const CloseRestDialog = held(dialogs.CloseRestDialog), UndoDialog = held(dialogs.UndoDialog), SettleDialog = held(dialogs.SettleDialog);
 const { claimAge } = await import("../components/ClaimsView");
 
 const U = (n: number) => `aaaaaaaa-0000-4000-8000-00000000000${n}`;
@@ -57,6 +57,12 @@ describe("the payloads", () => {
     expect(claimPayload({ ...open, outcome: "accepted" })).toMatchObject({ outcome: "accepted", supplier_ref: "X" });
     expect(claimSettlePayload({ requestId: U(2), claimId: U(6), outcome: "rejected", amount: "10.50", supplierRef: undefined })).toEqual({ request_id: U(2), claim_id: U(6), outcome: "rejected", amount: 10.5 });
     expect(claimSchema.safeParse({ ...base, outcome: "open", lines: [] }).success).toBe(false);
+  });
+  it("the freight is a key only when it is asked for: a request without it is the one of before, to the letter", () => {
+    const base = { companyId: U(1), requestId: U(2), invoiceId: U(3), outcome: "open", lines: [{ invoiceLineId: U(4), unitId: U(5), qty: "3", reason: "missing" }] };
+    expect(claimPayload(claimSchema.omit({ companyId: true }).parse({ ...base, includesExpenses: true }))).toMatchObject({ includes_expenses: true });
+    expect(Object.keys(claimPayload(claimSchema.omit({ companyId: true }).parse(base)) as object)).toEqual(["request_id", "invoice_id", "outcome", "lines"]);
+    expect(claimSchema.safeParse({ ...base, includesExpenses: false }).success).toBe(false);
   });
 });
 
@@ -94,6 +100,7 @@ const REFUSALS = [
   ...["invalid", "too_many_lines"].map((code) => vf({ field: "lines", code, max: 200 })), vf({ line: 1, field: "lines", code: "duplicate" }),
   ...["not_found", "invalid"].flatMap((code) => [vf({ line: 1, field: "invoice_line_id", code }), vf({ line: 1, field: "unit_id", code })]),
   ...["invalid", "fraction_not_allowed"].map((code) => vf({ line: 1, field: "qty", code })), vf({ line: 1, field: "qty", code: "exceeds_remaining", ordered: 10, received: 4, short: 1, remaining: 5 }), vf({ line: 1, field: "reason", code: "invalid" }),
+  ...["import_only", "invalid", "unknown"].map((code) => vf({ field: "includes_expenses", code })),
   vf({ field: "total", code: "exceeds_invoice", max: 500 }), vf({ field: "outcome", code: "invalid" }), vf({ field: "supplier_ref", code: "too_long", max: 60 }), vf({ field: "supplier_ref", code: "not_allowed" }), vf({ field: "notes", code: "too_long", max: 400 }),
   vf({ field: "claim_id", code: "not_open", status: "settled" }), vf({ field: "settle_date", code: "before_cancel", date: "2027-01-05" }), vf({ field: "amount", code: "invalid" }), vf({ field: "amount", code: "exceeds_open", open: 120.5 }),
   ...["invalid", "future"].map((code) => vf({ field: "settle_date", code })), vf({ field: "settle_date", code: "before_claim", claim_date: "2027-01-04" }), ...["required", "too_long"].map((code) => vf({ field: "reason", code, max: 400 })),
@@ -170,7 +177,7 @@ describe("the new refusals of the calls an older page knows", () => {
   });
 });
 
-const claim: ClaimRow = { id: "k", number: "CLM-1", status: "open", branchId: "b", supplierId: "s", supplierName: "مورد", invoiceId: "inv", invoiceNumber: "PUR-1", date: "2027-01-02", currency: "SDG", amount: 100, tax: 0, open: 100, openTax: 0, lastSettlement: null, requests: [] };
+const claim: ClaimRow = { id: "k", number: "CLM-1", status: "open", branchId: "b", supplierId: "s", supplierName: "مورد", invoiceId: "inv", invoiceNumber: "PUR-1", date: "2027-01-02", currency: "SDG", amount: 100, tax: 0, open: 100, openTax: 0, freight: 0, openFreight: 0, lastSettlement: null, requests: [] };
 vi.mock("next-intl", async (real) => {
   const lib = await real<typeof import("next-intl")>();
   return { ...lib, useTranslations: (namespace: string) => (globalThis as { driven?: boolean }).driven ? lib.createTranslator({ locale: "ar", messages: ar, namespace: namespace as never }) : lib.useTranslations(namespace as never) };
@@ -276,6 +283,99 @@ describe("a claim dialog whose answer was lost", () => {
     dialog().onConfirm(); await new Promise((r) => setTimeout(r));
     expect(act.send.mock.calls[1][0]).toEqual(act.send.mock.calls[0][0]);
     expect(act.success).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a claim on an import, with its freight", () => {
+  beforeEach(() => { tab.clear(); page.known = {}; act.send.mockReset(); act.success.mockReset(); act.warning.mockReset(); (globalThis as { driven?: boolean }).driven = true; return () => { (globalThis as { driven?: boolean }).driven = false; }; });
+  const c = ar.purchases.claims, box = c.withExpenses, qtyOf = c.qtyOf.replace("{item}", "سكر");
+  const line = (expenseTransit: string, open = 5) => ({ lineId: "A", itemName: "سكر", unitId: "u", unitName: "كيلو", open, expenseTransit, factor: "1", baseOpen: String(open), ordered: "100", taken: "0", net: "1000.00" });
+  const importOf = { rate: "2500", cif: true, credit: null, kept: false };
+  const at = (over: object = {}) => ({ companyId: "c", invoice: { id: "inv", currency: "USD" as const, importOf: { ...importOf, ...over } }, onClose: () => {}, onDone: () => {} });
+  const texts = (f: ReturnType<typeof driveForm>) => f.elements().map((e) => e.props.children).filter((x): x is string => typeof x === "string").map((x) => x.replace(/[\u2066-\u2069\u200e\u200f]/g, ""));
+  const ticked = (f: ReturnType<typeof driveForm>) => f.elements().find((e) => e.props.label === box)?.props as { checked: boolean; disabled: boolean } | undefined;
+  const tick = (f: ReturnType<typeof driveForm>, checked: boolean) => (f.elements().find((e) => e.props.label === box)!.props.onChange as (e: object) => void)({ target: { checked } });
+  const says = (f: ReturnType<typeof driveForm>, amount: string, total: string) => expect(texts(f)).toContain(c.withOn.replace("{amount}", amount).replace("{total}", total));
+
+  it("typed, closed, the expenses distributed, opened again: what was typed stays, and the freight is that of today", () => {
+    const f = driveForm(<CloseRestDialog {...at()} lines={[line("0.00")]} open />);
+    f.change(qtyOf, "2");
+    expect(texts(f)).toContain(c.withNone);
+    f.reprops({ open: false });
+    f.reprops({ lines: [line("55600.00")] });
+    f.reprops({ open: true });
+    expect(f.value(qtyOf)).toBe("2");
+    says(f, "8.90 $", "28.90 $");
+    expect(texts(f)).not.toContain(c.withNone);
+    f.change(qtyOf, "5"); // the whole rest: all of the line's figure
+    says(f, "22.24 $", "72.24 $");
+  });
+  it("ticked at first when the terms are CIF, empty otherwise; not there on a purchase that is no import", async () => {
+    const f = driveForm(<CloseRestDialog {...at()} lines={[line("55600.00")]} open />);
+    expect(ticked(f)?.checked).toBe(true); expect(texts(f)).toContain(c.withCif);
+    tick(f, false); expect(texts(f)).toContain(c.withOff);
+    act.send.mockResolvedValueOnce(ok({ id: "k", number: "CLM-1", amount: 50, freight_amount: 0 }));
+    await f.submit();
+    expect("includesExpenses" in act.send.mock.calls[0][0]).toBe(false);
+    expect(act.success.mock.calls[0][0]).toBe(c.posted.open.replace("{number}", "CLM-1"));
+    const g = driveForm(<CloseRestDialog {...at({ cif: false })} lines={[line("55600.00")]} open />);
+    expect(ticked(g)?.checked).toBe(false); expect(texts(g)).not.toContain(c.withCif);
+    const h = driveForm(<CloseRestDialog {...at()} invoice={{ id: "inv", currency: "USD" }} lines={[line("55600.00")]} open />);
+    expect(ticked(h)).toBeUndefined();
+  });
+  it("what is shown is what is sent; the note names what was recorded, not what the page reckoned", async () => {
+    const f = driveForm(<CloseRestDialog {...at()} lines={[line("55600.00")]} open />);
+    act.send.mockResolvedValueOnce(ok({ id: "k", number: "CLM-1", amount: 73, freight_amount: 23, includes_expenses: true }));
+    await f.submit();
+    expect(act.send.mock.calls[0][0]).toMatchObject({ includesExpenses: true });
+    expect(String(act.success.mock.calls[0][0]).replace(/[\u2066-\u2069]/g, "")).toBe(c.postedWith.open.replace("{number}", "CLM-1").replace("{amount}", "73.00 $").replace("{freight}", "23.00 $"));
+  });
+  it("no answer: the box stands as it was sent, the amount is not said, and the same request goes again", async () => {
+    const before = driveForm(<CloseRestDialog {...at()} lines={[line("55600.00")]} open />);
+    act.send.mockRejectedValueOnce(new Error("Failed to fetch"));
+    await before.submit();
+    const f = driveForm(<CloseRestDialog {...at({ cif: false })} lines={[line("99999.00", 3)]} open />); // the page reloaded; the terms changed meanwhile
+    expect(ticked(f)).toMatchObject({ checked: true, disabled: true });
+    expect(texts(f).some((x) => x.includes("يُطلب منه فوق ثمن"))).toBe(false);
+    act.send.mockResolvedValueOnce(ok({ id: "k", number: "CLM-1", replayed: true }));
+    await f.submit();
+    expect(act.send.mock.calls[1][0]).toEqual(act.send.mock.calls[0][0]);
+  });
+  it("a request kept by the app of before goes again without the key, and the box is empty, on a CIF invoice too", async () => {
+    const body = { companyId: "c", requestId: U(7), invoiceId: "inv", outcome: "open", lines: [{ invoiceLineId: "A", unitId: "u", qty: "2", reason: "missing" }] };
+    keepClaim(window.sessionStorage, place, { body, view: { rows: [{ ...line("0.00"), qty: "2", reason: "missing" }], outcome: "open", date: "", supplierRef: "", notes: "" } });
+    const f = driveForm(<CloseRestDialog {...at()} lines={[line("55600.00")]} open />);
+    expect(ticked(f)).toMatchObject({ checked: false, disabled: true });
+    act.send.mockResolvedValueOnce(ok({ id: "k", number: "CLM-1", replayed: true }));
+    await f.submit();
+    expect(act.send.mock.calls[0][0]).toEqual(body);
+  });
+  it("with no goods left to spread it over, the freight is said to be a loss, the box empty or «رفض» chosen; with some left, spread; by the lines of today", () => {
+    const whole = (ordered: string) => ({ ...line("50000.00", 10), ordered });
+    const refuse = (g: ReturnType<typeof driveForm>) => (g.elements().find((e) => "legend" in e.props)!.props.onChange as (v: string) => void)("rejected");
+    const says = (f: ReturnType<typeof driveForm>, ...keys: (keyof typeof c)[]) => expect((["withOff", "withOffLoss", "withRefused", "withRefusedLoss"] as const).filter((k) => texts(f).includes(c[k]))).toEqual(keys);
+    const f = driveForm(<CloseRestDialog {...at({ cif: false })} lines={[whole("10")]} open />);
+    says(f, "withOffLoss");
+    f.change(qtyOf, "9"); says(f, "withOff"); // one is awaited still
+    f.change(qtyOf, "10"); says(f, "withOffLoss");
+    refuse(f); tick(f, true); says(f, "withRefusedLoss");
+    f.reprops({ open: false }); f.reprops({ lines: [whole("12")] }); f.reprops({ open: true }); // two arrived meanwhile: what was typed stays, the sentence follows
+    expect(f.value(qtyOf)).toBe("10"); says(f, "withRefused");
+    tick(f, false); says(f, "withOff");
+    const other = driveForm(<CloseRestDialog {...at({ cif: false, kept: true })} lines={[whole("10")]} open />); // another item of the invoice arrived whole: its line is not in the dialog
+    says(other, "withOff"); refuse(other); tick(other, true); says(other, "withRefused");
+  });
+  it("«رفض» here: the freight is lost with it, and how to spread it instead; in the answer's dialog, what can still be done", () => {
+    const f = driveForm(<CloseRestDialog {...at()} lines={[line("55600.00")]} open />);
+    const refuse = (g: ReturnType<typeof driveForm>) => (g.elements().find((e) => "legend" in e.props)!.props.onChange as (v: string) => void)("rejected");
+    refuse(f); expect(texts(f)).toContain(c.withRefused);
+    tick(f, false); expect(texts(f)).not.toContain(c.withRefused);
+    const settle = (over: Partial<ClaimRow>) => driveForm(<SettleDialog companyId="c" claim={{ ...claim, currency: "USD", amount: 109.89, open: 109.89, freight: 29.89, openFreight: 29.89, ...over }} open onClose={() => {}} onDone={() => {}} />);
+    const g = settle({});
+    expect(texts(g)).toContain(c.openFreight.replace("{freight}", "29.89 $")); expect(texts(g)).not.toContain(c.openFreightRefused);
+    refuse(g); expect(texts(g)).toContain(c.openFreightRefused);
+    const h = settle({ openFreight: 0 }); refuse(h);
+    expect(texts(h).filter((x) => x === c.openFreightRefused || x.startsWith("منه شحن"))).toEqual([]);
   });
 });
 

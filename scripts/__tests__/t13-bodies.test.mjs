@@ -37,6 +37,7 @@ const PRS = [
     copied: ["private.import_account_guard", "private.supplier_open_items", "private.voucher_post_core", "public.alerts_counts", "public.cash_checked_post", "public.expense_distribution_post",
       "public.report_ap_aging", "public.report_tax", "public.report_unallocated_import_expenses", "public.supplier_payment_post"],
     created: ["public.import_expense_cancel", "public.import_expense_post"] },
+  { n: "5a", files: /^20270206\d{6}_/, copied: ["public.purchase_claim_post", "public.receipt_note_reverse"], created: [] },
 ];
 
 function definition(text, name) {

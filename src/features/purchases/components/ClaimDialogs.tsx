@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/Button";
 import { DataTable } from "@/components/ui/DataTable";
 import { DateInput } from "@/components/ui/DateInput";
 import { ConfirmDialog, FormDialog } from "@/components/ui/dialogs";
-import { CellInput, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
+import { CellInput, Checkbox, RadioGroup, Select, TextInput } from "@/components/ui/inputs";
 import { RecordedBefore } from "@/components/ui/RecordedBefore";
+import { Stack } from "@/components/ui/layout";
 import { Text } from "@/components/ui/text";
 import type { ActionResult } from "@/lib/actions/result";
 import { useErrorState } from "@/lib/hooks/useErrorState";
@@ -17,12 +18,13 @@ import { parseUnits, unitsToFixed } from "@/lib/money/decimal-text";
 import { carryBranch } from "@/lib/branch/current-branch";
 import { ofThisPage, useNotify } from "@/lib/hooks/useNotify";
 import { useUiMessages } from "@/lib/hooks/useUiMessages";
-import type { ClaimableLine, ClaimReason, ClaimRow } from "@/types/claims";
+import type { ClaimableLine, ClaimFigures, ClaimImport, ClaimReason, ClaimRow } from "@/types/claims";
 import type { Currency } from "@/types/purchases";
 import { cancelClaimAction, cancelSettlementAction, postClaimAction, settleClaimAction } from "../actions";
 import { typed } from "../purchase-model";
 import type { ClaimRequests } from "./ClaimButtons";
 import { claimErrorsOf } from "./claim-errors";
+import { claimAsks } from "./claim-freight";
 import { money, qty } from "./format";
 import { NO_PURCHASE_ERRORS } from "./purchase-errors";
 import type { PurchaseErrors } from "./purchase-errors";
@@ -53,29 +55,34 @@ function useClaimPress({ send, pending, lost, earlier }: ClaimRequests, of: { cu
 }
 
 // What each dialog showed when its request went: a page reloaded shows it again. While that request is not judged the fields stand still, for it goes again as it was.
-type Row = ClaimableLine & { qty: string; reason: ClaimReason };
-type CloseView = { rows: Row[]; outcome: "open" | "accepted" | "rejected"; date: string; supplierRef: string; notes: string };
+type Row = Omit<ClaimableLine, keyof ClaimFigures> & { qty: string; reason: ClaimReason };
+type CloseView = { rows: Row[]; outcome: "open" | "accepted" | "rejected"; date: string; supplierRef: string; notes: string; /** absent: kept by a build that did not ask */ withExpenses?: boolean };
 type SettleView = { outcome: "accepted" | "rejected"; amount: string; date: string; supplierRef: string };
 type UndoView = { reason: string; last: ClaimRow["lastSettlement"] };
 
 /** «أغلق الباقي»: the quantity and the reason of each item that will not come, and what the supplier said of it, if he did. */
-export function CloseRestDialog({ companyId, requests, invoice, lines: now, open, onClose, onDone }: Common & { invoice: { id: string; currency: Currency }; lines: ClaimableLine[] }) {
+export function CloseRestDialog({ companyId, requests, invoice, lines: now, open, onClose, onDone }: Common & { invoice: { id: string; currency: Currency; importOf?: ClaimImport }; lines: ClaimableLine[] }) {
   const t = useTranslations("purchases.claims");
   const ui = useUiMessages();
   const notify = useNotify();
   const { press, pending, lost, errors, setErrors, earlier, still } = useClaimPress(requests, invoice, ["claim_date", "supplier_ref", "notes"]);
   const was = requests.kept?.view as CloseView | undefined;
-  const blank = (l: ClaimableLine): Row => ({ ...l, qty: String(l.open), reason: "missing" as ClaimReason });
+  const blank = ({ lineId, itemName, unitId, unitName, open: left }: ClaimableLine): Row => ({ lineId, itemName, unitId, unitName, open: left, qty: String(left), reason: "missing" as ClaimReason });
   const [form, setForm] = useState(() => ({ of: now, rows: was?.rows ?? now.map(blank), touched: !!was }));
   const [outcome, setOutcome] = useState<CloseView["outcome"]>(was?.outcome ?? "open");
   const [date, setDate] = useState(was?.date ?? "");
   const [supplierRef, setSupplierRef] = useState(was?.supplierRef ?? "");
   const [notes, setNotes] = useState(was?.notes ?? "");
+  /** the box of the freight and expenses; null = not touched: as the terms say */
+  const [asked, setAsked] = useState<boolean | null>(was ? !!was.withExpenses : null);
+  const imported = invoice.importOf, withExpenses = lost ? !!asked : !!imported && (asked ?? imported.cif);
   /** the lines of the last press: a refusal names the n-th of them */
   const [sent, setSent] = useState<string[]>([]);
   // read again since: what was typed stays, what is left follows
   if (form.of !== now && !pending && !lost) setForm({ of: now, touched: form.touched, rows: now.map((l) => { const r = form.touched ? form.rows.find((x) => x.lineId === l.lineId) : undefined; return r ? { ...r, open: l.open } : blank(l); }) });
   const patch = (lineId: string, p: { qty?: string; reason?: ClaimReason }) => { setErrors(NO_PURCHASE_ERRORS); setForm((f) => ({ ...f, touched: true, rows: f.rows.map((r) => (r.lineId === lineId ? { ...r, ...p } : r)) })); };
+  // always of the lines as the page read them last: a row that was touched keeps what it was before he went to distribute
+  const asks = imported && !lost ? claimAsks(now, Object.fromEntries(form.rows.map((r) => [r.lineId, typed(r.qty)])), imported) : null;
   const picked = form.rows.filter((r) => r.qty.trim() !== "" && typed(r.qty) !== "0");
 
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -83,20 +90,21 @@ export function CloseRestDialog({ companyId, requests, invoice, lines: now, open
     if (picked.length === 0) return setErrors({ ...NO_PURCHASE_ERRORS, form: t("errors.lines.invalid") });
     const bad = picked.flatMap((r, i) => (!(Number(typed(r.qty)) > 0) ? [[i + 1, t("errors.qty.invalid")]] : Number(typed(r.qty)) > r.open ? [[i + 1, t("overOpen", { open: qty(r.open) })]] : []));
     setSent(picked.map((r) => r.lineId));
+    if (!lost) setAsked(imported ? withExpenses : null); // what is sent stays as it is shown, whatever is read again
     if (bad.length > 0 && !lost) return setErrors({ ...NO_PURCHASE_ERRORS, lines: Object.fromEntries(bad) });
     return press((requestId) => ({
-      companyId, requestId, invoiceId: invoice.id, outcome, ...(date ? { claimDate: date } : {}), ...(notes.trim() ? { notes: notes.trim() } : {}), ...(outcome !== "open" && supplierRef.trim() ? { supplierRef: supplierRef.trim() } : {}),
+      companyId, requestId, invoiceId: invoice.id, outcome, ...(date ? { claimDate: date } : {}), ...(notes.trim() ? { notes: notes.trim() } : {}), ...(outcome !== "open" && supplierRef.trim() ? { supplierRef: supplierRef.trim() } : {}), ...(withExpenses ? { includesExpenses: true as const } : {}),
       lines: picked.map((r) => ({ invoiceLineId: r.lineId, unitId: r.unitId, qty: typed(r.qty), reason: r.reason })),
-    }), { rows: form.rows, outcome, date, supplierRef, notes } satisfies CloseView, postClaimAction, (res) => {
-      const d = res.data as { id: string; number: string; status?: string };
+    }), { rows: form.rows, outcome, date, supplierRef, notes, withExpenses } satisfies CloseView, postClaimAction, (res) => {
+      const d = res.data as { id: string; number: string; status?: string; amount?: number; freight_amount?: number };
       const doc = { id: d.id, label: d.number, href: carryBranch(`/${companyId}/purchases/claims/${d.id}`, window.location.search) };
       onClose();
       if (d.status === "cancelled") notify.warning(t("cancelledSince", { number: d.number }), doc, { op: "again" });
-      else notify.success(t(`posted.${outcome}`, { number: d.number }), { doc, testId: "claim-saved" });
+      else notify.success(Number(d.freight_amount ?? 0) > 0 ? t(`postedWith.${outcome}`, { number: d.number, amount: money(d.amount ?? 0, invoice.currency), freight: money(d.freight_amount ?? 0, invoice.currency) }) : t(`posted.${outcome}`, { number: d.number }), { doc, testId: "claim-saved" });
       const order = res.warnings.find((w) => w.code === "ORDER_STILL_OPEN")?.detail as { detail?: { order_id?: string; number?: string } } | undefined;
       if (order?.detail?.order_id) notify.warning(t("orderStillOpen", { number: order.detail.number ?? "" }), doc, { op: "order", action: <Button href={carryBranch(`/${companyId}/purchases/orders/${order.detail.order_id}`, window.location.search)}>{t("openOrder")}</Button> });
       setForm((f) => ({ ...f, touched: false }));
-      setOutcome("open"); setDate(""); setSupplierRef(""); setNotes("");
+      setOutcome("open"); setDate(""); setSupplierRef(""); setNotes(""); setAsked(null);
       onDone();
     });
   }
@@ -114,6 +122,16 @@ export function CloseRestDialog({ companyId, requests, invoice, lines: now, open
             options={REASONS.map((x) => ({ value: x, label: t(`reasonName.${x}`) }))} /> },
         ]} />
       <Text variant="meta">{t("zeroStays")}</Text>
+      {imported || (lost && withExpenses) ? (
+        <Stack>
+          <Checkbox label={t("withExpenses")} checked={withExpenses} disabled={lost} onChange={(e) => { setErrors(NO_PURCHASE_ERRORS); setAsked(e.target.checked); }} />
+          {!asks ? null : <>
+            {imported?.cif ? <Text variant="meta">{t("withCif")}</Text> : null}
+            {!withExpenses ? <Text variant="meta">{t(asks.spreads ? "withOff" : "withOffLoss")}</Text> : asks.carries ? <Text variant="meta">{t("withOn", { amount: money(asks.freight, invoice.currency), total: money(asks.total, invoice.currency) })}</Text> : <Alert tone="warning">{t("withNone")}</Alert>}
+          </>}
+          {asks && withExpenses && outcome === "rejected" ? <Alert tone="warning">{t(asks.spreads ? "withRefused" : "withRefusedLoss")}</Alert> : null}
+        </Stack>
+      ) : null}
       <RadioGroup legend={t("supplierSaid")} name="claim-outcome" value={outcome} disabled={lost} onChange={(v) => setOutcome(v as typeof outcome)}
         options={(["open", "accepted", "rejected"] as const).map((x) => ({ value: x, label: t(`said.${x}`) }))} />
       <Text variant="meta">{t(`saidHint.${outcome}`)}</Text>
@@ -161,6 +179,8 @@ export function SettleDialog({ companyId, requests, claim, items, open, onClose,
       <Text variant="meta">{t(`saidHint.${outcome}`)}</Text>
       <TextInput label={t(claim.tax > 0 ? "amountBeforeTax" : "amountOf", { currency: claim.currency })} value={shown} onChange={(e) => { setErrors(NO_PURCHASE_ERRORS); setAmount(e.target.value); }} disabled={lost} inputMode="decimal" dir="ltr"
         hint={lost ? undefined : claim.tax > 0 ? t("openHintTax", { open: money(claim.open, claim.currency), tax: money(claim.openTax, claim.currency) }) : t("openHint", { open: money(claim.open, claim.currency) })} error={errors.fields.amount} />
+      {claim.openFreight > 0 && !lost ? <Text variant="meta">{t("openFreight", { freight: money(claim.openFreight, claim.currency) })}</Text> : null}
+      {claim.openFreight > 0 && outcome === "rejected" ? <Alert tone="warning">{t("openFreightRefused")}</Alert> : null}
       <TextInput label={t("supplierRef")} value={supplierRef} onChange={(e) => setSupplierRef(e.target.value)} maxLength={60} dir="ltr" disabled={lost} error={errors.fields.supplier_ref} />
       <DateInput label={t("date")} value={date} onChange={setDate} messages={ui.date} disabled={lost} hint={t("dateHint")} error={errors.fields.settle_date} />
     </FormDialog>

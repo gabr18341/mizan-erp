@@ -150,6 +150,8 @@ export type ReturnDetail = ReturnRow & {
   claim?: { id: string; number: string } | null;
   /** M7: the supplier's tax number and registration as the return shows them (snapshot first); supplierName is the snapshot's name too */
   partyIdentity?: DocPartyIdentity;
+  /** T013 PR 5a: of a claim's credit note, the part of its total that is freight and expenses */
+  freightAmount?: number;
   branchId: string; subtotal: number; discountTotal: number;
   supplierRef: string | null; notes: string | null; warehouseName: string | null; taxTotal: number; inventoryAmount: number; cogsAmount: number; lines: ReturnLine[] };
 

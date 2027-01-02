@@ -248,3 +248,79 @@ coalesce(ki.known_due_date, kb.known_due_date) is distinct from o.due_date then 
 pi.number, 'supplier_invoice_no', pi.supplier_invoice_no
 +++ is
 coalesce(pi.number, t.bill_number), 'supplier_invoice_no', coalesce(pi.supplier_invoice_no, t.bill_ref)
+
+=== T13-5a public.purchase_claim_post
+--- was
+'supplier_ref') then      -- includes_expenses comes with imports, a later part of T013
++++ is
+'supplier_ref', 'includes_expenses') then
+
+=== T13-5a public.purchase_claim_post
+--- was
+v_exp - coalesce(sum(g.amount), 0)
++++ is
+v_exp - v_ask - coalesce(sum(g.amount), 0)
+
+=== T13-5a public.purchase_claim_post
+--- was
+v_net * v_rate
++++ is
+(v_net + v_frt) * v_rate
+
+=== T13-5a public.purchase_claim_post
+--- was
+v_worth - v_goods
++++ is
+v_worth - v_goods - v_ask
+
+=== T13-5a public.purchase_claim_post
+--- was
+'credit', v_goods,
++++ is
+'credit', v_goods + v_ask,
+
+=== T13-5a public.purchase_claim_post
+--- was
+v_net > 0
++++ is
+v_net + v_frt > 0
+
+=== T13-5a public.purchase_claim_post
+--- was
+v_net, case when v_net > 0 then v_tax else 0 end,
+            case when v_net > 0 then v_worth else 0 end, case when v_net > 0 then 'open' else 'settled' end,
++++ is
+v_net + v_frt, case when v_net + v_frt > 0 then v_tax else 0 end,
+            case when v_net + v_frt > 0 then v_worth else 0 end, case when v_net + v_frt > 0 then 'open' else 'settled' end,
+
+=== T13-5a public.purchase_claim_post
+--- was
+v_net, 'currency', v_inv.currency)
++++ is
+v_net + v_frt, 'currency', v_inv.currency) || case when v_with then jsonb_build_object('freight_amount', v_frt) else '{}'::jsonb end
+
+=== T13-5a public.purchase_claim_post
+--- was
+v_net > 0
++++ is
+v_net + v_frt > 0
+
+=== T13-5a public.purchase_claim_post
+--- was
+v_net,
++++ is
+v_net + v_frt,
+
+=== T13-5a public.receipt_note_reverse
+--- was
+v_e)
+           + private.round_money(
++++ is
+v_e),
+           private.round_money(
+
+=== T13-5a public.receipt_note_reverse
+--- was
+into v_x
++++ is
+into v_part, v_x

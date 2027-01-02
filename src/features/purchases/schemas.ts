@@ -167,6 +167,8 @@ export const claimSchema = z.object({
   notes: text(400),
   outcome: z.enum(["open", "accepted", "rejected"]),
   supplierRef: text(60),
+  /** T013 PR 5a: the freight and expenses of the lost goods too. Sent only when it is so */
+  includesExpenses: z.literal(true).optional(),
   lines: z.array(z.object({ invoiceLineId: z.uuid(), unitId: z.uuid(), qty: decimalText(6), reason: z.enum(["missing", "damaged"]) })).min(1).max(200),
 });
 export type ClaimInput = z.infer<typeof claimSchema>;
