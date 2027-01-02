@@ -66,7 +66,7 @@ async function ImportTab({ companyId, sp, shell }: { companyId: string; sp: Reco
   const branch = currentBranchId(sp, shell.branches), period = filterPeriod(sp), base = `/${companyId}/purchases/reports`;
   const state = IMPORT_STATES.find((x) => x === sp.state) ?? "all", by = IMPORT_GROUPS.find((x) => x === sp.by) ?? "kind";
   const offset = typeof sp.offset === "string" && /^\d{1,6}$/.test(sp.offset) ? Number(sp.offset) : 0;
-  const [t, terr, letterhead, zone, res] = await Promise.all([getTranslations("purchases.reports"), getTranslations("errors"), companyLetterhead(companyId), purchasesService.companyZone(companyId),
+  const [t, terr, tc, letterhead, zone, res] = await Promise.all([getTranslations("purchases.reports"), getTranslations("errors"), getTranslations("inventoryCost.imports"), companyLetterhead(companyId), purchasesService.companyZone(companyId),
     period.blocked ? null : purchasesService.importExpenses(companyId, { from: period.from, to: period.to, branchIds: branch ? [branch] : undefined, state, groupBy: by, limit: IMPORT_EXPENSES_SHOWN, offset })]);
   const report = res?.ok ? res.data : null, query = new URLSearchParams({ ...period.params, ...branchKeep(branch) }).toString();
   const problem = period.inverted ? terr("form.from.after_to") : res && !res.ok ? errorMessage(terr, res) ?? t("failed") : null;
@@ -80,7 +80,7 @@ async function ImportTab({ companyId, sp, shell }: { companyId: string; sp: Reco
       <Tabs label={t("groupLabel")} active="import" items={tabsOf(can).map((g) => ({ id: g, label: t(`group.${g}`), href: hrefWithBranch(`${base}?group=${g}${query && `&${query}`}`, branch) }))} />
       <ImportExpenses companyId={companyId} branch={branch} base={base} period={period.params} state={state} by={by} offset={offset} report={report} problem={problem} scope={branchScope(shell, sp, base)}
         sheets={!!(can.purchaseInvoice || can.purchaseOrder)} opens={{ journals: !!can.journal, vouchers: !!(can.vouchers || can.expense), bills: !!(can.purchaseInvoice || can.purchaseOrder) }} />
-      {report ? <PrintReportHeader {...letterhead} title={`${t("title")} — ${t("group.import")}`} scope={printed} /> : null}
+      {report ? <PrintReportHeader {...letterhead} title={`${t("title")} — ${t("group.import")}`} scope={printed} notice={tc("internal")} /> : null}
     </Stack>
   );
 }

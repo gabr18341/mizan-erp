@@ -2556,6 +2556,7 @@
       "unit": "Unit"
     },
     "imports": {
+      "internal": "Internal paper: it shows what the goods cost",
       "state": "State",
       "states": {
         "all": "All",
@@ -5542,7 +5543,7 @@
       "apply": "Show",
       "failed": "The report could not be loaded.",
       "shifts": "Shift reports (Z)",
-      "lateOf": "of it {amount} arrived after the sale",
+      "lateOf": "of it {amount} recorded after the goods had left",
       "late": "Of it late cost"
     },
     "errors": {

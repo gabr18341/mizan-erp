@@ -14,8 +14,8 @@ const report = (late?: number): ItemProfitability => ({ from: "2026-12-01", to: 
 const page = async (p: ItemProfitability) => renderToStaticMarkup(<>{await SalesReports({ base: "/x", active: "profit", query: "", summary: null, profit: p, profitAllowed: true })}</>).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 const t = createTranslator({ locale: "ar", messages: ar, namespace: "sales.reports" }) as never;
 it("the page says it under the item's cost and under the total, and nothing when there is none", async () => {
-  expect((await page(report(50))).match(/منها 50 ج\.س وصلت بعد البيع/g)?.length).toBeGreaterThanOrEqual(2);
-  expect(await page(report())).not.toContain("وصلت بعد البيع");
+  expect((await page(report(50))).match(/منها 50 ج\.س سُجّلت بعد خروج البضاعة/g)?.length).toBeGreaterThanOrEqual(2);
+  expect(await page(report())).not.toContain("سُجّلت بعد خروج البضاعة");
 });
 it("the file has the column only when some item has it", () => {
   expect(profitTable(report(50), { reports: t }, true)).toEqual({ header: ["البند", "الكمية", "المبيعات", "التكلفة", "منها تكلفة متأخرة", "الربح", "نسبة الربح"], rows: [["صنف أ (A)", 5, 1000, 550, 50, 450, 45], ["صنف أ (B)", 5, 1000, 500, null, 500, 50], ["المجموع", null, 2000, 1050, 50, 950, 47.5]] });

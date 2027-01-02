@@ -58,7 +58,7 @@ describe("the file of the import expenses", () => {
     const l = await lines(await get("import-expenses", `from=2026-12-01&to=2026-12-31&state=open&by=invoice&branch=${B2}`));
     expect(svc.importExpensesAll).toHaveBeenCalledWith(C, { from: "2026-12-01", to: "2026-12-31", branchIds: [B2], state: "open", groupBy: "invoice" });
     expect(l.map((x) => x.replace(/^\uFEFF/, ""))).toEqual(["الشحنة,المصاريف,الموزَّع,المتبقي", "PUR-1,1000000,1000000,0", "شحنة في فرع لا تراه,70,70,0", "لم يُوزَّع بعد,530000,0,530000", "الإجمالي,1530070,1000070,530000", "",
-      "الرقم,القيد,التاريخ,النوع,المورد,العملة,المبلغ بعملته,المبلغ,الموزَّع,المتبقي,شحناتها", "IEX-1,JV-9,2026-12-28,شحن دولي,'+شركة,USD,600,1530000,1000000,530000,PUR-1: 1000000", ",JV-10,2026-12-28,جمارك,,SDG,70,70,70,0,شحنة في فرع لا تراه: 70"]);
+      "الرقم,القيد,التاريخ,النوع,المورد,العملة,المبلغ بعملته,المبلغ,الموزَّع,المتبقي,شحناتها", "IEX-1,JV-9,2026-12-28,شحن دولي,'+شركة,USD,600,1530000,1000000,530000,PUR-1: 1000000", ",JV-10,2026-12-28,جمارك,,SDG,70,70,70,0,شحنة في فرع لا تراه: 70", "", "ورقة داخلية: فيها تكلفة البضاعة"]);
   });
   it("as its tab: who closes periods and sees costs gets it without a right of purchases, and no other file", async () => {
     may({ costView: true, periods: true }); expect((await get("import-expenses", "")).status).toBe(200);

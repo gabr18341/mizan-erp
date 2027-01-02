@@ -85,7 +85,7 @@ test("an expense after the sale: item profitability, the item card, and the tab 
   const late = await expense(w, 50000);
   await distribute(w, w.invoice, late.line);                           // 1,000 a unit: 2 on the way, 36 in stock, 12 sold
   await page.goto(`/${w.id}/sales/reports?group=profit`);
-  await expect(main(page)).toContainText("منها 12,000 ج.س وصلت بعد البيع", { timeout: 20_000 });
+  await expect(main(page)).toContainText("منها 12,000 ج.س سُجّلت بعد خروج البضاعة", { timeout: 20_000 });
   await expect(main(page)).toContainText("1,660,320");                 // 12 at 137,360, and the 12,000
   const code = (must(await w.db.from("items").select("code").eq("id", w.rice).single(), "item") as { code: string }).code;
   await page.goto(`/${w.id}/inventory/reports/item-card?item=${code}`);

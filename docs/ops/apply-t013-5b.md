@@ -125,7 +125,7 @@ If an RPC answers PGRST202 run `notify pgrst, 'reload schema';` (harmless).
 2. Record that he refused it. The sheet: no open claim, «خسارة» with «منها ما رفضه المورد». «تكلفة الشحنة كلها» and the cost of a unit did not move.
 3. Print it: «ورقة داخلية: فيها تكلفة البضاعة» at its head. Download its file: a column a kind, the same words in its last line. Print the invoice itself: nothing of the sheet is on it.
 4. «تقارير المشتريات» ← «الاستيراد», by shipment: the shipment with its amount, and «لم يُوزَّع بعد» last.
-5. Sell some of the goods, distribute one more expense on the shipment: «ربحية الأصناف» says «منها … وصلت بعد البيع» under the item's cost; the item card has «تغيّر في التكلفة بلا حركة».
+5. Sell some of the goods, distribute one more expense on the shipment: «ربحية الأصناف» says «منها … سُجّلت بعد خروج البضاعة» under the item's cost; the item card has «تغيّر في التكلفة بلا حركة».
 6. As a storekeeper on a phone: no button, no sheet, no tab, and no change of cost on the item card.
 
 ## 5. Known limits and rollback

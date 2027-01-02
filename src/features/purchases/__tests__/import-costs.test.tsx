@@ -131,6 +131,11 @@ describe("the tab «الاستيراد»", () => {
     expect(notes).toEqual([true]);
     await imp(); expect(asked("report_import_expenses")[0]).not.toContain("branch_ids"); expect(notes).toEqual([false]);
   });
+  it("its paper says that it is internal, in both languages; the screen does not repeat it; a period that is not read has no paper", async () => {
+    const html = text(await imp()); expect(html.match(/ورقة داخلية: فيها تكلفة البضاعة/g)).toHaveLength(1);
+    at.en = true; expect(text(await imp())).toContain("Internal paper: it shows what the goods cost"); at.en = false;
+    expect(text(await imp({ from: "2026-12-31", to: "2026-12-01" }))).not.toContain("ورقة داخلية");
+  });
   it("who closes periods and sees costs, without a right of purchases: this tab alone, and the page opens on it; a shipment is a number without a link", async () => {
     member({ costView: true, periods: true });
     for (const sp of [{}, { group: "import" }, { group: "supplier" }] as Record<string, string>[]) {

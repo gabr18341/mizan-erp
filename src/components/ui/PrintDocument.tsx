@@ -207,10 +207,12 @@ function Terms({ items, className }: { items: PrintTerm[]; className: string }) 
  * text of the page in the document. A statement (`party`) is a document of one customer or supplier: its scope and its party stand in the two
  * facing boxes of PrintDocument; any other report keeps one compact line, its table needs the room.
  */
-export function PrintReportHeader({ company, logo, labels, title, scope = [], scopeTitle, party }: {
+export function PrintReportHeader({ company, logo, labels, title, scope = [], scopeTitle, party, notice }: {
   company: PrintCompany; logo?: string | null; labels: PrintLabels; title: ReactNode; scope?: PrintTerm[];
   /** a statement's boxes: the heading of its data, and whose account it is */
   scopeTitle?: ReactNode; party?: PrintBox;
+  /** under the letterhead, as on a document: a report that must not leave the company says so */
+  notice?: ReactNode;
 }) {
   return (
     <div className="mz-pd-report">
@@ -218,6 +220,7 @@ export function PrintReportHeader({ company, logo, labels, title, scope = [], sc
         <Letterhead company={company} logo={logo} labels={labels} compact />
         <div className="mz-pd__doc"><h1 className="mz-pd__title">{title}</h1></div>
       </div>
+      {notice ? <div className="mz-pd__notice">{notice}</div> : null}
       {party ? <Boxes data={{ title: scopeTitle, rows: scope }} party={party} /> : scope.length > 0 ? <Terms items={scope} className="mz-pd-report__scope" /> : null}
     </div>
   );

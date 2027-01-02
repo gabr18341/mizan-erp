@@ -87,13 +87,13 @@ export function importCostsTable(c: ImportCosts, w: Tr, en: boolean): ExportTabl
   ] };
 }
 
-/** The report of import expenses (T013 PR 5b): the groups, then the expenses under their own headings. `w` of inventoryCost.imports. */
+/** The report of import expenses (T013 PR 5b): the groups, then the expenses under their own headings; the last line says that the file is internal. `w` of inventoryCost.imports. */
 export function importExpensesTable(r: ImportExpensesReport, by: ImportGroup, w: Tr, en: boolean): ExportTable {
   const t = r.totals;
   return { header: [w(`bys.${by}`), w("expenses"), w("distributed"), w("remaining")], rows: [
     ...r.groups.map((g): CsvCell[] => [importGroupLabel(g, by, en, w), g.amount, g.distributed, g.remaining]), [w("total"), t.amount, t.distributed, t.remaining], [],
     [w("number"), w("entry"), w("date"), w("kind"), w("supplier"), w("currency"), w("amountCurrency"), w("amount"), w("distributed"), w("remaining"), w("shipments")],
     ...r.rows.map((x): CsvCell[] => [{ text: x.documentNumber ?? "" }, { text: x.number }, isoDay(x.date), kindLabel(x.kind, en), x.supplier?.name ?? null, x.currency, x.amountCurrency, x.amount, x.distributed, x.remaining,
-      x.invoices.map((i) => `${i.number ?? w("hidden")}: ${i.amount}`).join(" · ")]),
+      x.invoices.map((i) => `${i.number ?? w("hidden")}: ${i.amount}`).join(" · ")]), [], [w("internal")],
   ] };
 }

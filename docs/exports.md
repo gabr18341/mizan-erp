@@ -55,7 +55,7 @@ bank data or another company's rows. Cost columns only with `inventory.cost.view
 | Supplier statement | `GET /api/purchases/export/supplier-statement?supplier=…&from=&to=` | a purchases right + `inventory.cost.view` | everything is cost | none (added by T14) |
 | Suppliers list | `GET /api/purchases/export/suppliers?q=&status=` | a purchases right (no cost view needed, as the page) | never bank data | none (added by T15) |
 | Cost of a shipment («تكلفة الشحنة», T013 PR 5b) | `GET /api/purchases/export/import-costs?invoice=` | `purchases.invoice.post` or `purchases.order.create`, and `inventory.cost.view`, in the invoice's branch | everything is cost; a column a kind, the foot as rows, and a last line that says the file is internal | none |
-| Import expenses (the tab «الاستيراد», T013 PR 5b) | `GET /api/purchases/export/import-expenses?from=&to=&state=&by=&branch=` | `inventory.cost.view`, and `purchases.invoice.post` or `accounting.period.close` | everything is cost; read 200 at a time up to 5,000 expenses, then it says so | none |
+| Import expenses (the tab «الاستيراد», T013 PR 5b) | `GET /api/purchases/export/import-expenses?from=&to=&state=&by=&branch=` | `inventory.cost.view`, and `purchases.invoice.post` or `accounting.period.close` | everything is cost; read 200 at a time up to 5,000 expenses, then it says so; the last line of its own says that the file is internal | none |
 | Orders, invoices, returns, payments (lists) | none | | | later — owner decision |
 
 ## Accounting
