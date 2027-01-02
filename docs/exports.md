@@ -27,7 +27,7 @@ bank data or another company's rows. Cost columns only with `inventory.cost.view
 
 | Screen | Export today | Permission | Gated columns | Gap |
 |---|---|---|---|---|
-| Inventory reports (10: balances, valuation, item card, low stock, expiry, negative stock, in transit, slow moving, count differences, write-offs) | `GET /api/inventory/reports/<report>?format=csv` | `inventory` + the report RPC | cost and value columns: `inventory.cost.view` AND returned by the RPC | none |
+| Inventory reports (10: balances, valuation, item card, low stock, expiry, negative stock, in transit, slow moving, count differences, write-offs) | `GET /api/inventory/reports/<report>?format=csv` | `inventory` + the report RPC | cost and value columns: `inventory.cost.view` AND returned by the RPC | none. The item card ends with its changes of cost, under their own headings (T013 PR 5b) |
 | Items list | `GET /api/inventory/items/export?category=&kind=&status=&branch=` | `inventory` (a till user has it) | average and last cost: `inventory.cost.view`; the stock follows the shell's branch; up to 20,000 items | none (added by T15) |
 | Stock slips («الأذون المخزنية», T011) | `GET /api/inventory/slips/export?source=&number=&direction=&warehouse=&item=&user=&from=&to=&branch=` | `inventory` | value: only when the RPC says the caller holds `inventory.cost.view`; up to 5,000 slips, read 500 at a time (200 shifts when the source is the till); a document without a number is named by its day | none |
 | Sales not delivered («مبيعات لم تُسلَّم», T012) | `GET /api/inventory/deliveries/export?warehouse=&customer=&item=&days=&branch=` | `inventory.delivery.post`, or a right that reads the branch's sales invoices | none: quantities only; up to 5,000 lines, read 500 at a time | none |
@@ -40,7 +40,7 @@ bank data or another company's rows. Cost columns only with `inventory.cost.view
 | Screen | Export today | Permission | Gated columns | Gap |
 |---|---|---|---|---|
 | Sales reports: by day, branch, cashier, item, category, customer, payment method | `GET /api/sales/export/summary?group=…` | `sales.post` or `reports` | none | none (added by T14) |
-| Sales reports: item profitability | `GET /api/sales/export/summary?group=profit` | `reports` AND `inventory.cost.view` | cost, margin | none (added by T14) |
+| Sales reports: item profitability | `GET /api/sales/export/summary?group=profit` | `reports` AND `inventory.cost.view` | cost, margin; late cost, only when an item has some (T013 PR 5b) | none (added by T14) |
 | Debts (receivables aging) | `GET /api/sales/export/ar-aging` | `sales.customers.view` | none | none (added by T14) |
 | Customer statement | `GET /api/sales/export/statement?customer=…&from=&to=` | `sales.customers.view` | none | none (added by T14) |
 | Customers list | `GET /api/sales/export/customers?q=&status=&branch=` | `sales.customers.view` or `.manage` | balance: `sales.customers.view`; never the national ID | none (added by T15) |
@@ -54,6 +54,8 @@ bank data or another company's rows. Cost columns only with `inventory.cost.view
 | Payables («علينا للموردين») | `GET /api/purchases/export/ap-aging` | `purchases.payment.post` or `suppliers.manage`, and `inventory.cost.view` | everything is cost | none (added by T14) |
 | Supplier statement | `GET /api/purchases/export/supplier-statement?supplier=…&from=&to=` | a purchases right + `inventory.cost.view` | everything is cost | none (added by T14) |
 | Suppliers list | `GET /api/purchases/export/suppliers?q=&status=` | a purchases right (no cost view needed, as the page) | never bank data | none (added by T15) |
+| Cost of a shipment («تكلفة الشحنة», T013 PR 5b) | `GET /api/purchases/export/import-costs?invoice=` | `purchases.invoice.post` or `purchases.order.create`, and `inventory.cost.view`, in the invoice's branch | everything is cost; a column a kind, the foot as rows, and a last line that says the file is internal | none |
+| Import expenses (the tab «الاستيراد», T013 PR 5b) | `GET /api/purchases/export/import-expenses?from=&to=&state=&by=&branch=` | `inventory.cost.view`, and `purchases.invoice.post` or `accounting.period.close` | everything is cost; read 200 at a time up to 5,000 expenses, then it says so | none |
 | Orders, invoices, returns, payments (lists) | none | | | later — owner decision |
 
 ## Accounting
