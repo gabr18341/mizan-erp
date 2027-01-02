@@ -28,11 +28,19 @@ import { filterPeriod } from "@/lib/inventory/reports";
 import { branchKeep, currentBranchId, hrefWithBranch } from "@/lib/branch/current-branch";
 import type { PurchasesSummaryGroup } from "@/types/purchases";
 import { purchaseShell } from "../purchases-ctx";
+import { getShell } from "../../shell-data";
+import { IMPORT_EXPENSES_SHOWN, ImportExpenses } from "@/features/purchases/components/ImportExpenses";
+import { todayIso } from "@/lib/date/dates";
+import { hasPurchases, readsUnallocated } from "@/lib/nav/sections";
+import { IMPORT_GROUPS, IMPORT_STATES } from "@/types/import-costs";
+import type { ShellData, ShellPermissions } from "@/types/platform";
 import { companyLetterhead } from "../../print-letterhead";
 import { BranchEmpty, BranchNote } from "@/components/BranchNote";
 import { branchScope } from "@/lib/branch/list-scope";
 
 const TABS = ["day", "supplier", "item", "aging"] as const;
+/** The reports this member opens: «الاستيراد» by the rule of its RPC (T013 PR 5b). */
+const tabsOf = (can: ShellPermissions) => [...(hasPurchases(can) ? TABS : []), ...(readsUnallocated(can) ? ["import" as const] : [])];
 
 export default function PurchaseReportsPage({ params, searchParams }: PageProps<"/[companyId]/purchases/reports">) {
   return (
@@ -46,7 +54,38 @@ export default function PurchaseReportsPage({ params, searchParams }: PageProps<
  * Purchase reports (PRD 07 §5, R1/R2): purchases by day, supplier or item over a period (in pounds: returns netted), and the suppliers'
  * aging (in each supplier's currency, never summed across). Each exports to CSV and prints (A4 landscape; on a phone too).
  */
-async function Reports({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+async function Reports(props: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ companyId }, sp] = await Promise.all([props.params, props.searchParams]);
+  // who closes periods and sees costs, without a right of purchases, opens this tab and no other of the page
+  const shell = await getShell(companyId);
+  if (shell && readsUnallocated(shell.can) && (sp.group === "import" || !hasPurchases(shell.can))) return <ImportTab companyId={companyId} sp={sp} shell={shell} />;
+  return <PurchaseTabs {...props} />;
+}
+
+async function ImportTab({ companyId, sp, shell }: { companyId: string; sp: Record<string, string | string[] | undefined>; shell: ShellData }) {
+  const branch = currentBranchId(sp, shell.branches), period = filterPeriod(sp), base = `/${companyId}/purchases/reports`;
+  const state = IMPORT_STATES.find((x) => x === sp.state) ?? "all", by = IMPORT_GROUPS.find((x) => x === sp.by) ?? "kind";
+  const offset = typeof sp.offset === "string" && /^\d{1,6}$/.test(sp.offset) ? Number(sp.offset) : 0;
+  const [t, terr, letterhead, zone, res] = await Promise.all([getTranslations("purchases.reports"), getTranslations("errors"), companyLetterhead(companyId), purchasesService.companyZone(companyId),
+    period.blocked ? null : purchasesService.importExpenses(companyId, { from: period.from, to: period.to, branchIds: branch ? [branch] : undefined, state, groupBy: by, limit: IMPORT_EXPENSES_SHOWN, offset })]);
+  const report = res?.ok ? res.data : null, query = new URLSearchParams({ ...period.params, ...branchKeep(branch) }).toString();
+  const problem = period.inverted ? terr("form.from.after_to") : res && !res.ok ? errorMessage(terr, res) ?? t("failed") : null;
+  const printed = await reportScope({ shell, branchIds: branch ? [branch] : undefined, from: period.from, to: period.to ?? todayIso(zone), part: !!report && report.totals.count > report.rows.length });
+  const can = shell.can;
+  return (
+    <Stack gap="lg">
+      <PageHeader noPrint title={t("title")} intro={t("intro")} actions={report ? <Actions><PrintAction label={t("print")} /></Actions> : undefined} />
+      <NoPrint><RangeFilter action={base} period={period} keep={{ group: "import", state, by, ...branchKeep(branch) }} labels={{ from: t("from"), to: t("to"), apply: t("apply") }} /></NoPrint>
+      <NoPrint><BranchNote scope={branchScope(shell, sp, base)} /></NoPrint>
+      <Tabs label={t("groupLabel")} active="import" items={tabsOf(can).map((g) => ({ id: g, label: t(`group.${g}`), href: hrefWithBranch(`${base}?group=${g}${query && `&${query}`}`, branch) }))} />
+      <ImportExpenses companyId={companyId} branch={branch} base={base} period={period.params} state={state} by={by} offset={offset} report={report} problem={problem} scope={branchScope(shell, sp, base)}
+        sheets={!!(can.purchaseInvoice || can.purchaseOrder)} opens={{ journals: !!can.journal, vouchers: !!(can.vouchers || can.expense), bills: !!(can.purchaseInvoice || can.purchaseOrder) }} />
+      {report ? <PrintReportHeader {...letterhead} title={`${t("title")} — ${t("group.import")}`} scope={printed} /> : null}
+    </Stack>
+  );
+}
+
+async function PurchaseTabs({ params, searchParams }: { params: Promise<{ companyId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ companyId }, sp] = await Promise.all([params, searchParams]);
   const { shell, refusal } = await purchaseShell(companyId, () => true);
   if (refusal || !shell) return refusal;
@@ -143,7 +182,7 @@ async function Reports({ params, searchParams }: { params: Promise<{ companyId: 
       ) : null}
       {ofQuery ? <Alert tone="info">{t("filtered", { what: ofNames })}</Alert> : null}
       <NoPrint><BranchNote scope={scope} /></NoPrint>
-      <Tabs label={t("groupLabel")} active={tab} items={TABS.map((g) => ({ id: g, label: t(`group.${g}`), href: hrefWithBranch(`${base}?group=${g}${query}`, branch) }))} />
+      <Tabs label={t("groupLabel")} active={tab} items={tabsOf(shell.can).map((g) => ({ id: g, label: t(`group.${g}`), href: hrefWithBranch(`${base}?group=${g}${query}`, branch) }))} />
       {body}
       {held ? null : <PrintReportHeader {...letterhead} title={`${t("title")} — ${t(`group.${tab}`)}`} scope={printed} />}
     </Stack>

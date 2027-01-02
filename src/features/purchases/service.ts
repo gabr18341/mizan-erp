@@ -10,6 +10,8 @@ import { apItemCap, centsText, percentToFraction } from "./purchase-model";
 import type { ApItem } from "./purchase-model";
 import { countryCode } from "@/lib/text/countries";
 import type { ClaimList } from "@/types/claims";
+import type { ImportExpensesReport, ImportGroup, ImportState } from "@/types/import-costs";
+import { IMPORT_EXPENSES_EXPORT_CAP } from "./export";
 import { purchasesRepo } from "./repository";
 import type { ClaimInput, ClaimSettleInput, DistributionInput, ImportExpenseInput, OrderInput, PaymentInput, PurchaseInvoiceInput, ReturnInput, SupplierInput } from "./schemas";
 
@@ -173,6 +175,24 @@ async function storedInvoice(companyId: string, id: string, i: PurchaseInvoiceIn
 }
 const asRes = <T,>(r: Res) => r as unknown as Res<T>;
 
+/** T013 PR 5b: what the report of import expenses covers; the branch is the expense's own. */
+export type ImportFilters = { from?: string; to?: string; branchIds?: string[]; state?: ImportState; groupBy?: ImportGroup };
+const importExpenses = (companyId: string, f: ImportFilters & { limit?: number; offset?: number } = {}) => repo.importExpenses(companyId, compact({ date_from: f.from, date_to: f.to,
+  branch_ids: f.branchIds?.length ? f.branchIds : undefined, state: f.state, group_by: f.groupBy, limit: f.limit, offset: f.offset }));
+/** The file of that report: its expenses 200 at a time, up to the cap; `cut` when there are more. */
+async function importExpensesAll(companyId: string, f: ImportFilters): Promise<ActionResult<ImportExpensesReport & { cut: boolean }>> {
+  const first = await importExpenses(companyId, { ...f, limit: 200 });
+  if (!first.ok) return first;
+  const rows = [...first.data.rows], { count } = first.data.totals;
+  while (rows.length < Math.min(count, IMPORT_EXPENSES_EXPORT_CAP)) {
+    const next = await importExpenses(companyId, { ...f, limit: 200, offset: rows.length });
+    if (!next.ok) return next;
+    if (next.data.rows.length === 0) break;
+    rows.push(...next.data.rows);
+  }
+  return ok({ ...first.data, rows, cut: count > rows.length });
+}
+
 export const purchasesService = {
   currentUserId: repo.currentUserId,
   suppliers: repo.suppliers,
@@ -292,6 +312,8 @@ export const purchasesService = {
   distributions: (companyId: string, invoiceId: string) => repo.distributions(companyId, invoiceId).catch(() => null),
   entryDistributions: (companyId: string, entryId: string) => repo.entryDistributions(companyId, entryId).catch(() => "unread" as const),
   unallocated: repo.unallocated,
+  // T013 PR 5b
+  importCosts: repo.importCosts, importExpenses, importExpensesAll,
   noteLineIds: repo.noteLineIds,
   setImport: (companyId: string, i: { invoiceId: string; isImport: boolean; incoterm?: string; billOfLading?: string; customsNo?: string }) =>
     repo.setImport(companyId, i.invoiceId, i.isImport ? compact({ is_import: true, incoterm: i.incoterm, bill_of_lading: i.billOfLading, customs_declaration_no: i.customsNo }) : { is_import: false }),

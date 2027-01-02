@@ -75,8 +75,8 @@ export type SalesSummary = {
 export type ItemProfitability = {
   from: string;
   to: string;
-  rows: { key: string; code: string; label: string; qty: number; sales: number; cost: number; margin: number; margin_pct: number | null }[];
-  totals: { sales: number; cost: number; margin: number; margin_pct: number | null };
+  rows: { key: string; code: string; label: string; qty: number; sales: number; cost: number; margin: number; margin_pct: number | null; /** of the cost, what came after the goods were sold (T013 PR 5b); absent when nothing did */ late_cost?: number }[];
+  totals: { sales: number; cost: number; margin: number; margin_pct: number | null; late_cost?: number };
   truncated: boolean;
 };
 

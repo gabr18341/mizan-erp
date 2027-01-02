@@ -5201,6 +5201,12 @@ isOneToOne: false
 "report_goods_in_transit":
 { Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
                            },
+"report_import_costs":
+{ Args: { "p_company_id": string,"p_invoice_id": string }; Returns: Json
+                           },
+"report_import_expenses":
+{ Args: { "p_company_id": string,"p_filters"?: Json }; Returns: Json
+                           },
 "report_income_ranges":
 { Args: { "p_company_id": string,"p_filters": Json }; Returns: Json
                            },

@@ -16,6 +16,7 @@ import type { ClaimDetail, ClaimFigures, ClaimImport, ClaimLine, ClaimList, Clai
 import { carried } from "@/lib/purchases/distribute";
 import type { ExpenseBill, ExpenseDoc, NewExpenseForm } from "@/types/import-expense";
 import type { Basis, DistributionRow, DistributionSource, EntryDistributions, OpenExpense, ShareLine, SourceBasis, UnallocatedReport } from "@/types/distributions";
+import type { ImportAmounts, ImportCosts, ImportExpensesReport, KindName } from "@/types/import-costs";
 import type {
   Currency, ExtraCost, InvoicePayment, ItemRef, ReceivedBatch, OrderDetail, OrderLine, OrderRow, OrderStatus, PurchaseInvoiceDetail, PurchaseInvoiceRow, ReceiptMode, ReceiptState, ReturnDetail,
   ReturnRow, StoredPurchase, SupplierBank, SupplierOpening, SupplierPaymentDetail, SupplierPaymentRow, SupplierRow, UnitRef,
@@ -168,6 +169,20 @@ type DistributionData = {
   created_by: string | null; cancel_date: string | null; cancel_reason: string | null; cancelled_by: string | null; replaces: { number: string } | null; replaced_by: { number: string } | null; requests: (string | null)[];
   sources: { line_no: number; amount: number; shares: { invoice_line_id: string; amount: number }[]; hidden?: true; journal_line_id: string; entry_id: string; number: string; date: string; source_type: string; source_id: string; code: string;
     name_ar: string; name_en: string | null; description: string | null; basis: string; debit: number; tax: number; remaining: number }[];
+};
+type NameData = { code?: string; name_ar?: string; name_en?: string | null };
+const kindName = (k: NameData): KindName => ({ code: k.code ?? "", nameAr: k.name_ar ?? "", nameEn: k.name_en ?? null });
+type ImportCostsData = {
+  invoice: { id: string; number: string; date: string; currency: string; exchange_rate: number; total: number; is_import: boolean; incoterm: string | null; branch_id: string; supplier: { id: string; name: string }; receipt_status: "none" | "partial" | "done" };
+  kinds: (NameData & { account_id?: string; hidden?: true; amount: number; pct: number | null })[];
+  lines: (Record<"ordered" | "received" | "short" | "open" | "returned" | "kept" | "goods" | "extra" | "from_lost" | "claimed" | "credit" | "left" | "total" | "on_the_way", number>
+    & { line_id: string; line_no: number; item_id: string; code: string; name_ar: string; name_en: string | null; unit: string; shares: { account_id?: string; amount: number }[]; unit_cost: number | null })[];
+  sums: Record<"goods" | "extra" | "distributed" | "all" | "kept" | "on_the_way" | "claims_open" | "claims_accepted" | "claims_refused" | "lost" | "credit" | "returned" | "cents", number>;
+};
+type ImportExpensesData = {
+  totals: ImportAmounts; groups: (ImportAmounts & NameData & { key: string; name?: string; number?: string })[];
+  rows: (NameData & { journal_line_id: string; entry_id: string; number: string; document_number: string | null; source_type: string; source_id: string; date: string; supplier: { id: string; name: string } | null; currency: string; amount_currency: number;
+    amount: number; distributed: number; remaining: number; invoices: { id?: string; number?: string; amount: number }[] })[];
 };
 type UnallocatedData = { count: number; found: number; remaining: number; other: number; net: number; date_from: string | null; date_to: string; all_branches: boolean;
   rows: { journal_line_id: string; entry_id: string; number: string; date: string; source_type: string; source_id: string; code: string; name_ar: string; name_en: string | null; basis: string; branch: string; description: string | null;
@@ -630,6 +645,31 @@ export const purchasesRepo = {
     return ok({ count: d.count, found: d.found, remaining: n(d.remaining), other: n(d.other), net: n(d.net), dateFrom: d.date_from, dateTo: d.date_to, allBranches: d.all_branches,
       rows: d.rows.map((r): OpenExpense => ({ journalLineId: r.journal_line_id, entryId: r.entry_id, number: r.number, date: r.date, sourceType: r.source_type, sourceId: r.source_id, code: r.code, nameAr: r.name_ar, nameEn: r.name_en, basis: r.basis as Basis,
         branch: r.branch, description: r.description, currency: r.currency, amountCurrency: n(r.amount_currency), amount: n(r.amount), distributed: n(r.distributed), remaining: n(r.remaining), available: n(r.available), tax: n(r.tax) })) });
+  },
+  // ------------------------------------------------------------ what a shipment cost, and the import expenses (T013 PR 5b): they only read
+  async importCosts(companyId: string, invoiceId: string): Promise<ActionResult<ImportCosts>> {
+    const res = await call((db) => db.rpc("report_import_costs", { p_company_id: companyId, p_invoice_id: invoiceId }));
+    if (!res.ok) return res;
+    const d = res.data as unknown as ImportCostsData, i = d.invoice, s = d.sums;
+    return ok({
+      invoice: { id: i.id, number: i.number, date: i.date, currency: i.currency as Currency, exchangeRate: n(i.exchange_rate), total: n(i.total), isImport: i.is_import, incoterm: i.incoterm, branchId: i.branch_id, supplier: i.supplier, receiptStatus: i.receipt_status },
+      kinds: d.kinds.map((k) => ({ accountId: k.account_id ?? null, name: k.hidden ? null : kindName(k), amount: n(k.amount), pct: k.pct })),
+      lines: d.lines.map((l) => ({ id: l.line_id, lineNo: l.line_no, itemId: l.item_id, code: l.code, nameAr: l.name_ar, nameEn: l.name_en, unit: l.unit, ordered: n(l.ordered), received: n(l.received), short: n(l.short), open: n(l.open), returned: n(l.returned), kept: n(l.kept),
+        goods: n(l.goods), extra: n(l.extra), shares: l.shares.map((h) => ({ accountId: h.account_id ?? null, amount: n(h.amount) })), fromLost: n(l.from_lost), claimed: n(l.claimed), credit: n(l.credit), left: n(l.left), total: n(l.total), onTheWay: n(l.on_the_way), unitCost: l.unit_cost })),
+      sums: { goods: n(s.goods), extra: n(s.extra), distributed: n(s.distributed), all: n(s.all), kept: n(s.kept), onTheWay: n(s.on_the_way), claimsOpen: n(s.claims_open), claimsAccepted: n(s.claims_accepted), claimsRefused: n(s.claims_refused), lost: n(s.lost),
+        credit: n(s.credit), returned: n(s.returned), cents: n(s.cents) },
+    });
+  },
+  async importExpenses(companyId: string, filters: { [k: string]: Json | undefined } = {}): Promise<ActionResult<ImportExpensesReport>> {
+    const res = await call((db) => db.rpc("report_import_expenses", { p_company_id: companyId, p_filters: filters }));
+    if (!res.ok) return res;
+    const d = res.data as unknown as ImportExpensesData;
+    const sums = (x: ImportAmounts): ImportAmounts => ({ count: n(x.count), amount: n(x.amount), distributed: n(x.distributed), remaining: n(x.remaining) });
+    return ok({
+      totals: sums(d.totals), groups: d.groups.map((g) => ({ ...sums(g), key: g.key, name: g.code ? kindName(g) : g.name ?? g.number ?? null })),
+      rows: d.rows.map((r) => ({ journalLineId: r.journal_line_id, entryId: r.entry_id, number: r.number, documentNumber: r.document_number, sourceType: r.source_type, sourceId: r.source_id, date: r.date, kind: kindName(r), supplier: r.supplier, currency: r.currency,
+        amountCurrency: n(r.amount_currency), amount: n(r.amount), distributed: n(r.distributed), remaining: n(r.remaining), invoices: r.invoices.map((i) => ({ id: i.id ?? null, number: i.number ?? null, amount: n(i.amount) })) })),
+    });
   },
   // ------------------------------------------------------------ an expense of an import, from the window or the report (T013 PR 4b)
   /** Paid from a box: through the question of a box below zero. Owed to a supplier: no money moves. */
